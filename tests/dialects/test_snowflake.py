@@ -1487,7 +1487,7 @@ class TestSnowflake(Validator):
             write={
                 "snowflake": "SELECT ARRAY_INTERSECTION([1, 2], [2, 3])",
                 "starrocks": "SELECT ARRAY_INTERSECT([1, 2], [2, 3])",
-                "duckdb": "SELECT CASE WHEN [1, 2] IS NULL OR [2, 3] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2], GENERATE_SERIES(1, LENGTH([1, 2]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2][1:pair[2]], LAMBDA e : e IS NOT DISTINCT FROM pair[1])) <= LENGTH(LIST_FILTER([2, 3], LAMBDA e : e IS NOT DISTINCT FROM pair[1])))), LAMBDA pair : pair[1]) END",
+                "duckdb": "SELECT CASE WHEN [1, 2] IS NULL OR [2, 3] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2], GENERATE_SERIES(1, LENGTH([1, 2]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2][1:STRUCT_EXTRACT_AT(pair, 2)], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1))) <= LENGTH(LIST_FILTER([2, 3], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1))))), LAMBDA pair : STRUCT_EXTRACT_AT(pair, 1)) END",
             },
         )
         self.validate_all(
@@ -7677,7 +7677,7 @@ FROM SEMANTIC_VIEW(
             "SELECT ARRAY_EXCEPT([1, 2, 3], [2])",
             write={
                 "snowflake": "SELECT ARRAY_EXCEPT([1, 2, 3], [2])",
-                "duckdb": "SELECT CASE WHEN [1, 2, 3] IS NULL OR [2] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2, 3], GENERATE_SERIES(1, LENGTH([1, 2, 3]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2, 3][1:pair[2]], LAMBDA e : e IS NOT DISTINCT FROM pair[1])) > LENGTH(LIST_FILTER([2], LAMBDA e : e IS NOT DISTINCT FROM pair[1])))), LAMBDA pair : pair[1]) END",
+                "duckdb": "SELECT CASE WHEN [1, 2, 3] IS NULL OR [2] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2, 3], GENERATE_SERIES(1, LENGTH([1, 2, 3]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2, 3][1:STRUCT_EXTRACT_AT(pair, 2)], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1))) > LENGTH(LIST_FILTER([2], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1))))), LAMBDA pair : STRUCT_EXTRACT_AT(pair, 1)) END",
             },
         )
 

@@ -140,7 +140,7 @@ class PrestoParser(parser.Parser):
         "DOW": exp.DayOfWeekIso.from_arg_list,
         "DOY": exp.DayOfYear.from_arg_list,
         "ELEMENT_AT": lambda args: exp.Bracket(
-            this=seq_get(args, 0), expressions=[seq_get(args, 1)], offset=1, safe=True
+            this=seq_get(args, 0), expressions=[seq_get(args, 1)], source_offset=1, safe=True
         ),
         "FORMAT_DATETIME": _build_format_datetime,
         "FROM_HEX": exp.Unhex.from_arg_list,

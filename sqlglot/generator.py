@@ -3906,42 +3906,16 @@ class Generator:
     def bracket_offset_expressions(
         self, expression: exp.Bracket, index_offset: int | None = None
     ) -> list[exp.Expr]:
-        indexes = expression.expressions
+        if expression.args.get("json_access"):
+            return expression.expressions
+
         target_offset = self.dialect.INDEX_OFFSET if index_offset is None else index_offset
-        offset = target_offset - expression.index_offset
-        if not offset or len(indexes) != 1 or expression.args.get("json_access"):
-            return indexes
-        if "source_offset" not in expression.args and not self.dialect.TYPE_DEPENDENT_SUBSCRIPT:
-            return apply_index_offset(expression.this, indexes, offset, dialect=self.dialect)
-
-        this = expression.this.unnest()
-        dtype = this.to if isinstance(this, exp.Cast) else this.type
-        if (
-            dtype and not dtype.is_type(exp.DType.ARRAY, exp.DType.VARIANT, exp.DType.UNKNOWN)
-        ) or isinstance(this, (exp.Map, exp.VarMap, exp.ToMap, exp.Struct)):
-            return indexes
-
-        index = indexes[0].unnest()
-        if index.type is None and isinstance(index, exp.Binary):
-            from sqlglot.optimizer.simplify import Simplifier
-
-            folded = Simplifier(annotate_new_expressions=False).simplify(index.copy())
-            if folded.is_int:
-                index = folded
-
-        literal = index.is_int
-        positional = isinstance(this, exp.Array) or (dtype and dtype.is_type(exp.DType.ARRAY))
-        if isinstance(index, exp.Slice) or not (
-            literal
-            or index.is_type(*exp.DataType.INTEGER_TYPES)
-            or (positional and not index.is_string)
-        ):
-            return indexes
-
-        logger.info("Applying array index offset (%s)", offset)
-        if literal:
-            return [exp.Literal.number(index.to_py() + offset)]
-        return [index + offset if offset > 0 else index - abs(offset)]
+        return apply_index_offset(
+            expression.this,
+            expression.expressions,
+            target_offset - expression.index_offset,
+            positional=expression.args.get("offset") is not None,
+        )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:
         expressions = self.bracket_offset_expressions(expression)

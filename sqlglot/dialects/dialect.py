@@ -16,7 +16,6 @@ from sqlglot import exp
 from sqlglot.dialects import DIALECT_MODULE_NAMES
 from sqlglot.errors import ParseError, TokenError
 from sqlglot.generator import Generator, unsupported_args
-from sqlglot.expressions import apply_index_offset
 from sqlglot.helper import (
     DATE_UNITS,
     AutoName,
@@ -438,9 +437,6 @@ class _Dialect(type):
 class Dialect(metaclass=_Dialect):
     INDEX_OFFSET = 0
     """The base index offset for arrays."""
-
-    TYPE_DEPENDENT_SUBSCRIPT = False
-    """Whether to preserve the native subscript until its input type is known."""
 
     WEEK_OFFSET = 0
     """First day of the week in DATE_TRUNC(week). Defaults to 0 (Monday). -1 would be Sunday."""
@@ -1464,15 +1460,7 @@ def mod_func_sql(self: Generator, expression: exp.Mod) -> str:
 
 
 def bracket_to_element_at_sql(self: Generator, expression: exp.Bracket) -> str:
-    index = seq_get(
-        apply_index_offset(
-            expression.this,
-            expression.expressions,
-            1 - expression.index_offset,
-            dialect=self.dialect,
-        ),
-        0,
-    )
+    index = seq_get(self.bracket_offset_expressions(expression, index_offset=1), 0)
     return self.func("ELEMENT_AT", expression.this, index)
 
 

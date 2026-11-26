@@ -30,6 +30,7 @@ from sqlglot.expressions.core import (
     Null,
     Paren,
     Placeholder,
+    Slice,
     TABLE_PARTS,
     Var,
     logger,
@@ -1160,36 +1161,39 @@ def null() -> Null:
 
 def apply_index_offset(
     this: Expr,
-    expressions: list[E],
+    expressions: list[Expr],
     offset: int,
     dialect: DialectType = None,
-) -> list[E]:
+    *,
+    positional: bool = False,
+) -> list[Expr]:
+    """Adjust a positional subscript using syntax or types supplied by the caller."""
     if not offset or len(expressions) != 1:
         return expressions
 
-    expression = expressions[0]
+    index = expressions[0]
+    if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return expressions
 
-    from sqlglot.optimizer.annotate_types import annotate_types
-    from sqlglot.optimizer.simplify import simplify
+    container = this.unnest()
+    if positional and container.is_type(DType.MAP, DType.JSON, DType.JSONB):
+        return expressions
 
-    if not this.type:
-        annotate_types(this, dialect=dialect)
-
-    if t.cast(DataType, this.type).this not in (
-        DType.UNKNOWN,
-        DType.ARRAY,
+    if not (
+        positional
+        or isinstance(container, Array)
+        or container.is_type(DType.ARRAY)
+        or (
+            container.is_type(DType.VARIANT, DType.STRUCT)
+            and (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
+        )
     ):
         return expressions
 
-    if not expression.type:
-        annotate_types(expression, dialect=dialect)
-
-    if t.cast(DataType, expression.type).this in DataType.INTEGER_TYPES:
-        logger.info("Applying array index offset (%s)", offset)
-        expression = simplify(expression + offset)
-        return [expression]
-
-    return expressions
+    logger.info("Applying array index offset (%s)", offset)
+    if index.is_int:
+        return [Literal.number(index.to_py() + offset)]
+    return [index + offset if offset > 0 else index - abs(offset)]
 
 
 NONNULL_CONSTANTS = (

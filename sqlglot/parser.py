@@ -19,7 +19,6 @@ from sqlglot.errors import (
     highlight_sql,
     merge_errors,
 )
-from sqlglot.expressions import apply_index_offset
 from sqlglot.helper import ensure_list, i64, seq_get
 from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.time import format_time
@@ -8626,12 +8625,9 @@ class Parser:
                     dialect=self.dialect,
                 )
 
-            offset = self.dialect.INDEX_OFFSET
-            if self.dialect.TYPE_DEPENDENT_SUBSCRIPT:
-                bracket = exp.Bracket(this=this, expressions=expressions, source_offset=offset)
-            else:
-                expressions = apply_index_offset(this, expressions, -offset, dialect=self.dialect)
-                bracket = exp.Bracket(this=this, expressions=expressions)
+            bracket = exp.Bracket(this=this, expressions=expressions)
+            if self.dialect.INDEX_OFFSET:
+                bracket.set("source_offset", self.dialect.INDEX_OFFSET)
             this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)

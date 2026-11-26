@@ -2,7 +2,6 @@ from unittest import mock
 
 from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one
 from sqlglot.generator import logger as generator_logger
-from sqlglot.helper import logger as helper_logger
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
@@ -2512,42 +2511,31 @@ class TestDuckDB(Validator):
                 self.validate_all(sql, write={"postgres": UnsupportedError})
 
     def test_array_index(self):
-        with self.assertLogs(helper_logger) as cm:
-            self.validate_all(
-                "SELECT some_arr[1] AS first FROM blah",
-                read={
-                    "bigquery": "SELECT some_arr[0] AS first FROM blah",
-                },
-                write={
-                    "bigquery": "SELECT some_arr[0] AS first FROM blah",
-                    "duckdb": "SELECT some_arr[1] AS first FROM blah",
-                    "presto": "SELECT some_arr[1] AS first FROM blah",
-                },
-            )
-            self.validate_identity(
-                "[x.STRING_SPLIT(' ')[i] FOR x IN ['1', '2', 3] IF x.CONTAINS('1')]"
-            )
-            self.validate_identity("SELECT [4, 5, 6] AS l, [x FOR x, i IN l IF i = 2] AS filtered")
-            self.validate_identity(
-                """SELECT LIST_VALUE(1)[i]""",
-                """SELECT [1][i]""",
-            )
-            self.validate_identity(
-                """{'x': LIST_VALUE(1)[i]}""",
-                """{'x': [1][i]}""",
-            )
-            self.validate_identity(
-                """SELECT LIST_APPLY(RANGE(1, 4), i -> {'f1': LIST_VALUE(1, 2, 3)[i], 'f2': LIST_VALUE(1, 2, 3)[i]})""",
-                "SELECT LIST_APPLY(RANGE(1, 4), LAMBDA i : {'f1': [1, 2, 3][i], 'f2': [1, 2, 3][i]})",
-            )
-
-            self.assertEqual(
-                cm.output,
-                [
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (-1)",
-                ],
-            )
+        self.validate_all(
+            "SELECT some_arr[1] AS first FROM blah",
+            read={
+                "bigquery": "SELECT some_arr[1] AS first FROM blah",
+            },
+            write={
+                "bigquery": "SELECT some_arr[1] AS first FROM blah",
+                "duckdb": "SELECT some_arr[1] AS first FROM blah",
+                "presto": "SELECT some_arr[1] AS first FROM blah",
+            },
+        )
+        self.validate_identity("[x.STRING_SPLIT(' ')[i] FOR x IN ['1', '2', 3] IF x.CONTAINS('1')]")
+        self.validate_identity("SELECT [4, 5, 6] AS l, [x FOR x, i IN l IF i = 2] AS filtered")
+        self.validate_identity(
+            """SELECT LIST_VALUE(1)[i]""",
+            """SELECT [1][i]""",
+        )
+        self.validate_identity(
+            """{'x': LIST_VALUE(1)[i]}""",
+            """{'x': [1][i]}""",
+        )
+        self.validate_identity(
+            """SELECT LIST_APPLY(RANGE(1, 4), i -> {'f1': LIST_VALUE(1, 2, 3)[i], 'f2': LIST_VALUE(1, 2, 3)[i]})""",
+            "SELECT LIST_APPLY(RANGE(1, 4), LAMBDA i : {'f1': [1, 2, 3][i], 'f2': [1, 2, 3][i]})",
+        )
 
     def test_array_slice(self):
         for sql in (
@@ -2630,8 +2618,8 @@ class TestDuckDB(Validator):
             bracket = query.find(exp.Bracket)
             self.assertEqual(bracket.expressions[0].to_py(), 1)
             self.assertEqual(bracket.sql("duckdb"), "t.x[1]")
-            self.assertEqual(bracket.sql("bigquery"), "t.x[0]")
-            self.assertEqual(self.parse_one("x[3 - 1]").sql("bigquery"), "x[1]")
+            self.assertEqual(bracket.sql("bigquery"), "t.x[1]")
+            self.assertEqual(self.parse_one("x[3 - 1]").sql("bigquery"), "x[3 - 1]")
             self.assertEqual(self.parse_one("[10, 20][i]").sql("bigquery"), "[10, 20][i - 1]")
             infer.assert_not_called()
 

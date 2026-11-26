@@ -88,7 +88,7 @@ class Spark2Parser(HiveParser):
         "ELEMENT_AT": lambda args: exp.Bracket(
             this=seq_get(args, 0),
             expressions=ensure_list(seq_get(args, 1)),
-            offset=1,
+            source_offset=1,
             safe=False,
         ),
         "FLOAT": build_as_cast("float"),

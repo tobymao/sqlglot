@@ -1,6 +1,5 @@
 from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, parse_one, transpile
 from sqlglot.generator import logger as generator_logger
-from sqlglot.helper import logger as helper_logger
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.simplify import simplify
@@ -2343,27 +2342,16 @@ FROM json_data, field_ids""",
         )
 
     def test_array_offset(self):
-        with self.assertLogs(helper_logger) as cm:
-            self.validate_all(
-                "SELECT col[1]",
-                write={
-                    "bigquery": "SELECT col[0]",
-                    "duckdb": "SELECT col[1]",
-                    "hive": "SELECT col[0]",
-                    "postgres": "SELECT col[1]",
-                    "presto": "SELECT col[1]",
-                },
-            )
-
-            self.assertEqual(
-                cm.output,
-                [
-                    "INFO:sqlglot:Applying array index offset (-1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                ],
-            )
+        self.validate_all(
+            "SELECT col[1]",
+            write={
+                "bigquery": "SELECT col[1]",
+                "duckdb": "SELECT col[1]",
+                "hive": "SELECT col[1]",
+                "postgres": "SELECT col[1]",
+                "presto": "SELECT col[1]",
+            },
+        )
 
     def test_bool_or(self):
         self.validate_identity(

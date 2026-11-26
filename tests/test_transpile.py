@@ -2,9 +2,10 @@ import os
 import unittest
 from unittest import mock
 
-from sqlglot import parse_one, transpile
+from sqlglot import exp, parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
-from sqlglot.helper import logger as helper_logger
+from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import (
     assert_logger_contains,
@@ -1018,29 +1019,70 @@ WHERE
         )
 
     def test_index_offset(self):
-        with self.assertLogs(helper_logger) as cm:
-            self.validate("x[0]", "x[1]", write="presto", identity=False)
-            self.validate("x[1]", "x[0]", read="presto", identity=False)
+        # The same bare subscript may index an array, a JSON value, or an integer map key.
+        for dialect in (
+            "athena",
+            "clickhouse",
+            "duckdb",
+            "dune",
+            "materialize",
+            "postgres",
+            "presto",
+            "risingwave",
+            "starrocks",
+            "trino",
+        ):
+            with self.subTest(dialect=dialect):
+                sql = "SELECT t.x[1] AS v FROM t"
+                with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
+                    query = parse_one(sql, read=dialect)
+                    bracket = query.find(exp.Bracket)
+                    self.assertEqual(bracket.expressions[0], exp.Literal.number(1))
+                    self.assertEqual(query.sql(dialect), sql)
+                    self.assertEqual(bracket.sql("spark"), "t.x[1]")
+                    infer.assert_not_called()
 
-            self.validate("x[x - 1]", "x[x - 1]", write="presto", identity=False)
-            self.validate(
-                "x[array_size(y) - 1]",
-                "x[(CARDINALITY(y) - 1) + 1]",
-                write="presto",
-                identity=False,
-            )
-            self.validate("x[3 - 1]", "x[3]", write="presto", identity=False)
-            self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
+                schema = {"t": {"x": exp.DataType.build("ARRAY<INT>")}}
+                qualified = qualify(query, schema=schema, dialect=dialect, identify=False)
+                typed = annotate_types(qualified, schema=schema, dialect=dialect).find(exp.Bracket)
+                self.assertEqual(typed.sql("spark"), "t.x[0]")
+                self.assertEqual(typed.sql(dialect), "t.x[1]")
 
-            self.assertEqual(
-                cm.output,
-                [
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (-1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                ],
-            )
+        self.validate("x[0]", "x[0]", write="presto", identity=False)
+        self.validate("x[x - 1]", "x[x - 1]", write="presto", identity=False)
+        self.validate("x[3 - 1]", "x[3 - 1]", write="presto", identity=False)
+        self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
+
+    def test_typed_index_offset(self):
+        schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
+        sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"
+        query = qualify(
+            parse_one(sql, read="spark"), schema=schema, dialect="spark", identify=False
+        )
+        typed = annotate_types(query, schema=schema, dialect="spark")
+        self.assertEqual(
+            [projection.this.sql("presto") for projection in typed.selects],
+            ["t.a[t.i + 1]", "t.m[1][t.i + 1]", "t.a[(3 - 1) + 1]"],
+        )
+        self.assertEqual(
+            [projection.this.sql("spark") for projection in typed.selects],
+            ["t.a[t.i]", "t.m[1][t.i]", "t.a[3 - 1]"],
+        )
+
+    def test_element_at_index_offset(self):
+        schema = {"t": {"a": "ARRAY(INTEGER)", "m": "MAP(INTEGER, INTEGER)", "i": "INTEGER"}}
+        query = parse_one("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", read="presto")
+        qualified = qualify(query, schema=schema, dialect="presto", identify=False)
+        typed = annotate_types(qualified, schema=schema, dialect="presto")
+        self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
+
+    def test_row_index_offset(self):
+        schema = {"t": {"r": "ROW(a ARRAY(INTEGER))"}}
+        query = parse_one("SELECT r[1][1] FROM t", read="trino")
+        qualified = qualify(query, schema=schema, dialect="trino", identify=False)
+        projection = annotate_types(qualified, schema=schema, dialect="trino").selects[0].this
+        self.assertTrue(projection.is_type(exp.DType.INT))
+        self.assertEqual(projection.sql("bigquery"), "t.r[0][0]")
 
     def test_identify_lambda(self):
         self.validate("x(y -> y)", 'X("y" -> "y")', identify=True)

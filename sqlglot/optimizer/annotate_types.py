@@ -1057,6 +1057,12 @@ class TypeAnnotator:
             index = this.keys.index(bracket_arg)
             value = seq_get(this.values, index)
             self._set_type(expression, value.type if value else None)
+        elif this.is_type(exp.DType.MAP):
+            self._set_type(expression, seq_get(this.type.expressions, 1))
+        elif this.is_type(exp.DType.STRUCT) and bracket_arg.is_int:
+            index = bracket_arg.to_py() - expression.index_offset
+            field = seq_get(this.type.expressions, index) if index >= 0 else None
+            self._set_type(expression, field.kind if isinstance(field, exp.ColumnDef) else field)
         else:
             self._set_type(expression, exp.DType.UNKNOWN)
 

@@ -1069,6 +1069,71 @@ WHERE
             ["t.a[t.i]", "t.m[1][t.i]", "t.a[3 - 1]"],
         )
 
+    def test_typed_subscript_inputs(self):
+        for source, target, sql, expected, dtype in (
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT (SELECT [10,20])[1] AS v",
+                "(SELECT [10, 20] AS _col_0)[0]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "WITH t AS (SELECT {'xs':[10,20]} AS s) SELECT s['xs'][1] AS v FROM t",
+                "t.s.xs[0]",
+                "INT",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                """WITH t AS (SELECT PARSE_JSON('{"xs":[10,20]}')::VARIANT AS v) SELECT v['xs'][1] AS n FROM t""",
+                "T.V['xs'][2]",
+                "VARIANT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT STRING_SPLIT('10,20', ',')[1] AS v",
+                "SPLIT('10,20', ',')[0]",
+                "VARCHAR",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT LIST_FILTER([10,20], LAMBDA x: x > 0)[1] AS v",
+                "ARRAY(SELECT x FROM UNNEST([10, 20]) AS x WHERE x > 0)[0]",
+                "INT",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> x[0]) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : x[1])",
+                "ARRAY<INT>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> TRANSFORM(ARRAY(0), i -> x[i])) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : LIST_TRANSFORM([0], LAMBDA i : x[i + 1]))",
+                "ARRAY<ARRAY<INT>>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> TRANSFORM(ARRAY(MAP(0,42)), x -> x[0])) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : LIST_TRANSFORM([MAP([0], [42])], LAMBDA x : x[0]))",
+                "ARRAY<ARRAY<INT>>",
+            ),
+        ):
+            with self.subTest(source=source, sql=sql):
+                query = qualify(parse_one(sql, read=source), dialect=source, identify=False)
+                result = annotate_types(query, dialect=source).selects[0].this
+                self.assertEqual(result.type, exp.DataType.build(dtype))
+                self.assertEqual(result.sql(target), expected)
+
     def test_element_at_index_offset(self):
         schema = {"t": {"a": "ARRAY(INTEGER)", "m": "MAP(INTEGER, INTEGER)", "i": "INTEGER"}}
         query = parse_one("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", read="presto")

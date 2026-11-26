@@ -1175,16 +1175,18 @@ def apply_index_offset(
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
         return expressions
 
-    container = this.unnest()
-    if positional and container.is_type(DType.MAP, DType.JSON, DType.JSONB):
+    if isinstance(this, Paren) and this.type is None:
+        this = this.unnest()
+
+    if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return expressions
 
     if not (
         positional
-        or isinstance(container, Array)
-        or container.is_type(DType.ARRAY)
+        or this.is_type(DType.ARRAY)
+        or isinstance(this, Array)
         or (
-            container.is_type(DType.VARIANT, DType.STRUCT)
+            this.is_type(DType.VARIANT, DType.STRUCT)
             and (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
         )
     ):

@@ -2612,6 +2612,32 @@ class TestDuckDB(Validator):
                 self.assertTrue(result.is_type(dtype))
                 self.assertEqual(result.sql(self.dialect), sql)
 
+    def test_json_list_and_slice_subscripts(self):
+        query = self.parse_one(
+            """WITH t AS (SELECT JSON '{"a":10,"b":20}' AS j)
+            SELECT j[['a','b']], j[['a','b']][1], j[1:2] FROM t"""
+        )
+        query = qualify(query, dialect=self.dialect, identify=False)
+        paths, first, sliced = annotate_types(query, dialect=self.dialect).selects
+        self.assertEqual(paths.type, exp.DataType.build("ARRAY<JSON>"))
+        self.assertTrue(first.is_type(exp.DType.JSON))
+        self.assertTrue(sliced.is_type(exp.DType.VARCHAR))
+        self.assertEqual(first.this.sql("duckdb"), "t.j[['a', 'b']][1]")
+
+    def test_versioned_map_subscripts(self):
+        schema = {"t": {"m": "MAP(INTEGER, INTEGER)"}}
+        for dialect, selects, expected in (
+            ("duckdb", "m[1]", ["INT"]),
+            ("duckdb, version=1.1.3", "m[1], m[1][1]", ["ARRAY<INT>", "INT"]),
+        ):
+            with self.subTest(dialect=dialect):
+                query = parse_one(f"SELECT {selects} FROM t", read=dialect)
+                query = qualify(query, schema=schema, dialect=dialect)
+                values = annotate_types(query, schema=schema, dialect=dialect).selects
+                self.assertEqual(
+                    [v.type for v in values], [exp.DataType.build(t) for t in expected]
+                )
+
     def test_subscript_offset(self):
         with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
             query = self.parse_one("SELECT t.x[1] FROM t")

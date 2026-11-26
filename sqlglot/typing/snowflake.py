@@ -594,6 +594,13 @@ EXPRESSION_METADATA = {
             exp.VariancePop,
         )
     },
+    exp.Bracket: {
+        "annotator": lambda self, e: (
+            self._set_type(e, e.this.type)
+            if e.this.is_type(exp.DType.VARIANT)
+            else self._annotate_bracket(e)
+        )
+    },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},
     exp.ArgMin: {"annotator": _annotate_arg_max_min},
     exp.ConcatWs: {"annotator": _annotate_concat_ws},

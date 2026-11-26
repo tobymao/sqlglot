@@ -2327,20 +2327,20 @@ class DuckDBGenerator(generator.Generator):
                     LIST_ZIP(:arr1, GENERATE_SERIES(1, LEN(:arr1))),
                     pair -> :cond
                 ),
-                pair -> STRUCT_EXTRACT_AT(pair, 1)
+                pair -> STRUCT_EXTRACT(pair, 1)
             )
         END
         """
     )
 
     ARRAY_EXCEPT_CONDITION: t.ClassVar[exp.Expr] = exp.maybe_parse(
-        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT_AT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1)))"
-        " > LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1)))"
+        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
+        " > LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
     )
 
     ARRAY_INTERSECTION_CONDITION: t.ClassVar[exp.Expr] = exp.maybe_parse(
-        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT_AT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1)))"
-        " <= LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT_AT(pair, 1)))"
+        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
+        " <= LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
     )
 
     # Set semantics for ARRAY_EXCEPT. Deduplicates arr1 via LIST_DISTINCT, then

@@ -504,8 +504,17 @@ class TypeAnnotator:
 
             if not children_annotated:
                 stack.append((expr, True))
-                for child_expr in expr.iter_expressions():
-                    stack.append((child_expr, False))
+                if isinstance(expr, (exp.Transform, exp.ArrayFilter)) and isinstance(
+                    expr.expression, exp.Lambda
+                ):
+                    # The lambda parameter depends on the array's element type.
+                    stack.append((expr.expression, False))
+                    stack.append((expr.this, False))
+                else:
+                    if isinstance(expr, exp.Lambda):
+                        self._bind_lambda_element_type(expr)
+                    for child_expr in expr.iter_expressions():
+                        stack.append((child_expr, False))
                 continue
 
             # A rewrite may have moved an already annotated expression across an outer join.
@@ -601,6 +610,37 @@ class TypeAnnotator:
                 self._set_type(expr, exp.DType.UNKNOWN)
 
             self._restore_dot_parts(expr)
+
+    def _bind_lambda_element_type(self, expression: exp.Lambda) -> None:
+        func = expression.parent
+        if not isinstance(func, (exp.Transform, exp.ArrayFilter)) or not func.this.is_type(
+            exp.DType.ARRAY
+        ):
+            return
+
+        param = seq_get(expression.expressions, 0)
+        element_type = seq_get(func.this.type.expressions, 0)
+        if not isinstance(param, exp.Identifier) or not element_type:
+            return
+
+        if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
+            element_type = param.type
+        else:
+            self._set_type(param, element_type)
+
+        def prune(node: exp.Expr) -> bool:
+            return isinstance(node, (exp.Column, exp.Query, exp.DataType)) or (
+                isinstance(node, exp.Lambda) and any(p.name == param.name for p in node.expressions)
+            )
+
+        for node in expression.this.walk(prune=prune):
+            if (
+                isinstance(node, exp.Identifier)
+                and node.name == param.name
+                and not (isinstance(node.parent, exp.Dot) and node.arg_key == "expression")
+                and (self._overwrite_types or node.type is None or node.is_type(exp.DType.UNKNOWN))
+            ):
+                self._set_type(node, element_type)
 
     def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
         source = scope.sources.get(expression.name)
@@ -1059,6 +1099,21 @@ class TypeAnnotator:
             self._set_type(expression, value.type if value else None)
         elif this.is_type(exp.DType.MAP):
             self._set_type(expression, seq_get(this.type.expressions, 1))
+        elif this.is_type(exp.DType.STRUCT) and bracket_arg.is_string:
+
+            def field_name(name: str) -> str:
+                return self.dialect.normalize_identifier(exp.to_identifier(name, quoted=True)).name
+
+            name = field_name(bracket_arg.name)
+            field = next(
+                (
+                    f
+                    for f in this.type.expressions
+                    if isinstance(f, exp.ColumnDef) and field_name(f.name) == name
+                ),
+                None,
+            )
+            self._set_type(expression, field.kind if field else None)
         elif this.is_type(exp.DType.STRUCT) and bracket_arg.is_int:
             index = bracket_arg.to_py() - expression.index_offset
             field = seq_get(this.type.expressions, index) if index >= 0 else None

@@ -53,6 +53,13 @@ def annotate_negated_literal(
     return expression
 
 
+def annotate_array_transform(self: TypeAnnotator, expression: exp.Transform) -> exp.Expr:
+    func = expression.expression
+    if isinstance(func, exp.Lambda):
+        return self._annotate_by_args(expression, func.this, array=True)
+    return self._set_type(expression, exp.DType.UNKNOWN)
+
+
 def annotate_by_numeric_arg(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     """
     Annotates math functions (e.g. FLOOR) that preserve numeric and unknown types, and return INT

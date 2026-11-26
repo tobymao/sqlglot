@@ -4404,6 +4404,18 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertEqual(expressions[0].this.type.this, exp.DataType.Type.DOUBLE)
         self.assertEqual(expressions[1].type.this, exp.DataType.Type.DECIMAL)
 
+    def test_duckdb_subscript_values(self):
+        sql = """
+            WITH t AS (
+                SELECT CAST('[10,20]' AS JSON) AS j,
+                       CAST('{"Foo":[10,20]}' AS JSON) AS obj,
+                       [10,20] AS xs, 1 AS i
+            )
+            SELECT CAST(j[0] AS INT), CAST((obj.Foo)[0] AS INT), xs[i] FROM t
+        """
+        optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
+        self.assertEqual(self.conn.execute(optimized).fetchall(), [(10, 10, 10)])
+
     def test_bracket_annotation(self):
         expression = annotate_types(parse_one("SELECT A[:]")).expressions[0]
 

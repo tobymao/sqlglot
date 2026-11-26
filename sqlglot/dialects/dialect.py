@@ -439,6 +439,9 @@ class Dialect(metaclass=_Dialect):
     INDEX_OFFSET = 0
     """The base index offset for arrays."""
 
+    TYPE_DEPENDENT_SUBSCRIPT = False
+    """Whether to preserve the native subscript until its input type is known."""
+
     WEEK_OFFSET = 0
     """First day of the week in DATE_TRUNC(week). Defaults to 0 (Monday). -1 would be Sunday."""
 
@@ -1465,7 +1468,7 @@ def bracket_to_element_at_sql(self: Generator, expression: exp.Bracket) -> str:
         apply_index_offset(
             expression.this,
             expression.expressions,
-            1 - expression.args.get("offset", 0),
+            1 - expression.index_offset,
             dialect=self.dialect,
         ),
         0,

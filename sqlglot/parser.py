@@ -8626,12 +8626,13 @@ class Parser:
                     dialect=self.dialect,
                 )
 
-            expressions = apply_index_offset(
-                this, expressions, -self.dialect.INDEX_OFFSET, dialect=self.dialect
-            )
-            this = self.expression(
-                exp.Bracket(this=this, expressions=expressions), comments=this.pop_comments()
-            )
+            offset = self.dialect.INDEX_OFFSET
+            if self.dialect.TYPE_DEPENDENT_SUBSCRIPT:
+                bracket = exp.Bracket(this=this, expressions=expressions, source_offset=offset)
+            else:
+                expressions = apply_index_offset(this, expressions, -offset, dialect=self.dialect)
+                bracket = exp.Bracket(this=this, expressions=expressions)
+            this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)
         return self._parse_bracket(this)

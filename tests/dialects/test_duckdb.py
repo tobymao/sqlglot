@@ -4,6 +4,7 @@ from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one
 from sqlglot.generator import logger as generator_logger
 from sqlglot.helper import logger as helper_logger
 from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
 
 
@@ -2543,10 +2544,8 @@ class TestDuckDB(Validator):
             self.assertEqual(
                 cm.output,
                 [
+                    "INFO:sqlglot:Applying array index offset (1)",
                     "INFO:sqlglot:Applying array index offset (-1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
                 ],
             )
 
@@ -2603,6 +2602,53 @@ class TestDuckDB(Validator):
             exp.replace_placeholders(expression, path="f.parquet").sql("duckdb"),
             "SELECT * FROM READ_PARQUET(['f.parquet'])",
         )
+
+    def test_typed_subscripts(self):
+        schema = {"t": {"j": "JSON", "v": "VARIANT", "xs": "INT[]", "i": "INT"}}
+        for sql, dtype in (
+            ("t.j[0]", "JSON"),
+            ('t.j."Foo"', "JSON"),
+            ("t.j['Foo'][0]", "JSON"),
+            ('(t.j."Foo")[0]', "JSON"),
+            ("""CAST('{"Foo":[10,20]}' AS JSON)."Foo"[0]""", "JSON"),
+            ("t.v[1]", "VARIANT"),
+            ('t.v."Foo"[1]', "VARIANT"),
+            ("t.v['Foo']", "VARIANT"),
+            ("t.xs[t.i]", "INT"),
+        ):
+            with self.subTest(sql=sql):
+                query = self.parse_one(f"SELECT {sql} AS result FROM t")
+                qualified = qualify(query, schema=schema, dialect=self.dialect, identify=False)
+                annotated = annotate_types(qualified, schema=schema, dialect=self.dialect)
+                result = annotated.selects[0].this
+                self.assertTrue(result.is_type(dtype))
+                self.assertEqual(result.sql(self.dialect), sql)
+
+    def test_subscript_offset(self):
+        with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
+            query = self.parse_one("SELECT t.x[1] FROM t")
+            bracket = query.find(exp.Bracket)
+            self.assertEqual(bracket.expressions[0].to_py(), 1)
+            self.assertEqual(bracket.sql("duckdb"), "t.x[1]")
+            self.assertEqual(bracket.sql("bigquery"), "t.x[0]")
+            self.assertEqual(self.parse_one("x[3 - 1]").sql("bigquery"), "x[1]")
+            self.assertEqual(self.parse_one("[10, 20][i]").sql("bigquery"), "[10, 20][i - 1]")
+            infer.assert_not_called()
+
+        for dtype, target, expected in (
+            ("JSON", "bigquery", "t.x[1]"),
+            ("INT[]", "bigquery", "t.x[0]"),
+            ("VARIANT", "snowflake", "t.x[0]"),
+            ("MAP(INT, INT)", "spark", "t.x[1]"),
+        ):
+            with self.subTest(dtype=dtype):
+                annotated = annotate_types(
+                    query.copy(), schema={"t": {"x": dtype}}, dialect=self.dialect
+                )
+                self.assertEqual(annotated.selects[0].sql(target), expected)
+
+        bracket.set("safe", True)
+        self.assertEqual(bracket.sql("presto"), "ELEMENT_AT(t.x, 1)")
 
     def test_spark_array_slice(self):
         source = "SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars"

@@ -1081,16 +1081,18 @@ class BigQueryGenerator(generator.Generator):
 
         if len(expressions) == 1 and this and this.is_type(exp.DType.STRUCT):
             arg = expressions[0]
-            if arg.type is None:
+            if arg.type is None and "source_offset" not in expression.args:
                 from sqlglot.optimizer.annotate_types import annotate_types
 
                 arg = annotate_types(arg, dialect=self.dialect)
 
-            if arg.type and arg.type.this in exp.DataType.TEXT_TYPES:
+            if arg.is_string or arg.is_type(*exp.DataType.TEXT_TYPES):
                 # BQ doesn't support bracket syntax with string values for structs
                 return f"{self.sql(this)}.{arg.name}"
 
-        expressions_sql = self.expressions(expression, flat=True)
+        if "source_offset" in expression.args:
+            expressions = self.bracket_offset_expressions(expression)
+        expressions_sql = self.expressions(sqls=expressions, flat=True)
         offset = expression.args.get("offset")
 
         if offset == 0:

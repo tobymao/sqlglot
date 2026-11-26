@@ -22,6 +22,7 @@ class DuckDB(Dialect):
     NULL_ORDERING = "nulls_are_last"
     SUPPORTS_USER_DEFINED_TYPES = True
     INDEX_OFFSET = 1
+    TYPE_DEPENDENT_SUBSCRIPT = True
     CONCAT_COALESCE = True
     CONCAT_WS_COALESCE = True
     SUPPORTS_ORDER_BY_ALL = True

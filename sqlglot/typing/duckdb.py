@@ -183,6 +183,21 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_quantile},
     exp.Add: {"annotator": _annotate_add_sub},
+    exp.Bracket: {
+        "annotator": lambda self, e: (
+            self._set_type(e, e.this.type)
+            if e.this.is_type(exp.DType.JSON, exp.DType.VARIANT)
+            else self._annotate_bracket(e)
+        )
+    },
+    exp.Dot: {
+        "annotator": lambda self, e: (
+            self._set_type(e, e.this.type)
+            if e.this.is_type(exp.DType.JSON, exp.DType.VARIANT)
+            and isinstance(e.expression, exp.Identifier)
+            else self._annotate_dot(e)
+        )
+    },
     exp.Sub: {"annotator": _annotate_add_sub},
     exp.Literal: {"annotator": annotate_signed_integer_literal},
     exp.Neg: {"annotator": annotate_signed_integer_literal},

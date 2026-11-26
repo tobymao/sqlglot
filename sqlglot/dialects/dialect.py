@@ -435,6 +435,9 @@ class _Dialect(type):
 
 
 class Dialect(metaclass=_Dialect):
+    ARRAY_LAMBDA_INDEX: t.ClassVar[tuple[int, exp.DType] | None] = None
+    """Base and type of the optional position parameter in array TRANSFORM and FILTER lambdas."""
+
     INDEX_OFFSET = 0
     """The base index offset for arrays."""
 

@@ -19,6 +19,7 @@ class Spark2(Hive):
         (2**63 - 1, exp.DType.BIGINT),
         (None, exp.DType.INT),
     )
+    ARRAY_LAMBDA_INDEX = (0, exp.DType.INT)
     ALTER_TABLE_SUPPORTS_CASCADE = False
     COLUMN_ALIAS_PRECEDENCE = {
         **Hive.COLUMN_ALIAS_PRECEDENCE,

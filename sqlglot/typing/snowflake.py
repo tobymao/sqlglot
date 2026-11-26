@@ -596,8 +596,9 @@ EXPRESSION_METADATA = {
     },
     exp.Bracket: {
         "annotator": lambda self, e: (
-            self._set_type(e, e.this.type)
+            self._set_type(e, exp.DType.VARIANT)
             if e.this.is_type(exp.DType.VARIANT)
+            or (e.this.is_type(exp.DType.ARRAY) and not e.this.type.expressions)
             else self._annotate_bracket(e)
         )
     },

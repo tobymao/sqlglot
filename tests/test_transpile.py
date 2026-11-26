@@ -1134,6 +1134,108 @@ WHERE
                 self.assertEqual(result.type, exp.DataType.build(dtype))
                 self.assertEqual(result.sql(target), expected)
 
+    def test_indexed_array_lambdas(self):
+        for source, target, sql, expected in (
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(ARRAY(10,20), ARRAY(30,40)), (x,i) -> x[i])",
+                "LIST_TRANSFORM([[10, 20], [30, 40]], LAMBDA x, i : x[(i - 1) + 1])",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_TRANSFORM([[10,20],[30,40]], LAMBDA x,i: x[i])",
+                "TRANSFORM(ARRAY(ARRAY(10, 20), ARRAY(30, 40)), (x, i) -> x[(i + 1) - 1])",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(MAP(0,10), MAP(1,40)), (x,i) -> x[i])",
+                "LIST_TRANSFORM([MAP([0], [10]), MAP([1], [40])], LAMBDA x, i : x[(i - 1)])",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "FILTER(ARRAY(10,20), (x,i) -> i = 0)",
+                "LIST_FILTER([10, 20], LAMBDA x, i : (i - 1) = 0)",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_FILTER([10,20], LAMBDA x,i: i = 1)",
+                "FILTER(ARRAY(10, 20), (x, i) -> (i + 1) = 1)",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(1), (x,i) -> TRANSFORM(ARRAY(10), (y,j) -> i+j))",
+                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA y, j : (i - 1) + (j - 1)))",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(1), (x,i) -> TRANSFORM(ARRAY(10), i -> i))",
+                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA i : i))",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(STRUCT(10 AS i)), (x,i) -> STRUCT(x.i+i AS i))",
+                "LIST_TRANSFORM([{'i': 10}], LAMBDA x, i : {'i': x.i + (i - 1)})",
+            ),
+        ):
+            with self.subTest(source=source, sql=sql):
+                query = qualify(
+                    parse_one(f"SELECT {sql} AS v", read=source), dialect=source, identify=False
+                )
+                func = annotate_types(query, dialect=source).selects[0].this
+                original = func.sql(source)
+                self.assertEqual(func.sql(target, copy=False), expected)
+                self.assertEqual(func.sql(source), original)
+
+    def test_nested_subscript_types(self):
+        for source, target, sql, expected in (
+            (
+                "duckdb",
+                "spark",
+                "WITH t AS (SELECT MAP(['xs'], [[10,20]]) AS m) SELECT m.xs[1] AS v FROM t",
+                ["t.m.`xs`[0]"],
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(10,20))[0][1] AS v",
+                ["[[10, 20]][1][2]"],
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT TRANSFORM(ARRAY[10,20], x -> x+1)[1] AS v, ARRAY_DISTINCT(ARRAY[10,20])[1] AS d, REVERSE(ARRAY[10,20])[1] AS r",
+                [
+                    "TRANSFORM(ARRAY(10, 20), x -> x + 1)[0]",
+                    "ARRAY_DISTINCT(ARRAY(10, 20))[0]",
+                    "REVERSE(ARRAY(10, 20))[0]",
+                ],
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "WITH t AS (SELECT {'a.b':10, 'a':{'b':20}} AS s) SELECT s['a.b'] AS v, s.a.b AS nested FROM t",
+                ["t.s.`a.b`", "t.s.a.b"],
+            ),
+            (
+                "duckdb, version=1.1.3",
+                "duckdb",
+                "WITH t AS (SELECT MAP([1],[10]) AS m) SELECT m[1] AS present_key, m[2] AS missing_key FROM t",
+                ["MAP_EXTRACT(t.m, 1)", "MAP_EXTRACT(t.m, 2)"],
+            ),
+        ):
+            with self.subTest(source=source, sql=sql):
+                query = qualify(parse_one(sql, read=source), dialect=source, identify=False)
+                typed = annotate_types(query, dialect=source)
+                self.assertEqual([p.this.sql(target) for p in typed.selects], expected)
+
     def test_element_at_index_offset(self):
         schema = {"t": {"a": "ARRAY(INTEGER)", "m": "MAP(INTEGER, INTEGER)", "i": "INTEGER"}}
         query = parse_one("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", read="presto")

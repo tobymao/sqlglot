@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
+from sqlglot.helper import seq_get
 from sqlglot.typing import (
     EXPRESSION_METADATA,
     annotate_array_transform,
@@ -112,6 +113,16 @@ def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp
     return expression
 
 
+def _annotate_dot(self: TypeAnnotator, expression: exp.Dot) -> exp.Expr:
+    this = expression.this
+    if isinstance(expression.expression, exp.Identifier):
+        if this.is_type(exp.DType.MAP):
+            return self._set_type(expression, seq_get(this.type.expressions, 1))
+        if this.is_type(exp.DType.JSON, exp.DType.VARIANT):
+            return self._set_type(expression, this.type)
+    return self._annotate_dot(expression)
+
+
 def _annotate_bracket(self: TypeAnnotator, expression: exp.Bracket) -> exp.Expr:
     this = expression.this
     index = expression.expressions[0]
@@ -206,14 +217,7 @@ EXPRESSION_METADATA = {
     exp.Bracket: {"annotator": _annotate_bracket},
     exp.Split: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
     exp.Transform: {"annotator": annotate_array_transform},
-    exp.Dot: {
-        "annotator": lambda self, e: (
-            self._set_type(e, e.this.type)
-            if e.this.is_type(exp.DType.JSON, exp.DType.VARIANT)
-            and isinstance(e.expression, exp.Identifier)
-            else self._annotate_dot(e)
-        )
-    },
+    exp.Dot: {"annotator": _annotate_dot},
     exp.Sub: {"annotator": _annotate_add_sub},
     exp.Literal: {"annotator": annotate_signed_integer_literal},
     exp.Neg: {"annotator": annotate_signed_integer_literal},

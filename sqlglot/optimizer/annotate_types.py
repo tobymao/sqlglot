@@ -512,7 +512,7 @@ class TypeAnnotator:
                     stack.append((expr.this, False))
                 else:
                     if isinstance(expr, exp.Lambda):
-                        self._bind_lambda_element_type(expr)
+                        self._bind_lambda_parameters(expr)
                     for child_expr in expr.iter_expressions():
                         stack.append((child_expr, False))
                 continue
@@ -611,36 +611,29 @@ class TypeAnnotator:
 
             self._restore_dot_parts(expr)
 
-    def _bind_lambda_element_type(self, expression: exp.Lambda) -> None:
+    def _bind_lambda_parameters(self, expression: exp.Lambda) -> None:
         func = expression.parent
-        if not isinstance(func, (exp.Transform, exp.ArrayFilter)) or not func.this.is_type(
-            exp.DType.ARRAY
+        if not isinstance(func, (exp.Transform, exp.ArrayFilter)):
+            return
+
+        element_type = (
+            seq_get(func.this.type.expressions, 0) if func.this.is_type(exp.DType.ARRAY) else None
+        )
+        index = self.dialect.ARRAY_LAMBDA_INDEX
+        for param, dtype in zip(
+            expression.expressions, (element_type, index[1] if index else None)
         ):
-            return
+            if not isinstance(param, exp.Identifier):
+                continue
+            if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
+                dtype = param.type
+            if not dtype:
+                continue
 
-        param = seq_get(expression.expressions, 0)
-        element_type = seq_get(func.this.type.expressions, 0)
-        if not isinstance(param, exp.Identifier) or not element_type:
-            return
-
-        if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
-            element_type = param.type
-        else:
-            self._set_type(param, element_type)
-
-        def prune(node: exp.Expr) -> bool:
-            return isinstance(node, (exp.Column, exp.Query, exp.DataType)) or (
-                isinstance(node, exp.Lambda) and any(p.name == param.name for p in node.expressions)
-            )
-
-        for node in expression.this.walk(prune=prune):
-            if (
-                isinstance(node, exp.Identifier)
-                and node.name == param.name
-                and not (isinstance(node.parent, exp.Dot) and node.arg_key == "expression")
-                and (self._overwrite_types or node.type is None or node.is_type(exp.DType.UNKNOWN))
-            ):
-                self._set_type(node, element_type)
+            self._set_type(param, dtype)
+            for ref in expression.parameter_references(param):
+                if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
+                    self._set_type(ref, dtype)
 
     def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
         source = scope.sources.get(expression.name)

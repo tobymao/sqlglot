@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.typing import EXPRESSION_METADATA
+from sqlglot.typing import EXPRESSION_METADATA, annotate_array_transform
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -48,8 +48,10 @@ EXPRESSION_METADATA = {
     **{
         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
         for expr_type in {
+            exp.ArrayDistinct,
             exp.ArrayFilter,
             exp.DateTrunc,
+            exp.Reverse,
             exp.Round,
             exp.Sign,
             exp.TimestampTrunc,
@@ -57,6 +59,7 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
+    exp.Transform: {"annotator": annotate_array_transform},
     exp.Div: {"annotator": lambda self, e: self._annotate_div(e, coerce_integer_operands=True)},
     exp.Mod: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "expression")},
     exp.Rand: {

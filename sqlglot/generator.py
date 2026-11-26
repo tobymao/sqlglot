@@ -3157,6 +3157,14 @@ class Generator:
         return f"{approximate}NEAREST {self.sql(expression, 'count')} BY {metric} {self.sql(expression, 'this')}"
 
     def lambda_sql(self, expression: exp.Lambda, arrow_sep: str = "->", wrap: bool = True) -> str:
+        source = expression.args.get("index_offset")
+        target = self.dialect.ARRAY_LAMBDA_INDEX
+        if source is not None and target and (delta := source - target[0]):
+            expression = expression.copy()
+            index = expression.expressions[1]
+            for ref in list(expression.parameter_references(index)):
+                ref.replace(exp.paren(ref + delta if delta > 0 else ref - abs(delta)))
+
         args = self.expressions(expression, flat=True)
         args = f"({args})" if wrap and len(args.split(",")) > 1 else args
         return f"{args} {arrow_sep} {self.sql(expression, 'this')}"

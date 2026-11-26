@@ -7777,6 +7777,12 @@ class Parser:
             any_token=any_token,
         )
 
+        if isinstance(func, (exp.Transform, exp.ArrayFilter)):
+            lambda_expr = func.expression
+            index = self.dialect.ARRAY_LAMBDA_INDEX
+            if index and isinstance(lambda_expr, exp.Lambda) and len(lambda_expr.expressions) == 2:
+                lambda_expr.set("index_offset", index[0])
+
         if fn_syntax:
             self._match(TokenType.R_BRACE)
 

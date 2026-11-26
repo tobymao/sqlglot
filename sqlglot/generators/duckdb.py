@@ -3406,22 +3406,20 @@ class DuckDBGenerator(generator.Generator):
         return count_if_to_sum(self, expression)
 
     def bracket_sql(self, expression: exp.Bracket) -> str:
-        if self.dialect.version >= (1, 2):
-            return super().bracket_sql(expression)
-
-        # https://duckdb.org/2025/02/05/announcing-duckdb-120.html#breaking-changes
         this = expression.this
-        if isinstance(this, exp.Array):
+        legacy = self.dialect.version < (1, 2)
+        if legacy and isinstance(this, exp.Array):
             this.replace(exp.paren(this))
 
-        bracket = super().bracket_sql(expression)
-
-        if not expression.args.get("returns_list_for_maps") and (
+        # DuckDB before 1.2 returns a list for map subscripts, including [] for a missing key.
+        if legacy != bool(expression.args.get("returns_list_for_maps")) and (
             this.is_type(exp.DType.MAP) or isinstance(this, (exp.Map, exp.VarMap, exp.ToMap))
         ):
-            bracket = f"({bracket})[1]"
+            if legacy:
+                return f"({super().bracket_sql(expression)})[1]"
+            return self.func("MAP_EXTRACT", this, *expression.expressions)
 
-        return bracket
+        return super().bracket_sql(expression)
 
     def withingroup_sql(self, expression: exp.WithinGroup) -> str:
         func = expression.this

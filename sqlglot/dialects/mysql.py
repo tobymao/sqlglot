@@ -14,6 +14,12 @@ from sqlglot.typing.mysql import EXPRESSION_METADATA
 
 
 class MySQL(Dialect):
+    INT_LITERAL_TYPES: tuple[tuple[int | None, exp.DType], ...] = (
+        (-(2**63) - 1, exp.DType.DECIMAL),
+        (2**63 - 1, exp.DType.BIGINT),
+        (2**64 - 1, exp.DType.UBIGINT),
+        (None, exp.DType.DECIMAL),
+    )
     PROMOTE_TO_INFERRED_DATETIME_TYPE = True
     USING_COLUMN_ORDER = UsingColumnOrder.LEFT_TABLE
 

@@ -6,9 +6,31 @@ from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.starrocks import StarRocksGenerator
 from sqlglot.parsers.starrocks import StarRocksParser
 from sqlglot.tokens import TokenType
+from sqlglot.typing import annotate_signed_integer_literal
+from sqlglot.typing.doris import EXPRESSION_METADATA, LARGEINT_COERCES_TO
 
 
 class StarRocks(MySQL):
+    # The magnitude determines the width at the signed minima below LARGEINT.
+    INT_LITERAL_TYPES = (
+        (-(2**127) - 1, exp.DType.DECIMAL),
+        (-(2**63), exp.DType.INT128),
+        (-(2**31), exp.DType.BIGINT),
+        (-(2**15), exp.DType.INT),
+        (-(2**7), exp.DType.SMALLINT),
+        (2**7 - 1, exp.DType.TINYINT),
+        (2**15 - 1, exp.DType.SMALLINT),
+        (2**31 - 1, exp.DType.INT),
+        (2**63 - 1, exp.DType.BIGINT),
+        (2**127 - 1, exp.DType.INT128),
+        (2**127, exp.DType.UNKNOWN),  # Reserved for the negated LARGEINT minimum.
+        (None, exp.DType.DECIMAL),
+    )
+    COERCES_TO = LARGEINT_COERCES_TO
+    EXPRESSION_METADATA = {
+        **EXPRESSION_METADATA,
+        exp.Neg: {"annotator": annotate_signed_integer_literal},
+    }
     STRICT_JSON_PATH_SYNTAX = False
     INDEX_OFFSET = 1
     COLUMN_ALIAS_PRECEDENCE = {

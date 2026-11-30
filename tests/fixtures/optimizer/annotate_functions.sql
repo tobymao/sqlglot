@@ -7665,6 +7665,10 @@ DOUBLE;
 ARRAY_FIRST(ARRAY['a', 'b'], x -> x = 'b');
 VARCHAR;
 
+# dialect: presto, trino
+CURRENT_TIMESTAMP;
+TIMESTAMPTZ;
+
 --------------------------------------
 -- Clickhouse
 --------------------------------------

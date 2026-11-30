@@ -482,6 +482,58 @@ class TestSQLite(Validator):
         finally:
             connection.close()
 
+    def test_date_timestamp_comparison(self):
+        schema = {"t": {"d": "DATE", "ts": "TIMESTAMP"}}
+        connection = sqlite3.connect(":memory:")
+        connection.execute("CREATE TABLE t (d DATE, ts TIMESTAMP)")
+        connection.executemany(
+            "INSERT INTO t VALUES (?, '2024-02-05 00:00:00')",
+            [("2024-02-04",), ("2024-02-05",), ("2024-02-06",)],
+        )
+        try:
+            for read in ("postgres", "duckdb"):
+                for predicate, expected_sql, expected_count in (
+                    (
+                        "t.d >= DATE '2024-03-05' - INTERVAL '29' DAY",
+                        "DATETIME(t.d) >= DATETIME(DATE('2024-03-05'), '-29 DAY')",
+                        2,
+                    ),
+                    (
+                        "DATE '2024-03-05' - INTERVAL '29' DAY > t.d",
+                        "DATETIME(DATE('2024-03-05'), '-29 DAY') > DATETIME(t.d)",
+                        1,
+                    ),
+                    (
+                        "t.d BETWEEN DATE '2024-03-05' - INTERVAL '29' DAY AND DATE '2024-02-06'",
+                        "DATETIME(t.d) BETWEEN DATETIME(DATE('2024-03-05'), '-29 DAY') "
+                        "AND DATETIME(DATE('2024-02-06'))",
+                        2,
+                    ),
+                    (
+                        "t.d = INTERVAL '29' DAY + DATE '2024-01-07'",
+                        "DATETIME(t.d) = DATETIME(DATE('2024-01-07'), '29 DAY')",
+                        1,
+                    ),
+                    (
+                        "t.d IS DISTINCT FROM (DATE '2024-03-05' - INTERVAL '29' DAY)",
+                        "DATETIME(t.d) IS NOT (DATETIME(DATE('2024-03-05'), '-29 DAY'))",
+                        2,
+                    ),
+                    ("t.d = t.ts", "t.d = t.ts", 0),
+                    ("t.d <= DATE '2024-02-05'", "t.d <= DATE('2024-02-05')", 2),
+                ):
+                    with self.subTest(read=read, predicate=predicate):
+                        expression = parse_one(f"SELECT COUNT(*) FROM t WHERE {predicate}", read)
+                        generated = annotate_types(expression, schema=schema, dialect=read).sql(
+                            "sqlite"
+                        )
+                        self.assertEqual(f"SELECT COUNT(*) FROM t WHERE {expected_sql}", generated)
+                        self.assertEqual(
+                            [(expected_count,)], connection.execute(generated).fetchall()
+                        )
+        finally:
+            connection.close()
+
     @unittest.skipIf(sqlite3.sqlite_version_info < (3, 46), "Requires SQLite's floor modifier")
     def test_month_end_interval_arithmetic(self):
         with closing(sqlite3.connect(":memory:")) as connection:

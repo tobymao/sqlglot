@@ -21,6 +21,9 @@ from sqlglot.optimizer.helpers import projection_has_aggregate
 from sqlglot.parsers.sqlite import SQLITE_NOW
 from sqlglot.tokens import TokenType
 
+if t.TYPE_CHECKING:
+    from sqlglot._typing import E
+
 DATETIME_TYPES = (
     exp.DType.DATETIME,
     exp.DType.TIMESTAMP,
@@ -100,6 +103,34 @@ def _generated_to_auto_increment(expression: exp.Expr) -> exp.Expr:
     return expression
 
 
+def _is_datetime_delta(expression: exp.Expr) -> bool:
+    expression = expression.unnest()
+    return expression.is_type(*DATETIME_TYPES) and (
+        isinstance(expression, (exp.DateAdd, exp.DateSub))
+        or (
+            isinstance(expression, (exp.Add, exp.Sub))
+            and isinstance(expression.left, exp.Interval)
+            != isinstance(expression.right, exp.Interval)
+        )
+    )
+
+
+def _coerce_dates(expression: E) -> E:
+    # Interval arithmetic can turn a DATE into DATETIME text, e.g. '2024-01-01 00:00:00',
+    # which SQLite doesn't consider equal to the DATE text '2024-01-01'.
+    operands = list(expression.iter_expressions())
+    if any(_is_datetime_delta(operand) for operand in operands):
+        for operand in operands:
+            if operand.is_type(exp.DType.DATE, exp.DType.DATE32):
+                operand.replace(exp.cast(operand, exp.DType.DATETIME))
+
+    return expression
+
+
+def _comparison_sql(op: str) -> t.Callable[[SQLiteGenerator, exp.Binary], str]:
+    return lambda self, e: self.binary(_coerce_dates(e), op)
+
+
 def _is_sqlite_aggregate(func: exp.AggFunc) -> bool:
     # SQLite's MIN and MAX are scalar when called with multiple arguments.
     return not isinstance(func, (exp.Min, exp.Max)) or (
@@ -171,12 +202,6 @@ class SQLiteGenerator(generator.Generator):
         exp.DType.VARBINARY: "BLOB",
     }
 
-    def nullsafeeq_sql(self, expression: exp.NullSafeEQ) -> str:
-        return self.binary(expression, "IS")
-
-    def nullsafeneq_sql(self, expression: exp.NullSafeNEQ) -> str:
-        return self.binary(expression, "IS NOT")
-
     TOKEN_MAPPING = {
         TokenType.AUTO_INCREMENT: "AUTOINCREMENT",
     }
@@ -193,6 +218,9 @@ class SQLiteGenerator(generator.Generator):
         exp.CurrentVersion: lambda *_: "SQLITE_VERSION()",
         exp.ColumnDef: transforms.preprocess([_generated_to_auto_increment]),
         exp.DateStrToDate: lambda self, e: self.sql(e, "this"),
+        exp.EQ: _comparison_sql("="),
+        exp.GT: _comparison_sql(">"),
+        exp.GTE: _comparison_sql(">="),
         exp.If: rename_func("IIF"),
         exp.ILike: no_ilike_sql,
         exp.JSONArrayAgg: unsupported_args("order", "null_handling", "return_type", "strict")(
@@ -204,6 +232,11 @@ class SQLiteGenerator(generator.Generator):
         ),
         exp.LogicalOr: rename_func("MAX"),
         exp.LogicalAnd: rename_func("MIN"),
+        exp.LT: _comparison_sql("<"),
+        exp.LTE: _comparison_sql("<="),
+        exp.NEQ: _comparison_sql("<>"),
+        exp.NullSafeEQ: _comparison_sql("IS"),
+        exp.NullSafeNEQ: _comparison_sql("IS NOT"),
         exp.Pivot: no_pivot_sql,
         exp.RegexpLike: lambda self, e: self.binary(e, "REGEXP"),
         exp.Select: transforms.preprocess(
@@ -464,6 +497,9 @@ class SQLiteGenerator(generator.Generator):
             if isinstance(amount, (exp.Column, exp.Func))
             else exp.paren(amount, copy=False)
         )
+
+    def between_sql(self, expression: exp.Between) -> str:
+        return super().between_sql(_coerce_dates(expression))
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         if expression.is_type("date"):

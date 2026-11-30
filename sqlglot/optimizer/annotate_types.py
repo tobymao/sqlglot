@@ -1026,9 +1026,9 @@ class TypeAnnotator:
             self.dialect.PRIORITIZE_NON_LITERAL_TYPES
             and left_type in exp.DataType.REAL_TYPES
             and right_type in exp.DataType.REAL_TYPES
-            and isinstance(left, exp.Literal) != isinstance(right, exp.Literal)
+            and left.unnest().is_number != right.unnest().is_number
         ):
-            self._set_type(expression, right_type if isinstance(left, exp.Literal) else left_type)
+            self._set_type(expression, right_type if left.unnest().is_number else left_type)
         else:
             self._set_type(expression, self._maybe_coerce(left_type, right_type))
             if expression.type and expression.type.this not in exp.DataType.REAL_TYPES:

@@ -13,7 +13,7 @@ import pandas as pd
 from pandas.testing import assert_frame_equal
 
 from sqlglot import exp, find_tables, parse_one, transpile
-from sqlglot.errors import ExecuteError
+from sqlglot.errors import ExecuteError, UnsupportedError
 from sqlglot.executor import env, execute
 from sqlglot.executor.python import Python, PythonExecutor
 from sqlglot.executor.table import Table, ensure_tables
@@ -189,6 +189,14 @@ class TestExecutor(unittest.TestCase):
 
     def test_execute_tpcds(self):
         self._mp_execute(TPCDS_SCHEMA, self.tpcds_tables, self.tpcds_sqls, False)
+
+    def test_match_recognize(self):
+        with self.assertRaises(UnsupportedError):
+            execute(
+                "SELECT * FROM x MATCH_RECOGNIZE (ORDER BY a PATTERN (v+) DEFINE v AS a > 0)",
+                read="trino",
+                tables={"x": [{"a": 1}]},
+            )
 
     def test_execute_callable(self):
         tables = {

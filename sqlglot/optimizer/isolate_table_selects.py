@@ -30,7 +30,7 @@ def isolate_table_selects(
             if (
                 not isinstance(source, exp.Table)
                 or not schema.column_names(source)
-                or isinstance(source.parent, exp.Subquery)
+                or isinstance(source.parent, (exp.Subquery, exp.MatchRecognize))
                 or isinstance(source.parent.parent, exp.Table)
             ):
                 continue

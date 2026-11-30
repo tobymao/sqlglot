@@ -116,3 +116,13 @@ SELECT "foÄ" FROM "baÜ";
 # dialect: teradata
 SELECT "FOO" FROM BAR;
 SELECT "foo" FROM bar;
+
+# title: MATCH_RECOGNIZE pattern variables resolve as uppercase
+# dialect: trino
+SELECT M.N FROM T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N, LAST(Up.Amt) AS LA, CLASSIFIER(Su) AS CL PATTERN (Strt Up+) SUBSET Su = (Strt, Up) DEFINE Up AS Amt > PREV(Amt)) AS M;
+SELECT m.n FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(UP.amt) AS la, CLASSIFIER(SU) AS cl PATTERN (Strt Up+) SUBSET SU = (STRT, UP) DEFINE UP AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE quoted pattern variables are kept
+# dialect: trino
+SELECT * FROM T MATCH_RECOGNIZE (ORDER BY TS MEASURES LAST("Up".Amt) AS LA PATTERN (Strt "Up"+) DEFINE "Up" AS Amt > 0);
+SELECT * FROM t MATCH_RECOGNIZE (ORDER BY ts MEASURES LAST("Up".amt) AS la PATTERN (Strt "Up"+) DEFINE "Up" AS amt > 0);

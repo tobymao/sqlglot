@@ -561,6 +561,18 @@ class Dialect(metaclass=_Dialect):
     SUPPORTS_POSITIONAL_COLUMN_REFS = False
     """Whether qualified `$N` references the Nth column of their source."""
 
+    MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST = False
+    """
+    Whether MATCH_RECOGNIZE with ALL ROWS PER MATCH outputs the input columns followed by the
+    measures, instead of the PARTITION BY and ORDER BY columns, the measures and then the rest.
+    """
+
+    MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT = False
+    """
+    Whether MATCH_RECOGNIZE with ONE ROW PER MATCH names a PARTITION BY column after the key as
+    written, e.g. Snowflake outputs `S.U` for `PARTITION BY s.u` and `"U"` for `PARTITION BY "u"`.
+    """
+
     PREFER_CTE_ALIAS_COLUMN = False
     """
     Some dialects, such as Snowflake, allow you to reference a CTE column alias in the

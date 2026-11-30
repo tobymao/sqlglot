@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import typing as t
 
 from sqlglot import exp
@@ -68,9 +69,14 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     if isinstance(expression, str):
         expression = exp.parse_identifier(expression, dialect=dialect)
 
+    pattern_variables = set()
+
     for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
         if node.meta_get("case_sensitive"):
             continue
+
+        if isinstance(node, exp.MatchRecognize):
+            pattern_variables.update(id(variable) for variable in _pattern_variables(node))
 
         # A dot chain is recorded once, at its outermost Dot. Ancestors are visited before
         # their descendants, so none of the names it wraps have been normalized yet
@@ -96,6 +102,32 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
                 root.meta["dot_parts"] = dot_parts
 
         if isinstance(node, exp.Identifier):
-            dialect.normalize_identifier(node)
+            if id(node) not in pattern_variables:
+                dialect.normalize_identifier(node)
+            elif not node.quoted:
+                node.set("this", node.name.upper())
 
     return expression
+
+
+def _pattern_variables(match: exp.MatchRecognize) -> list[exp.Identifier]:
+    variables: list[exp.Identifier] = []
+    for definition in (*(match.args.get("define") or []), *(match.args.get("subset") or [])):
+        alias = definition.args.get("alias")
+        variables.extend([alias] if alias else definition.find_all(exp.Identifier))
+
+    names = {variable.name.upper() for variable in variables}
+    names.update(name.upper() for name in re.findall(r"[A-Za-z_]\w*", match.text("pattern")))
+
+    for key in ("measures", "define"):
+        for expression in match.args.get(key) or []:
+            for column in expression.find_all(exp.Column):
+                parent = column.parent
+                is_classifier = (
+                    isinstance(parent, exp.Anonymous) and parent.name.upper() == "CLASSIFIER"
+                )
+                variable = column.this if is_classifier else column.args.get("table")
+                if isinstance(variable, exp.Identifier) and variable.name.upper() in names:
+                    variables.append(variable)
+
+    return variables

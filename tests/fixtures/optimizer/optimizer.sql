@@ -1771,3 +1771,53 @@ ORDER BY
   "y"."b",
   "z"."b",
   "w"."c";
+
+# title: MATCH_RECOGNIZE over a subquery
+# dialect: trino
+# execute: false
+SELECT m.a, m.n FROM (SELECT * FROM x WHERE b > 0) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS b > PREV(b)) AS m WHERE m.n > 1;
+WITH "_0" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+  WHERE
+    "x"."b" > 0
+)
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n"
+FROM "_0" AS "_0"
+MATCH_RECOGNIZE (
+  PARTITION BY "a"
+  ORDER BY
+    "b"
+  MEASURES
+    COUNT(*) AS "n"
+  PATTERN (s u+)
+  DEFINE
+    "U" AS "b" > PREV("b")
+) "m"
+WHERE
+  "m"."n" > 1;
+
+# title: MATCH_RECOGNIZE over a join
+# dialect: databricks
+# execute: false
+SELECT m.a, m.n FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS c > PREV(c)) AS m;
+SELECT
+  `m`.`a` AS `a`,
+  `m`.`n` AS `n`
+FROM `x` AS `x`
+  JOIN `y` AS `y`
+    ON `x`.`b` = `y`.`b`
+MATCH_RECOGNIZE (
+  PARTITION BY `a`
+  ORDER BY
+    `c`
+  MEASURES
+    COUNT(*) AS `n`
+  PATTERN (s u+)
+  DEFINE
+    `U` AS `c` > PREV(`c`)
+) `m`;

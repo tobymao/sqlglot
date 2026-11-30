@@ -354,3 +354,13 @@ SELECT _1.id FROM c.db.deal AS _0, JSONB_TO_RECORDSET(CAST(_0.type AS JSONB)) AS
 # dialect: bigquery
 CREATE TEMPORARY FUNCTION f() RETURNS STRING AS ((((SELECT 'foo'))));
 CREATE TEMPORARY FUNCTION c.db.f() RETURNS STRING AS ((SELECT 'foo'));
+
+# title: MATCH_RECOGNIZE without an alias
+# dialect: trino
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > 0);
+SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE over a join
+# dialect: databricks
+SELECT * FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT * FROM c.db.t AS t JOIN c.db.c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m;

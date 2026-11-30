@@ -1970,3 +1970,80 @@ SELECT unp AS unp FROM (SELECT 7 AS unp, 1 AS a, 2 AS b) AS _0 UNPIVOT(v FOR k I
 # execute: false
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
+
+# title: MATCH_RECOGNIZE exposes its partition columns and measures
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT u, n, fa FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, FIRST(strt.amt) AS fa PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m WHERE n >= 2;
+SELECT m.u AS u, m.n AS n, m.fa AS fa FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, FIRST(STRT.amt) AS fa PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n >= 2;
+
+# title: MATCH_RECOGNIZE without an alias, one row per match
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt));
+SELECT _0.u AS u, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
+
+# title: MATCH_RECOGNIZE with all rows per match
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT m.u AS u, m.ts AS ts, m.cl AS cl, m.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE with all rows per match outputs the input columns first in Snowflake
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT M.U AS U, M.TS AS TS, M.AMT AS AMT, M.CL AS CL FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES CLASSIFIER() AS CL ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS AMT > PREV(AMT)) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown for a computed partition key
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown when their names collide
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS amt ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS amt ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE over a subquery
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM (SELECT u, ts, amt FROM t WHERE amt > 5) MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT m.u AS u, m.n AS n FROM (SELECT t.u AS u, t.ts AS ts, t.amt AS amt FROM t AS t WHERE t.amt > 5) AS _0 MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE on the right side of a join
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT c.v, m.n FROM c JOIN t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m ON c.k = m.u;
+SELECT c.v AS v, m.n AS n FROM c AS c JOIN t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m ON c.k = m.u;
+
+# title: MATCH_RECOGNIZE over a join
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT m.u, m.n FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m WHERE n > 1;
+SELECT m.u AS u, m.n AS n FROM t AS t JOIN c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n > 1;
+
+# title: MATCH_RECOGNIZE over a USING join keeps the join
+# dialect: oracle
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT m.u, m.n FROM t JOIN c2 USING (u) MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m;
+SELECT M.U AS U, M.N AS N FROM T T JOIN C2 C2 USING (U) MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N PATTERN (strt up+) DEFINE UP AS AMT > PREV(AMT)) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown for a qualified partition key in Snowflake
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * FROM T AS S MATCH_RECOGNIZE (PARTITION BY S.U ORDER BY S.TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;

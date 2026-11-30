@@ -244,7 +244,7 @@ def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], l
                 columns[column_name] = source_name
 
     joins = list(scope.find_all(exp.Join))
-    if not joins:
+    if not joins or isinstance(scope.expression, exp.MatchRecognize):
         return {}, []
 
     names = {join.alias_or_name for join in joins}
@@ -1129,6 +1129,8 @@ def _qualify_columns(
     allow_partial_qualification: bool,
 ) -> None:
     """Disambiguate columns, ensuring each column specifies a source"""
+    is_match_recognize = isinstance(scope.expression, exp.MatchRecognize)
+
     for column in scope.columns:
         column_table = column.table
         column_name = column.name
@@ -1165,6 +1167,11 @@ def _qualify_columns(
                 raise OptimizeError(f"Unknown column: {column_name}")
 
         if not column_table:
+            if is_match_recognize and not isinstance(
+                column.find_ancestor(exp.Join, exp.MatchRecognize), exp.Join
+            ):
+                continue
+
             if scope.pivots and not column.find_ancestor(exp.Pivot):
                 if resolver.dialect.TABLE_ALIASES_SHADOW_COLUMN_NAMES and any(
                     pivot.alias == column_name for pivot in scope.pivots

@@ -44,6 +44,9 @@ def unnest_subqueries(expression: E) -> E:
         if not parent:
             continue
 
+        if scope.parent and isinstance(scope.parent.expression, exp.MatchRecognize):
+            continue
+
         if isinstance(select.find_ancestor(exp.Anonymous, exp.Select), exp.Anonymous):
             continue
 

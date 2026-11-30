@@ -268,6 +268,8 @@ class Resolver:
                     columns = source_expr.this.named_selects
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
+            elif isinstance(source, Scope) and isinstance(source.expression, exp.MatchRecognize):
+                columns = self._get_match_recognize_columns(source)
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)
@@ -304,6 +306,46 @@ class Resolver:
             self._get_source_columns_cache[cache_key] = columns
 
         return self._get_source_columns_cache[cache_key]
+
+    def _get_match_recognize_columns(self, source: Scope) -> list[str]:
+        match = source.expression
+        partition_by = match.args.get("partition_by") or []
+        if not all(isinstance(key, exp.Column) for key in partition_by):
+            return []
+
+        partition = [key.name for key in partition_by]
+        measures = [measure.this.output_name for measure in match.args.get("measures") or []]
+
+        rows = match.args.get("rows")
+        if rows is None or not rows.name.startswith("ALL ROWS"):
+            if self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT and any(
+                key.table or (key.this.quoted and key.name != key.name.upper())
+                for key in partition_by
+            ):
+                return []
+
+            names = [*partition, *measures]
+        else:
+            input_columns = Resolver(source, self.schema)._get_all_source_columns().values()
+            if any(not columns or "*" in columns for columns in input_columns):
+                return []
+
+            inputs = [name for columns in input_columns for name in columns]
+            if len(set(inputs)) != len(inputs):
+                return []
+
+            if self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
+                names = [*inputs, *measures]
+            else:
+                order = match.args.get("order")
+                keys = [ordered.this for ordered in order.expressions] if order else []
+                if not all(isinstance(key, exp.Column) for key in keys):
+                    return []
+
+                leading = list(dict.fromkeys((*partition, *(key.name for key in keys))))
+                names = [*leading, *measures, *(name for name in inputs if name not in leading)]
+
+        return names if all(names) and len(set(names)) == len(names) else []
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:

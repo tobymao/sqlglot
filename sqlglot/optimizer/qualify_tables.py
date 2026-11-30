@@ -148,6 +148,9 @@ def qualify_tables(
             if pivot := seq_get(derived_table.args.get("pivots") or [], -1):
                 _set_alias(pivot, canonical_aliases)
 
+        for match_scope in scope.match_recognize_scopes:
+            _set_alias(match_scope.expression, canonical_aliases, scope=scope)
+
         table_aliases = {}
 
         for name, source in scope.sources.items():

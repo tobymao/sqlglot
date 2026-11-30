@@ -174,6 +174,14 @@ class TestPostgres(Validator):
                     },
                 )
 
+    def test_single_unit_interval(self):
+        for literal, value in (("@ 1 day", "1"), ("+ 1 day", "1"), ("- 1 day", "-1")):
+            with self.subTest(literal=literal):
+                self.validate_all(
+                    f"SELECT DATE '2024-01-10' + INTERVAL '{literal}'",
+                    write={"mysql": f"SELECT CAST('2024-01-10' AS DATE) + INTERVAL '{value}' DAY"},
+                )
+
     def test_interval_positive_fraction(self):
         self.validate_all(
             "SELECT TIMESTAMP '2024-01-01 00:00:00' - INTERVAL '+1.5 hours' AS r",

@@ -56,6 +56,46 @@ def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     return annotate_int_as_double(self, expression)
 
 
+# The types DuckDB converts these inputs to before APPROX_QUANTILE
+APPROX_QUANTILE_COERCIONS = {
+    exp.DType.NULL: exp.DType.BIGINT,
+    exp.DType.UTINYINT: exp.DType.BIGINT,
+    exp.DType.USMALLINT: exp.DType.BIGINT,
+    exp.DType.UINT: exp.DType.BIGINT,
+    exp.DType.UBIGINT: exp.DType.INT128,
+    exp.DType.UINT128: exp.DType.DOUBLE,
+    exp.DType.BIGNUM: exp.DType.DOUBLE,
+}
+
+
+def _annotate_approx_quantile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
+    # Other numeric and temporal inputs keep their type, and a list of quantiles returns a list of
+    # it. One quantile and a list differ for TINYINT, FLOAT and timestamps of other precisions
+    this = expression.this
+    is_list = expression.args["quantile"].is_type(exp.DType.ARRAY)
+    dtype = this.type.this if this.type else exp.DType.UNKNOWN
+
+    value_type: exp.DataType | exp.DType
+    if dtype in APPROX_QUANTILE_COERCIONS:
+        value_type = APPROX_QUANTILE_COERCIONS[dtype]
+    elif dtype in (exp.DType.TIMESTAMP_S, exp.DType.TIMESTAMP_MS, exp.DType.TIMESTAMP_NS):
+        value_type = exp.DType.TIMESTAMP if is_list else exp.DType.TIMESTAMP_NS
+    elif dtype == exp.DType.TINYINT and not is_list:
+        value_type = exp.DType.BIGINT
+    elif dtype == exp.DType.FLOAT and not is_list:
+        value_type = exp.DType.DOUBLE
+    elif this.type and this.is_type(*exp.DataType.NUMERIC_TYPES, *exp.DataType.TEMPORAL_TYPES):
+        value_type = this.type
+    else:
+        return self._set_type(expression, exp.DType.UNKNOWN if is_list else exp.DType.DOUBLE)
+
+    if is_list:
+        value_type = exp.DataType(
+            this=exp.DType.ARRAY, expressions=[exp.DataType.build(value_type)], nested=True
+        )
+    return self._set_type(expression, value_type)
+
+
 def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp.Expr:
     self._annotate_binary(expression)
     left, right = expression.left, expression.right
@@ -142,6 +182,7 @@ EXPRESSION_METADATA = {
             exp.Mode,
         }
     },
+    exp.ApproxQuantile: {"annotator": _annotate_approx_quantile},
     exp.Add: {"annotator": _annotate_add_sub},
     exp.Sub: {"annotator": _annotate_add_sub},
     exp.Literal: {"annotator": annotate_signed_integer_literal},

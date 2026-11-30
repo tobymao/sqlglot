@@ -919,6 +919,9 @@ class Generator:
 
     MOD_OPERATOR = "%"
 
+    # Unqualified operators that can be written without OPERATOR(...).
+    BARE_OPERATORS: t.ClassVar[set[str]] = set()
+
     # Infix operators that bind at least as tightly as %, so a Mod on their right side needs parentheses
     MOD_PAREN_PARENT_TYPES: t.ClassVar[tuple[type[exp.Expr], ...]] = (
         exp.Mul,
@@ -5070,7 +5073,9 @@ class Generator:
             ):
                 op_func = node.args.get("operator")
                 if op_func:
-                    op = f"OPERATOR({self.sql(op_func)})"
+                    op = self.sql(op_func)
+                    if op not in self.BARE_OPERATORS:
+                        op = f"OPERATOR({op})"
                 elif is_is:
                     op = "IS NOT" if node.args.get("negate") else "IS"
 

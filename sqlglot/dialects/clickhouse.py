@@ -99,6 +99,7 @@ class ClickHouse(Dialect):
 
         KEYWORDS = {
             **tokens.Tokenizer.KEYWORDS,
+            "<=>": TokenType.NULLSAFE_EQ,
             ".:": TokenType.DOTCOLON,
             ".^": TokenType.DOTCARET,
             "ATTACH": TokenType.COMMAND,

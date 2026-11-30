@@ -121,6 +121,7 @@ class Hive(Dialect):
 
         KEYWORDS = {
             **tokens.Tokenizer.KEYWORDS,
+            "<=>": TokenType.NULLSAFE_EQ,
             "ADD ARCHIVE": TokenType.COMMAND,
             "ADD ARCHIVES": TokenType.COMMAND,
             "ADD FILE": TokenType.COMMAND,

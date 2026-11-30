@@ -256,7 +256,7 @@ class Tokenizer(_TokenizerBase):
         "<>": TokenType.NEQ,
         "!=": TokenType.NEQ,
         ":=": TokenType.COLON_EQ,
-        "<=>": TokenType.NULLSAFE_EQ,
+        "<=>": TokenType.LT_EQ_GT,
         "->": TokenType.ARROW,
         "->>": TokenType.DARROW,
         "=>": TokenType.FARROW,

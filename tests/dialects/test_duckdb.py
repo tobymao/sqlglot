@@ -2217,6 +2217,9 @@ class TestDuckDB(Validator):
             "SELECT PERCENT_RANK( ORDER BY foo) OVER (ORDER BY 1) FROM (SELECT 1 AS foo)"
         )
         self.validate_identity("LIST_COSINE_DISTANCE(x, y)")
+        self.validate_identity(
+            "SELECT [1, 0] <=> [0, 1] < 0.5", "SELECT LIST_COSINE_DISTANCE([1, 0], [0, 1]) < 0.5"
+        )
         self.validate_identity("LIST_DISTANCE(x, y)")
 
         self.validate_identity("SELECT * FROM t LIMIT 10 PERCENT")

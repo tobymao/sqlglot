@@ -7681,6 +7681,10 @@ TIMESTAMP;
 DATE_TRUNC('MONTH', tbl.date_col);
 DATE;
 
+# dialect: presto, trino
+DATE_TRUNC(tbl.str_col, DATE '2024-01-02');
+DATE;
+
 --------------------------------------
 -- Clickhouse
 --------------------------------------

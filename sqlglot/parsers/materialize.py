@@ -11,7 +11,9 @@ class MaterializeParser(PostgresParser):
     TYPED_LAMBDA_ARGS = True
 
     FUNCTIONS = {
-        k: v for k, v in PostgresParser.FUNCTIONS.items() if k not in ("CARDINALITY", "EVERY")
+        k: v
+        for k, v in PostgresParser.FUNCTIONS.items()
+        if k not in ("CARDINALITY", "EVERY", "LIKE")
     }
 
     NO_PAREN_FUNCTION_PARSERS = {

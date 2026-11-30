@@ -82,6 +82,13 @@ def build_array_sort_nulls_last(args: BuilderArgs) -> exp.ArraySort:
     )
 
 
+def build_st_geogfromgeojson(args: BuilderArgs) -> exp.StGeogFromGeoJson:
+    make_valid = seq_get(args, 1)
+    if isinstance(make_valid, exp.Kwarg) and make_valid.name.lower() == "make_valid":
+        make_valid = make_valid.expression
+    return exp.StGeogFromGeoJson(this=seq_get(args, 0), make_valid=make_valid)
+
+
 def binary_range_parser(
     expr_type: Type[exp.Expr], reverse_args: bool = False
 ) -> t.Callable[[Parser, exp.Expr | None], exp.Expr | None]:
@@ -467,6 +474,7 @@ class Parser:
             if len(args) != 2
             else exp.ScopeResolution(this=seq_get(args, 0), expression=seq_get(args, 1))
         ),
+        "ST_GEOGFROMGEOJSON": build_st_geogfromgeojson,
         "STRPOS": exp.StrPosition.from_arg_list,
         "CHARINDEX": lambda args: build_locate_strposition(args),
         "INSTR": exp.StrPosition.from_arg_list,

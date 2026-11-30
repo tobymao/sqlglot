@@ -2922,7 +2922,10 @@ class Generator:
             values = (
                 f"({values})"
                 if self.WRAP_DERIVED_VALUES
-                and (alias or isinstance(expression.parent, (exp.From, exp.Table)))
+                and (
+                    alias
+                    or isinstance(expression.parent, (exp.From, exp.Table, exp.MatchRecognize))
+                )
                 else values
             )
             values = self.query_modifiers(expression, values)
@@ -3548,11 +3551,12 @@ class Generator:
         ).lstrip()
         alias = self.sql(expression, "alias")
         alias = f" {alias}" if alias else ""
+        sample = self.sql(expression, "sample")
         joins = self.indent(
             self.expressions(expression, key="joins", sep="", flat=True), skip_first=True
         )
         source = self.sql(expression, "this")
-        return f"{source}{self.seg('MATCH_RECOGNIZE')} {self.wrap(body)}{alias}{joins}"
+        return f"{source}{self.seg('MATCH_RECOGNIZE')} {self.wrap(body)}{alias}{sample}{joins}"
 
     def query_modifiers(self, expression: exp.Expr, *sqls: str) -> str:
         limit = expression.args.get("limit")

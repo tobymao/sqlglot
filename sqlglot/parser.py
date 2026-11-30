@@ -1998,7 +1998,8 @@ class Parser:
     # as BigQuery, where all joins have the same precedence.
     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = False
 
-    # Whether MATCH_RECOGNIZE after a join can apply to the whole joined relation.
+    # Whether a MATCH_RECOGNIZE that follows a join reads the joined relations, e.g. whether
+    # a CROSS JOIN b MATCH_RECOGNIZE (...) reads `a CROSS JOIN b` rather than `b`
     MATCH_RECOGNIZE_APPLIES_TO_JOINS: t.ClassVar = False
 
     # Whether TIMESTAMP <literal> can produce a zone-aware timestamp
@@ -4172,12 +4173,14 @@ class Parser:
                 else self._parse_select(nested=True, parse_set_operation=False)
             )
 
-            if table and this and "joins" not in this.arg_types:
-                this = self._parse_table_joins(this)
-
+            # Transform exp.Values into a exp.Table to pass through parse_query_modifiers
+            # in case a modifier (e.g. join) is following
             if table and isinstance(this, exp.Values) and this.alias:
                 alias = this.args["alias"].pop()
                 this = exp.Table(this=this, alias=alias)
+
+            if table and this and "joins" not in this.arg_types:
+                this = self._parse_table_joins(this)
 
             this = self._parse_query_modifiers(self._parse_set_operations(this))
 
@@ -4829,6 +4832,7 @@ class Parser:
                 subset=subset,
                 define=define,
                 alias=self._parse_table_alias(),
+                sample=self._parse_table_sample(),
             )
         )
 
@@ -5624,34 +5628,37 @@ class Parser:
         for join in self._parse_joins(alias_tokens=alias_tokens):
             this = self._append_table_join(this, join)
 
-            if not self.MATCH_RECOGNIZE_APPLIES_TO_JOINS:
-                continue
-
-            match = join.this
-            if isinstance(match, exp.MatchRecognize) and self._match_recognize_binds_to_join(join):
-                join.set("this", match.this)
-                this = self._match_recognize_joins(this, match)
-            elif self._curr.token_type == TokenType.MATCH_RECOGNIZE:
-                this = self._match_recognize_joins(this)
+            if self.MATCH_RECOGNIZE_APPLIES_TO_JOINS:
+                this = self._match_recognize_joins(this, join)
 
         return this
 
-    def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
-        return any(join.args.get(k) for k in exp.Join.QUALIFIERS)
-
     def _append_table_join(self, relation: exp.Expr, join: exp.Join) -> exp.Expr:
         if "joins" not in relation.arg_types:
-            if isinstance(relation, exp.Values):
-                relation = exp.Subquery(this=relation, alias=relation.args.pop("alias", None))
-            elif isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery):
-                relation = exp.Table(this=relation, alias=relation.args.pop("alias", None))
-            else:
-                relation = exp.Table(this=relation)
+            # VALUES and LATERAL (<subquery>) always write AS before their alias, a Table follows
+            # the dialect, e.g. Oracle: LATERAL (SELECT 1 AS x FROM dual) v CROSS JOIN b
+            moves_alias = isinstance(relation, exp.Values) or (
+                isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery)
+            )
+            alias = relation.args.get("alias") if moves_alias else None
+            relation = exp.Table(this=relation, alias=alias and alias.pop())
+
         relation.append("joins", join)
         return relation
 
-    def _match_recognize_joins(self, this: exp.Expr, match: exp.Expr | None = None) -> exp.Expr:
-        """Bind MATCH_RECOGNIZE to its joined input, including any preceding ON condition."""
+    def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
+        # A comma starts a new joined relation: in a, b MATCH_RECOGNIZE (...) the clause reads `b`
+        return any(join.args.get(k) for k in exp.Join.QUALIFIERS)
+
+    def _match_recognize_joins(self, this: exp.Expr, join: exp.Join) -> exp.Expr:
+        match: exp.Expr | None = None
+        if isinstance(join.this, exp.MatchRecognize) and self._match_recognize_binds_to_join(join):
+            # a CROSS JOIN b MATCH_RECOGNIZE (...): the clause was parsed as part of `b`
+            match = join.this
+            join.set("this", match.this)
+        elif self._curr.token_type != TokenType.MATCH_RECOGNIZE:
+            return this
+
         joins = this.args["joins"]
 
         # The joined relations start after the last comma, unless commas are joins like any other
@@ -5665,8 +5672,8 @@ class Parser:
         if parent:
             relation = parent.this
             this.set("joins", joins[:start] or None)
-            for join in joins[start:]:
-                relation = self._append_table_join(relation, join)
+            for joined in joins[start:]:
+                relation = self._append_table_join(relation, joined)
 
         if match:
             match.set("this", relation)

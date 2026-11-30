@@ -883,6 +883,7 @@ class MatchRecognize(Expression):
         "subset": False,
         "define": False,
         "alias": False,
+        "sample": False,
         "joins": False,
     }
 

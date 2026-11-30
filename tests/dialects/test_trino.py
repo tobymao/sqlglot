@@ -555,9 +555,16 @@ class TestTrino(Validator):
         self.validate_identity(f"SELECT * FROM (a {clause} m JOIN b ON m.x = b.x)")
         self.validate_identity(f"SELECT * FROM (a CROSS JOIN c) {clause} m")
         self.validate_identity(f"SELECT * FROM a CROSS JOIN b {clause} m")
+        self.validate_identity(f"SELECT * FROM (a {clause} m TABLESAMPLE BERNOULLI (0))")
+        self.validate_identity(
+            f"SELECT * FROM a {clause} m TABLESAMPLE BERNOULLI (0) JOIN b ON TRUE"
+        )
 
         self.validate_identity(f"SELECT * FROM (SELECT x, y FROM a WHERE y > 1) AS s {clause} m")
         self.validate_identity(f"SELECT * FROM (VALUES (1, 1), (1, 2)) AS v(x, y) {clause} m")
+        self.validate_identity(
+            "SELECT * FROM (VALUES (1), (2)) MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (P+) DEFINE P AS 1 = 1) m"
+        )
         self.validate_identity(
             "SELECT * FROM UNNEST(ARRAY[1, 2]) AS u(y) MATCH_RECOGNIZE (ORDER BY y MEASURES COUNT(*) AS n PATTERN (A+) DEFINE A AS y > 0) m"
         )

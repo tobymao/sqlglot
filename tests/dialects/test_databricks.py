@@ -212,7 +212,7 @@ class TestDatabricks(Validator):
 
         self.validate_identity(f"SELECT * FROM a JOIN (b {clause} m) ON a.x = m.x")
 
-        values = "(VALUES (1), (2)) AS v(x) CROSS JOIN b"
+        values = "VALUES (1), (2) AS v(x) CROSS JOIN b"
         joined_match = (
             "MATCH_RECOGNIZE (ORDER BY v.x MEASURES COUNT(*) AS n PATTERN (P+) DEFINE P AS y > 0)"
         )

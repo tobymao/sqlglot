@@ -974,6 +974,7 @@ TBLPROPERTIES (
         self.validate_all(
             "SELECT * FROM ((VALUES 1))", write={"spark": "SELECT * FROM (VALUES (1))"}
         )
+        self.validate_identity("SELECT * FROM (VALUES (1, 2) AS v(x, y) JOIN b ON v.x = b.x)")
         self.validate_all(
             "SELECT CAST(STRUCT('fooo') AS STRUCT<a: VARCHAR(2)>)",
             write={"spark": "SELECT CAST(STRUCT('fooo' AS col1) AS STRUCT<a: STRING>)"},

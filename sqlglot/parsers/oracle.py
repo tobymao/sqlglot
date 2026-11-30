@@ -34,6 +34,7 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
 
 
 class OracleParser(parser.Parser):
+    MATCH_RECOGNIZE_APPLIES_TO_JOINS = True
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
     STRING_AGG_DEFAULT_SEPARATOR = ""
 
@@ -48,11 +49,8 @@ class OracleParser(parser.Parser):
     }
     ALIAS_TOKENS = ID_VAR_TOKENS
 
-    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column
-    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {
-        TokenType.MATCH_RECOGNIZE,
-        TokenType.TABLE_SAMPLE,
-    }
+    # TABLESAMPLE can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column
+    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {TokenType.TABLE_SAMPLE}
 
     VERSION_PHRASES = {
         **parser.Parser.VERSION_PHRASES,
@@ -170,6 +168,11 @@ class OracleParser(parser.Parser):
             ("CHECK", "OPTION"),
         ),
     }
+
+    def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
+        if join.args.get("on") or join.args.get("using"):
+            return False
+        return super()._match_recognize_binds_to_join(join)
 
     def _parse_physical_property(self) -> exp.PhysicalProperty:
         name = self._prev.text.upper()

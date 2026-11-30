@@ -357,6 +357,9 @@ SELECT _0._col_0 AS _col_0, _0._col_1 AS _col_1 FROM (VALUES (1, 2)) AS _0(_col_
 select * from (values (1, 2)) x;
 SELECT x._col_0 AS _col_0, x._col_1 AS _col_1 FROM (VALUES (1, 2)) AS x(_col_0, _col_1);
 
+SELECT a, c FROM ((VALUES (1, 2)) AS v(a, d) JOIN y ON v.a = y.b);
+SELECT v.a AS a, y.c AS c FROM ((VALUES (1, 2)) AS v(a, d) JOIN y AS y ON v.a = y.b);
+
 # execute: false
 # schema: {"t": {"data": "INT"}}
 SELECT SOME_UDF(data).* FROM t;

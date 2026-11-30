@@ -5622,9 +5622,7 @@ class Parser:
         self, this: exp.Expr, alias_tokens: t.Collection[TokenType] | None = None
     ) -> exp.Expr:
         for join in self._parse_joins(alias_tokens=alias_tokens):
-            if "joins" not in this.arg_types:
-                this = self._wrap_join_source(this)
-            this.append("joins", join)
+            this = self._append_table_join(this, join)
 
             if not self.MATCH_RECOGNIZE_APPLIES_TO_JOINS:
                 continue
@@ -5641,22 +5639,19 @@ class Parser:
     def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
         return any(join.args.get(k) for k in exp.Join.QUALIFIERS)
 
-    def _wrap_join_source(self, relation: exp.Expr) -> exp.Table | exp.Subquery:
-        alias = relation.args.get("alias")
-        if isinstance(relation, exp.Values):
-            return exp.Subquery(this=relation, alias=alias.pop() if alias else None)
-        if isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery) and alias:
-            return exp.Table(this=relation, alias=alias.pop())
-        return exp.Table(this=relation)
+    def _append_table_join(self, relation: exp.Expr, join: exp.Join) -> exp.Expr:
+        if "joins" not in relation.arg_types:
+            if isinstance(relation, exp.Values):
+                relation = exp.Subquery(this=relation, alias=relation.args.pop("alias", None))
+            elif isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery):
+                relation = exp.Table(this=relation, alias=relation.args.pop("alias", None))
+            else:
+                relation = exp.Table(this=relation)
+        relation.append("joins", join)
+        return relation
 
     def _match_recognize_joins(self, this: exp.Expr, match: exp.Expr | None = None) -> exp.Expr:
-        """
-        Makes `match`, or else the MATCH_RECOGNIZE that follows, apply to the relations joined in
-        `this`, which is either a query or the first of these relations.
-
-        For `a JOIN b ON ... MATCH_RECOGNIZE (...)`, the input is the relation
-        `a JOIN b ON ...`, including the join condition.
-        """
+        """Bind MATCH_RECOGNIZE to its joined input, including any preceding ON condition."""
         joins = this.args["joins"]
 
         # The joined relations start after the last comma, unless commas are joins like any other
@@ -5666,12 +5661,12 @@ class Parser:
 
         # The first of them is held by that comma's join or by the query's FROM, if it isn't `this`
         parent = joins[start - 1] if start else this.args.get("from_")
-        relation = parent.this if parent else this
-
-        this.set("joins", joins[:start] or None)
-        if "joins" not in relation.arg_types:
-            relation = self._wrap_join_source(relation)
-        relation.set("joins", [*(relation.args.get("joins") or []), *joins[start:]])
+        relation = this
+        if parent:
+            relation = parent.this
+            this.set("joins", joins[:start] or None)
+            for join in joins[start:]:
+                relation = self._append_table_join(relation, join)
 
         if match:
             match.set("this", relation)

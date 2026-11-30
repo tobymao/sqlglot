@@ -641,6 +641,7 @@ Without dateutil, the optimizer leaves this arithmetic unevaluated.
 | TSQL | Official |
 | YDB | [Plugin](https://pypi.org/project/ydb-sqlglot-plugin) |
 | MaxCompute | [Plugin](https://pypi.org/project/sqlglot-maxcompute) |
+| Pinot | [Plugin](https://pypi.org/project/sqlglot-pinot) |
 
 **Official Dialects** are maintained by the core SQLGlot team with higher priority for bug fixes and feature additions.
 

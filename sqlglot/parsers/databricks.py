@@ -8,6 +8,7 @@ from sqlglot.tokens import TokenType
 
 
 class DatabricksParser(SparkParser):
+    MATCH_RECOGNIZE_APPLIES_TO_JOINS = True
     LOG_DEFAULTS_TO_LN = True
     STRICT_CAST = True
     COLON_IS_VARIANT_EXTRACT = True

@@ -1998,6 +1998,9 @@ class Parser:
     # as BigQuery, where all joins have the same precedence.
     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = False
 
+    # Whether MATCH_RECOGNIZE after a join can apply to the whole joined relation.
+    MATCH_RECOGNIZE_APPLIES_TO_JOINS: t.ClassVar = False
+
     # Whether TIMESTAMP <literal> can produce a zone-aware timestamp
     ZONE_AWARE_TIMESTAMP_CONSTRUCTOR: t.ClassVar = False
 
@@ -5309,14 +5312,8 @@ class Parser:
 
                 self._retreat(index)
 
-        if stream := self._parse_stream():
-            return self._parse_match_recognize(stream)
-
-        if lateral := self._parse_lateral():
-            return self._parse_match_recognize(lateral)
-
-        if unnest := self._parse_unnest():
-            return self._parse_match_recognize(unnest)
+        if relation := self._parse_stream() or self._parse_lateral() or self._parse_unnest():
+            return self._parse_match_recognize(relation)
 
         if values := self._parse_derived_table_values():
             values.set("pivots", self._parse_pivots())
@@ -5624,24 +5621,25 @@ class Parser:
     def _parse_table_joins(
         self, this: exp.Expr, alias_tokens: t.Collection[TokenType] | None = None
     ) -> exp.Expr:
-        applies_to_joins = self.dialect.MATCH_RECOGNIZE_APPLIES_TO_JOINS
-
         for join in self._parse_joins(alias_tokens=alias_tokens):
             if "joins" not in this.arg_types:
                 this = self._wrap_join_source(this)
             this.append("joins", join)
 
-            if applies_to_joins:
-                match = join.this
-                if isinstance(
-                    match, exp.MatchRecognize
-                ) and self.dialect.match_recognize_applies_to_join(join):
-                    join.set("this", match.this)
-                    this = self._match_recognize_joins(this, match)
-                elif self._curr.token_type == TokenType.MATCH_RECOGNIZE:
-                    this = self._match_recognize_joins(this)
+            if not self.MATCH_RECOGNIZE_APPLIES_TO_JOINS:
+                continue
+
+            match = join.this
+            if isinstance(match, exp.MatchRecognize) and self._match_recognize_binds_to_join(join):
+                join.set("this", match.this)
+                this = self._match_recognize_joins(this, match)
+            elif self._curr.token_type == TokenType.MATCH_RECOGNIZE:
+                this = self._match_recognize_joins(this)
 
         return this
+
+    def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
+        return any(join.args.get(k) for k in exp.Join.QUALIFIERS)
 
     def _wrap_join_source(self, relation: exp.Expr) -> exp.Table | exp.Subquery:
         alias = relation.args.get("alias")

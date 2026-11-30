@@ -34,6 +34,7 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
 
 
 class OracleParser(parser.Parser):
+    MATCH_RECOGNIZE_APPLIES_TO_JOINS = True
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
     STRING_AGG_DEFAULT_SEPARATOR = ""
 
@@ -167,6 +168,11 @@ class OracleParser(parser.Parser):
             ("CHECK", "OPTION"),
         ),
     }
+
+    def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
+        if join.args.get("on") or join.args.get("using"):
+            return False
+        return super()._match_recognize_binds_to_join(join)
 
     def _parse_physical_property(self) -> exp.PhysicalProperty:
         name = self._prev.text.upper()

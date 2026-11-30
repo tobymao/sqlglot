@@ -3551,16 +3551,8 @@ class Generator:
         joins = self.indent(
             self.expressions(expression, key="joins", sep="", flat=True), skip_first=True
         )
-        relation = expression.this
-        source = self.sql(relation)
-        if relation.args.get("joins") and not self.dialect.MATCH_RECOGNIZE_APPLIES_TO_JOINS:
-            source = self.wrap(source)
-        sql = f"{source}{self.seg('MATCH_RECOGNIZE')} {self.wrap(body)}{alias}{joins}"
-
-        parent = expression.parent
-        if isinstance(parent, exp.Join) and self.dialect.match_recognize_applies_to_join(parent):
-            return self.wrap(sql)
-        return sql
+        source = self.sql(expression, "this")
+        return f"{source}{self.seg('MATCH_RECOGNIZE')} {self.wrap(body)}{alias}{joins}"
 
     def query_modifiers(self, expression: exp.Expr, *sqls: str) -> str:
         limit = expression.args.get("limit")

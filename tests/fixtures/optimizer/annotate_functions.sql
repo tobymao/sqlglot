@@ -7669,6 +7669,18 @@ VARCHAR;
 CURRENT_TIMESTAMP;
 TIMESTAMPTZ;
 
+# dialect: presto, trino
+DATE_TRUNC('DAY', CURRENT_TIMESTAMP);
+TIMESTAMPTZ;
+
+# dialect: presto, trino
+DATE_TRUNC('DAY', tbl.timestamp_col);
+TIMESTAMP;
+
+# dialect: presto, trino
+DATE_TRUNC('MONTH', tbl.date_col);
+DATE;
+
 --------------------------------------
 -- Clickhouse
 --------------------------------------

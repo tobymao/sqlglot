@@ -23,6 +23,7 @@ EXPRESSION_METADATA = {
         for expr_type in {
             exp.Round,
             exp.Sign,
+            exp.TimestampTrunc,
         }
     },
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},

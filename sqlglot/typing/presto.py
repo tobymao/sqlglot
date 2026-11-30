@@ -10,9 +10,10 @@ if t.TYPE_CHECKING:
 
 
 def _annotate_approx_percentile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
-    # Integers return BIGINT and DECIMAL returns REAL, the type its implicit coercion picks
+    # Integers and untyped NULL return BIGINT, and DECIMAL returns REAL, the type its implicit
+    # coercion picks
     this = expression.this
-    if this.is_type(*exp.DataType.INTEGER_TYPES):
+    if this.is_type(exp.DType.NULL, *exp.DataType.INTEGER_TYPES):
         value_type = exp.DType.BIGINT
     elif this.is_type(exp.DType.FLOAT, exp.DType.DECIMAL):
         value_type = exp.DType.FLOAT

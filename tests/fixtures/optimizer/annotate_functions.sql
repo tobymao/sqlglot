@@ -7701,6 +7701,14 @@ REAL;
 APPROX_PERCENTILE(tbl.double_col, ARRAY[0.5, 0.9]);
 ARRAY<DOUBLE>;
 
+# dialect: presto, trino
+APPROX_PERCENTILE(NULL, 0.5);
+BIGINT;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(NULL, ARRAY[0.5]);
+ARRAY<BIGINT>;
+
 --------------------------------------
 -- Clickhouse
 --------------------------------------

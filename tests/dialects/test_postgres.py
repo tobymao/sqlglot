@@ -2987,11 +2987,11 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
                 )
 
         expression = annotate_types(
-            self.parse_one("SELECT t.i + DATE '2024-01-01' + INTERVAL '1 day' FROM t AS t"),
+            self.parse_one("SELECT t.i + DATE '2024-01-30' + INTERVAL '1 day' FROM t AS t"),
             schema={"t": {"i": "INTERVAL"}},
             dialect="postgres",
         )
         self.assertEqual(
             simplify(expression, dialect="postgres").sql("postgres"),
-            "SELECT t.i + CAST('2024-01-02' AS TIMESTAMP) FROM t AS t",
+            "SELECT t.i + CAST('2024-01-30' AS DATE) + INTERVAL '1 DAY' FROM t AS t",
         )

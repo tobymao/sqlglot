@@ -2030,25 +2030,55 @@ class TestSnowflake(Validator):
         self.validate_all(
             "DIV0NULL(foo, bar)",
             write={
-                "snowflake": "IFF(bar = 0 OR bar IS NULL, 0, foo / bar)",
-                "sqlite": "IIF(bar = 0 OR bar IS NULL, 0, CAST(foo AS REAL) / bar)",
-                "presto": "IF(bar = 0 OR bar IS NULL, 0, CAST(foo AS DOUBLE) / bar)",
-                "spark": "IF(bar = 0 OR bar IS NULL, 0, foo / bar)",
-                "hive": "IF(bar = 0 OR bar IS NULL, 0, foo / bar)",
-                "duckdb": "CASE WHEN bar = 0 OR bar IS NULL THEN 0 ELSE foo / bar END",
+                "snowflake": "IFF(bar = 0 OR bar IS NULL, IFF(foo IS NULL, NULL, 0), foo / bar)",
+                "sqlite": "IIF(bar = 0 OR bar IS NULL, IIF(foo IS NULL, NULL, 0), CAST(foo AS REAL) / bar)",
+                "presto": "IF(bar = 0 OR bar IS NULL, IF(foo IS NULL, NULL, 0), CAST(foo AS DOUBLE) / bar)",
+                "spark": "IF(bar = 0 OR bar IS NULL, IF(foo IS NULL, NULL, 0), foo / bar)",
+                "hive": "IF(bar = 0 OR bar IS NULL, IF(foo IS NULL, NULL, 0), foo / bar)",
+                "duckdb": (
+                    "CASE WHEN bar = 0 OR bar IS NULL THEN CASE WHEN foo IS NULL THEN NULL ELSE 0 END "
+                    "ELSE foo / bar END"
+                ),
             },
         )
         self.validate_all(
             "DIV0NULL(a - b, c - d)",
             write={
-                "snowflake": "IFF((c - d) = 0 OR (c - d) IS NULL, 0, (a - b) / (c - d))",
-                "sqlite": "IIF((c - d) = 0 OR (c - d) IS NULL, 0, CAST((a - b) AS REAL) / (c - d))",
-                "presto": "IF((c - d) = 0 OR (c - d) IS NULL, 0, CAST((a - b) AS DOUBLE) / (c - d))",
-                "spark": "IF((c - d) = 0 OR (c - d) IS NULL, 0, (a - b) / (c - d))",
-                "hive": "IF((c - d) = 0 OR (c - d) IS NULL, 0, (a - b) / (c - d))",
-                "duckdb": "CASE WHEN (c - d) = 0 OR (c - d) IS NULL THEN 0 ELSE (a - b) / (c - d) END",
+                "snowflake": (
+                    "IFF((c - d) = 0 OR (c - d) IS NULL, IFF((a - b) IS NULL, NULL, 0), (a - b) / (c - d))"
+                ),
+                "sqlite": (
+                    "IIF((c - d) = 0 OR (c - d) IS NULL, IIF((a - b) IS NULL, NULL, 0), "
+                    "CAST((a - b) AS REAL) / (c - d))"
+                ),
+                "presto": (
+                    "IF((c - d) = 0 OR (c - d) IS NULL, IF((a - b) IS NULL, NULL, 0), "
+                    "CAST((a - b) AS DOUBLE) / (c - d))"
+                ),
+                "spark": (
+                    "IF((c - d) = 0 OR (c - d) IS NULL, IF((a - b) IS NULL, NULL, 0), (a - b) / (c - d))"
+                ),
+                "hive": (
+                    "IF((c - d) = 0 OR (c - d) IS NULL, IF((a - b) IS NULL, NULL, 0), (a - b) / (c - d))"
+                ),
+                "duckdb": (
+                    "CASE WHEN (c - d) = 0 OR (c - d) IS NULL "
+                    "THEN CASE WHEN (a - b) IS NULL THEN NULL ELSE 0 END ELSE (a - b) / (c - d) END"
+                ),
             },
         )
+
+        dividend = "CAST(NULL AS DECIMAL(10, 2))"
+        for divisor in ("0", "CAST(NULL AS DECIMAL(8, 3))", "2"):
+            with self.subTest(divisor=divisor):
+                self.validate_transpile(
+                    f"SELECT DIV0NULL({dividend}, {divisor})",
+                    f"SELECT CASE WHEN {divisor} = 0 OR {divisor} IS NULL "
+                    f"THEN CASE WHEN {dividend} IS NULL THEN NULL ELSE 0 END "
+                    f"ELSE {dividend} / {divisor} END",
+                    write_dialect="duckdb",
+                )
+
         self.validate_all(
             "ZEROIFNULL(foo)",
             write={

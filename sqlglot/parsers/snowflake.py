@@ -175,7 +175,11 @@ def _build_if_from_div0null(args: list) -> exp.If:
     cond = exp.EQ(this=rhs, expression=exp.Literal.number(0)).or_(
         exp.Is(this=rhs, expression=exp.null())
     )
-    true = exp.Literal.number(0)
+    true = exp.If(
+        this=exp.Is(this=exp.maybe_copy(lhs), expression=exp.null()),
+        true=exp.null(),
+        false=exp.Literal.number(0),
+    )
     false = exp.Div(this=lhs, expression=rhs)
     return exp.If(this=cond, true=true, false=false)
 

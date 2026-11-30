@@ -736,6 +736,7 @@ class TestPostgres(Validator):
             "x ~~ 'y'",
             "x LIKE 'y'",
         )
+        self.validate_identity("SELECT LIKE('abc', 'a%')", "SELECT 'abc' LIKE 'a%'")
         self.validate_identity(
             "x ~~* 'y'",
             "x ILIKE 'y'",

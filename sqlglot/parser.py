@@ -5526,6 +5526,7 @@ class Parser:
         )
 
     def _parse_derived_table_values(self, allow_value_synonym: bool = False) -> exp.Values | None:
+        index = self._index
         is_derived = self._match_pair(TokenType.L_PAREN, TokenType.VALUES)
         if not is_derived and not (
             # ClickHouse's `FORMAT Values` is equivalent to `VALUES`
@@ -5539,8 +5540,9 @@ class Parser:
         expressions = self._parse_csv(self._parse_value)
         alias = self._parse_table_alias()
 
-        if is_derived:
-            self._match_r_paren()
+        if is_derived and not self._match(TokenType.R_PAREN):
+            self._retreat(index)
+            return None
 
         return self.expression(
             exp.Values(expressions=expressions, alias=alias or self._parse_table_alias())

@@ -218,6 +218,11 @@ class TestDatabricks(Validator):
         )
         expression = self.validate_identity(f"SELECT * FROM {values} {joined_match}")
         self.assertEqual(self.parse_one(expression.sql(self.dialect)), expression)
+        self.validate_identity(f"SELECT * FROM ({values}) {joined_match}")
+        self.validate_identity(
+            f"SELECT * FROM ((VALUES (1), (2)) AS v(x) CROSS JOIN b) {joined_match}",
+            f"SELECT * FROM ({values}) {joined_match}",
+        )
         self.validate_identity(
             f"SELECT * FROM a LEFT JOIN b {clause}",
             f"SELECT * FROM a LEFT JOIN b ON TRUE {clause}",

@@ -736,6 +736,10 @@ class TestPostgres(Validator):
             "x ~~ 'y'",
             "x LIKE 'y'",
         )
+        self.validate_all(
+            "SELECT 'abc' LIKE 'a%'",
+            read={dialect: "SELECT LIKE('abc', 'a%')" for dialect in ("postgres", "redshift")},
+        )
         self.validate_identity(
             "x ~~* 'y'",
             "x ILIKE 'y'",

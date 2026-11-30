@@ -9,7 +9,7 @@ from sqlglot.tokens import TokenType
 class RisingWaveParser(PostgresParser):
     WRAPPED_TRANSFORM_COLUMN_CONSTRAINT = False
 
-    FUNCTIONS = {k: v for k, v in PostgresParser.FUNCTIONS.items() if k != "EVERY"}
+    FUNCTIONS = {k: v for k, v in PostgresParser.FUNCTIONS.items() if k not in ("EVERY", "LIKE")}
 
     UNARY_PARSERS = {
         **PostgresParser.UNARY_PARSERS,

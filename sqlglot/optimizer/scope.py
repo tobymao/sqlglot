@@ -238,9 +238,6 @@ class Scope:
             elif isinstance(node, exp.JoinHint):
                 self._join_hints.append(node)
             elif isinstance(node, exp.MatchRecognize):
-                if _is_semi_or_anti_join_rhs(node):
-                    self._semi_anti_join_tables.add(node.alias_or_name)
-
                 self._ordered_sources.append(node)
             elif type(node) is exp.Lateral or (isinstance(node, exp.UDTF) and _is_relation(node)):
                 if _is_semi_or_anti_join_rhs(node):

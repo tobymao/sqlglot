@@ -1821,3 +1821,58 @@ MATCH_RECOGNIZE (
   DEFINE
     `U` AS `c` > PREV(`c`)
 ) `m`;
+
+# title: MATCH_RECOGNIZE: a join after it keeps its filter when it reuses the input's alias
+# dialect: trino
+# execute: false
+SELECT m.a, m.n, s.c FROM ((SELECT a, b FROM x) AS s MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (p q+) DEFINE q AS b > PREV(b)) AS m LEFT JOIN (SELECT b, c FROM y) AS s ON s.b = m.a AND s.c > 5);
+WITH "s" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+)
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n",
+  "y"."c" AS "c"
+FROM (
+  "s" AS "s"
+  MATCH_RECOGNIZE (
+    PARTITION BY "a"
+    ORDER BY
+      "b"
+    MEASURES
+      COUNT(*) AS "n"
+    PATTERN (p q+)
+    DEFINE
+      "Q" AS "b" > PREV("b")
+  ) "m"
+    LEFT JOIN "y" AS "y"
+      ON "m"."a" = "y"."b" AND "y"."c" > 5
+);
+
+# title: MATCH_RECOGNIZE: a join after it is kept when it reuses the input's alias
+# dialect: trino
+# execute: false
+SELECT m.n, s.c FROM ((SELECT DISTINCT a FROM x) AS s MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS TRUE) AS m LEFT JOIN z AS s ON s.a = m.n);
+WITH "s" AS (
+  SELECT DISTINCT
+    "x"."a" AS "a"
+  FROM "x" AS "x"
+)
+SELECT
+  "m"."n" AS "n",
+  "s"."c" AS "c"
+FROM (
+  "s" AS "s"
+  MATCH_RECOGNIZE (
+    MEASURES
+      COUNT(*) AS "n"
+    PATTERN (p+)
+    DEFINE
+      "P" AS TRUE
+  ) "m"
+    LEFT JOIN "z" AS "s"
+      ON "m"."n" = "s"."a"
+);

@@ -364,3 +364,9 @@ SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a
 # dialect: databricks
 SELECT * FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
 SELECT * FROM c.db.t AS t JOIN c.db.c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE pattern variable named like its input
+# dialect: oracle
+# canonicalize_table_aliases: true
+SELECT m.n FROM t a MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(a.amt) AS la PATTERN (a+) DEFINE a AS a.amt > 0) m;
+SELECT _1.n FROM C.DB.t _0 MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(a.amt) AS la PATTERN (a+) DEFINE a AS a.amt > 0) _1;

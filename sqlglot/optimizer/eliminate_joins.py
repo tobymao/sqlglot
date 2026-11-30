@@ -31,7 +31,7 @@ def eliminate_joins(expression: E) -> E:
     """
     for scope in traverse_scope(expression):
         joins: list[exp.Join] = scope.expression.args.get("joins", [])
-        if not joins:
+        if not joins or isinstance(scope.expression, exp.MatchRecognize):
             continue
 
         # If any columns in this scope aren't qualified, it's hard to determine if a join isn't used.

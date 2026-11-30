@@ -2047,3 +2047,31 @@ SELECT M.U AS U, M.N AS N FROM T T JOIN C2 C2 USING (U) MATCH_RECOGNIZE (PARTITI
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
 SELECT * FROM T AS S MATCH_RECOGNIZE (PARTITION BY S.U ORDER BY S.TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown when input names collide
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t CROSS JOIN c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt));
+SELECT * FROM t AS t CROSS JOIN c2 AS c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
+
+# title: MATCH_RECOGNIZE output columns are unknown for an order key that is not a column
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "s": "STRUCT<f INT>", "amt": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY t.s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE joined inside parentheses
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT u, v FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON k = u);
+SELECT m.u AS u, c.v AS v FROM (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c AS c ON c.k = m.u);
+
+# title: MATCH_RECOGNIZE with a subquery in DEFINE
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT m.u FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > (SELECT MIN(v) FROM c)) AS m;
+SELECT m.u AS u FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE A AS amt > (SELECT MIN(c.v) AS _col_0 FROM c AS c)) m;

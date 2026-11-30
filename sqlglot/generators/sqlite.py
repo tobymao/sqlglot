@@ -28,16 +28,6 @@ DATETIME_TYPES = (
     exp.DType.TIMESTAMPTZ,
     exp.DType.TIMESTAMPLTZ,
 )
-DATE_COMPARISONS = (
-    exp.EQ,
-    exp.NEQ,
-    exp.GT,
-    exp.GTE,
-    exp.LT,
-    exp.LTE,
-    exp.NullSafeEQ,
-    exp.NullSafeNEQ,
-)
 DATE_PART_FORMATS = {
     "YEAR": "%Y",
     "MONTH": "%m",
@@ -142,6 +132,14 @@ def _uncast_timestamp(expression: exp.Expr) -> exp.Expr:
     return expression
 
 
+def _comparison_sql(op: str) -> t.Callable[[SQLiteGenerator, exp.Binary], str]:
+    def _sql(self: SQLiteGenerator, expression: exp.Binary) -> str:
+        self._coerce_date_comparison(expression.left, expression.right)
+        return self.binary(expression, op)
+
+    return _sql
+
+
 def _is_sqlite_aggregate(func: exp.AggFunc) -> bool:
     # SQLite's MIN and MAX are scalar when called with multiple arguments.
     return not isinstance(func, (exp.Min, exp.Max)) or (
@@ -229,6 +227,9 @@ class SQLiteGenerator(generator.Generator):
         exp.CurrentVersion: lambda *_: "SQLITE_VERSION()",
         exp.ColumnDef: transforms.preprocess([_generated_to_auto_increment]),
         exp.DateStrToDate: lambda self, e: self.sql(e, "this"),
+        exp.EQ: _comparison_sql("="),
+        exp.GT: _comparison_sql(">"),
+        exp.GTE: _comparison_sql(">="),
         exp.If: rename_func("IIF"),
         exp.ILike: no_ilike_sql,
         exp.JSONArrayAgg: unsupported_args("order", "null_handling", "return_type", "strict")(
@@ -240,6 +241,11 @@ class SQLiteGenerator(generator.Generator):
         ),
         exp.LogicalOr: rename_func("MAX"),
         exp.LogicalAnd: rename_func("MIN"),
+        exp.LT: _comparison_sql("<"),
+        exp.LTE: _comparison_sql("<="),
+        exp.NEQ: _comparison_sql("<>"),
+        exp.NullSafeEQ: _comparison_sql("IS"),
+        exp.NullSafeNEQ: _comparison_sql("IS NOT"),
         exp.Pivot: no_pivot_sql,
         exp.RegexpLike: lambda self, e: self.binary(e, "REGEXP"),
         exp.Select: transforms.preprocess(
@@ -503,13 +509,23 @@ class SQLiteGenerator(generator.Generator):
         )
 
     def _coerce_date_comparison(self, *operands: exp.Expr) -> None:
+        for operand in operands:
+            value = operand.unnest()
+            # Check for interval arithmetic before inspecting the operand or cast types.
+            candidate = value
+            while isinstance(candidate, exp.Cast):
+                candidate = candidate.this.unnest()
+            if (
+                _date_delta_operands(candidate)
+                and value.is_type(*DATETIME_TYPES)
+                and _uncast_timestamp(value) is candidate
+            ):
+                break
+        else:
+            return
+
         values = tuple(operand.unnest() for operand in operands)
         if not any(value.is_type(exp.DType.DATE, exp.DType.DATE32) for value in values):
-            return
-        if not any(
-            value.is_type(*DATETIME_TYPES) and _date_delta_operands(_uncast_timestamp(value))
-            for value in values
-        ):
             return
 
         # Evaluate modifiers inside JULIANDAY. An intermediate DATETIME would drop fractional seconds.
@@ -527,17 +543,6 @@ class SQLiteGenerator(generator.Generator):
                 modifiers = inner_modifiers + modifiers
                 value = base.unnest()
             operand.replace(exp.func("JULIANDAY", value, *modifiers))
-
-    def binary(self, expression: exp.Binary, op: str) -> str:
-        if isinstance(expression, DATE_COMPARISONS):
-            self._coerce_date_comparison(expression.left, expression.right)
-        return super().binary(expression, op)
-
-    def nullsafeeq_sql(self, expression: exp.NullSafeEQ) -> str:
-        return self.binary(expression, "IS")
-
-    def nullsafeneq_sql(self, expression: exp.NullSafeNEQ) -> str:
-        return self.binary(expression, "IS NOT")
 
     def between_sql(self, expression: exp.Between) -> str:
         self._coerce_date_comparison(

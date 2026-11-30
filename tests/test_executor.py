@@ -193,8 +193,8 @@ class TestExecutor(unittest.TestCase):
     def test_match_recognize(self):
         with self.assertRaises(UnsupportedError):
             execute(
-                "SELECT * FROM x MATCH_RECOGNIZE (ORDER BY a PATTERN (v+) DEFINE v AS a > 0)",
-                read="trino",
+                "SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (v+) DEFINE v AS a > 0) AS m",
+                dialect="trino",
                 tables={"x": [{"a": 1}]},
             )
 

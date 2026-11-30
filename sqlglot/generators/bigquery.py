@@ -1056,6 +1056,12 @@ class BigQueryGenerator(generator.Generator):
             return f"JSON {self.sql(expression, 'this')}"
         return super().parsejson_sql(expression)
 
+    def stgeogfromgeojson_sql(self, expression: exp.StGeogFromGeoJson) -> str:
+        make_valid = expression.args.get("make_valid")
+        if make_valid is not None and not isinstance(make_valid, exp.Kwarg):
+            make_valid = exp.Kwarg(this=exp.var("make_valid"), expression=make_valid)
+        return self.func(expression.sql_name(), expression.this, make_valid)
+
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         this = expression.this
 

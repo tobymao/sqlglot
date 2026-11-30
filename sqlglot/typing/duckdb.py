@@ -56,34 +56,32 @@ def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     return annotate_int_as_double(self, expression)
 
 
-# The types DuckDB converts these inputs to before APPROX_QUANTILE
+# The types DuckDB converts these inputs to before APPROX_QUANTILE, as (one quantile, a list of them)
 APPROX_QUANTILE_COERCIONS = {
-    exp.DType.NULL: exp.DType.BIGINT,
-    exp.DType.UTINYINT: exp.DType.BIGINT,
-    exp.DType.USMALLINT: exp.DType.BIGINT,
-    exp.DType.UINT: exp.DType.BIGINT,
-    exp.DType.UBIGINT: exp.DType.INT128,
-    exp.DType.UINT128: exp.DType.DOUBLE,
-    exp.DType.BIGNUM: exp.DType.DOUBLE,
+    exp.DType.NULL: (exp.DType.BIGINT, exp.DType.BIGINT),
+    exp.DType.TINYINT: (exp.DType.BIGINT, exp.DType.TINYINT),
+    exp.DType.UTINYINT: (exp.DType.BIGINT, exp.DType.BIGINT),
+    exp.DType.USMALLINT: (exp.DType.BIGINT, exp.DType.BIGINT),
+    exp.DType.UINT: (exp.DType.BIGINT, exp.DType.BIGINT),
+    exp.DType.UBIGINT: (exp.DType.INT128, exp.DType.INT128),
+    exp.DType.UINT128: (exp.DType.DOUBLE, exp.DType.DOUBLE),
+    exp.DType.BIGNUM: (exp.DType.DOUBLE, exp.DType.DOUBLE),
+    exp.DType.FLOAT: (exp.DType.DOUBLE, exp.DType.FLOAT),
+    exp.DType.TIMESTAMP_S: (exp.DType.TIMESTAMP_NS, exp.DType.TIMESTAMP),
+    exp.DType.TIMESTAMP_MS: (exp.DType.TIMESTAMP_NS, exp.DType.TIMESTAMP),
+    exp.DType.TIMESTAMP_NS: (exp.DType.TIMESTAMP_NS, exp.DType.TIMESTAMP),
 }
 
 
 def _annotate_approx_quantile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
-    # Other numeric and temporal inputs keep their type, and a list of quantiles returns a list of
-    # it. One quantile and a list differ for TINYINT, FLOAT and timestamps of other precisions
+    # Other numeric and temporal inputs keep their type, and a list of quantiles returns a list
     this = expression.this
     is_list = expression.args["quantile"].is_type(exp.DType.ARRAY)
-    dtype = this.type.this if this.type else exp.DType.UNKNOWN
 
     value_type: exp.DataType | exp.DType
-    if dtype in APPROX_QUANTILE_COERCIONS:
-        value_type = APPROX_QUANTILE_COERCIONS[dtype]
-    elif dtype in (exp.DType.TIMESTAMP_S, exp.DType.TIMESTAMP_MS, exp.DType.TIMESTAMP_NS):
-        value_type = exp.DType.TIMESTAMP if is_list else exp.DType.TIMESTAMP_NS
-    elif dtype == exp.DType.TINYINT and not is_list:
-        value_type = exp.DType.BIGINT
-    elif dtype == exp.DType.FLOAT and not is_list:
-        value_type = exp.DType.DOUBLE
+    if this.type and this.type.this in APPROX_QUANTILE_COERCIONS:
+        one, many = APPROX_QUANTILE_COERCIONS[this.type.this]
+        value_type = many if is_list else one
     elif this.type and this.is_type(*exp.DataType.NUMERIC_TYPES, *exp.DataType.TEMPORAL_TYPES):
         value_type = this.type
     else:

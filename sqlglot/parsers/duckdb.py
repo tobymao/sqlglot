@@ -142,7 +142,10 @@ class DuckDBParser(parser.Parser):
         TokenType.SESSION_USER: exp.SessionUser,
     }
 
-    BITWISE = {k: v for k, v in parser.Parser.BITWISE.items() if k != TokenType.CARET}
+    BITWISE = {
+        **{k: v for k, v in parser.Parser.BITWISE.items() if k != TokenType.CARET},
+        TokenType.LT_EQ_GT: exp.CosineDistance,
+    }
 
     COLUMN_OPERATORS = {
         k: v

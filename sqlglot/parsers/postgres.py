@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import typing as t
+from functools import partial
 
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import (
@@ -217,6 +218,8 @@ class PostgresParser(parser.Parser):
     BITWISE = {
         **parser.Parser.BITWISE,
         TokenType.HASH: exp.BitwiseXor,
+        # Extensions define <=> for different operand types (e.g. pgvector and RUM).
+        TokenType.LT_EQ_GT: partial(exp.Operator, operator="<=>"),
     }
 
     EXPONENT = {

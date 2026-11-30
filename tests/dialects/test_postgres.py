@@ -2916,6 +2916,14 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
     def test_postgis_distance_3d(self):
         self.validate_identity("SELECT a <<->> b")
 
+    def test_extension_distance_operator(self):
+        self.validate_identity("SELECT id FROM items ORDER BY embedding <=> '[3,1,2]' LIMIT 5")
+        comparison = self.validate_identity("a + b <=> c < 0.5").assert_is(exp.LT)
+        operator = comparison.this.assert_is(exp.Operator)
+        self.assertEqual(operator.args["operator"], "<=>")
+        operator.this.assert_is(exp.Add)
+        self.validate_identity("a OPERATOR(public.<=>) b")
+
     def test_preserve_is_not_null(self):
         self.validate_identity("SELECT r IS NOT NULL FROM t")
         self.validate_identity("SELECT NOT r IS NULL FROM t")

@@ -100,6 +100,7 @@ class MySQL(Dialect):
 
         KEYWORDS = {
             **tokens.Tokenizer.KEYWORDS,
+            "<=>": TokenType.NULLSAFE_EQ,
             "BLOB": TokenType.BLOB,
             "CHARSET": TokenType.CHARACTER_SET,
             "DISTINCTROW": TokenType.DISTINCT,

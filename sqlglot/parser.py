@@ -990,7 +990,7 @@ class Parser:
         TokenType.OR: exp.Or,
     }
 
-    EQUALITY: t.ClassVar = {
+    EQUALITY: t.ClassVar[dict[TokenType, type[exp.Binary]]] = {
         TokenType.EQ: exp.EQ,
         TokenType.NEQ: exp.NEQ,
         TokenType.NULLSAFE_EQ: exp.NullSafeEQ,
@@ -1003,7 +1003,7 @@ class Parser:
         TokenType.LTE: exp.LTE,
     }
 
-    BITWISE: t.ClassVar = {
+    BITWISE: t.ClassVar[dict[TokenType, t.Callable[..., exp.Expr]]] = {
         TokenType.AMP: exp.BitwiseAnd,
         TokenType.CARET: exp.BitwiseXor,
         TokenType.PIPE: exp.BitwiseOr,

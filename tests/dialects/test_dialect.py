@@ -3469,6 +3469,8 @@ PIVOT(SUM(x) FOR x IN (1))""",
         self.validate_all(
             "SELECT a IS NOT DISTINCT FROM b",
             read={
+                "clickhouse": "SELECT a <=> b",
+                "hive": "SELECT a <=> b",
                 "mysql": "SELECT a <=> b",
                 "postgres": "SELECT a IS NOT DISTINCT FROM b",
             },
@@ -3477,6 +3479,8 @@ PIVOT(SUM(x) FOR x IN (1))""",
                 "postgres": "SELECT a IS NOT DISTINCT FROM b",
             },
         )
+        with self.assertRaises(ParseError):
+            parse_one("SELECT a <=> b", read="trino")
 
     def test_nullsafe_neq(self):
         self.validate_all(

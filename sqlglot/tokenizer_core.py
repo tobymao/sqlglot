@@ -49,6 +49,7 @@ class TokenType(IntEnum):
     EQ = auto()
     NEQ = auto()
     NULLSAFE_EQ = auto()
+    LT_EQ_GT = auto()
     COLON_EQ = auto()
     COLON_GT = auto()
     NCOLON_GT = auto()

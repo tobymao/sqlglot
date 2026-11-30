@@ -5635,8 +5635,6 @@ class Parser:
 
     def _append_table_join(self, relation: exp.Expr, join: exp.Join) -> exp.Expr:
         if "joins" not in relation.arg_types:
-            # VALUES and LATERAL (<subquery>) always write AS before their alias, a Table follows
-            # the dialect, e.g. Oracle: LATERAL (SELECT 1 AS x FROM dual) v CROSS JOIN b
             moves_alias = isinstance(relation, exp.Values) or (
                 isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery)
             )
@@ -5647,13 +5645,11 @@ class Parser:
         return relation
 
     def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
-        # A comma starts a new joined relation: in a, b MATCH_RECOGNIZE (...) the clause reads `b`
         return any(join.args.get(k) for k in exp.Join.QUALIFIERS)
 
     def _match_recognize_joins(self, this: exp.Expr, join: exp.Join) -> exp.Expr:
         match: exp.Expr | None = None
         if isinstance(join.this, exp.MatchRecognize) and self._match_recognize_binds_to_join(join):
-            # a CROSS JOIN b MATCH_RECOGNIZE (...): the clause was parsed as part of `b`
             match = join.this
             join.set("this", match.this)
         elif self._curr.token_type != TokenType.MATCH_RECOGNIZE:
@@ -5661,12 +5657,10 @@ class Parser:
 
         joins = this.args["joins"]
 
-        # The joined relations start after the last comma, unless commas are joins like any other
         start = len(joins)
         while start and any(joins[start - 1].args.get(k) for k in exp.Join.QUALIFIERS):
             start -= 1
 
-        # The first of them is held by that comma's join or by the query's FROM, if it isn't `this`
         parent = joins[start - 1] if start else this.args.get("from_")
         relation = this
         if parent:

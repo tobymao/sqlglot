@@ -170,7 +170,6 @@ class OracleParser(parser.Parser):
     }
 
     def _match_recognize_binds_to_join(self, join: exp.Join) -> bool:
-        # a JOIN b MATCH_RECOGNIZE (...) m ON a.x = m.x: the clause reads `b` only
         if join.args.get("on") or join.args.get("using"):
             return False
         return super()._match_recognize_binds_to_join(join)

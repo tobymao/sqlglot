@@ -1462,19 +1462,19 @@ def _expand_stars(
                     continue
 
             for name in columns:
-                if name in columns_to_exclude or name in coalesced_columns:
+                if name in columns_to_exclude:
                     continue
                 if ilike_pattern and not re.fullmatch(ilike_pattern, name, re.IGNORECASE):
                     continue
                 if (
                     is_unqualified_star
-                    and name in using_column_tables
-                    and table in using_column_tables[name]
+                    and (using_tables := using_column_tables.get(name))
+                    and table in using_tables
                 ):
+                    if name in coalesced_columns:
+                        continue
                     coalesced_columns.add(name)
-                    # TODO (mypyc): use a separate variable to avoid reusing `tables` (list) with dict type
-                    using_tables = using_column_tables[name]
-                    coalesce_args = [exp.column(name, table=table) for table in using_tables]
+                    coalesce_args = [exp.column(name, table=t) for t in using_tables]
 
                     selection = alias(exp.func("coalesce", *coalesce_args), alias=name, copy=False)
                 else:

@@ -1,7 +1,33 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 from sqlglot.typing import EXPRESSION_METADATA
+
+if t.TYPE_CHECKING:
+    from sqlglot.optimizer.annotate_types import TypeAnnotator
+
+
+def _annotate_approx_percentile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
+    # Integers return BIGINT and DECIMAL returns REAL, the type its implicit coercion picks
+    this = expression.this
+    if this.is_type(*exp.DataType.INTEGER_TYPES):
+        value_type = exp.DType.BIGINT
+    elif this.is_type(exp.DType.FLOAT, exp.DType.DECIMAL):
+        value_type = exp.DType.FLOAT
+    else:
+        value_type = exp.DType.DOUBLE
+
+    if expression.args["quantile"].is_type(exp.DType.ARRAY):
+        return self._set_type(
+            expression,
+            exp.DataType(
+                this=exp.DType.ARRAY, expressions=[exp.DataType.build(value_type)], nested=True
+            ),
+        )
+    return self._set_type(expression, value_type)
+
 
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
@@ -27,6 +53,7 @@ EXPRESSION_METADATA = {
             exp.TimestampTrunc,
         }
     },
+    exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
     exp.Div: {"annotator": lambda self, e: self._annotate_div(e, coerce_integer_operands=True)},
     exp.Mod: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "expression")},

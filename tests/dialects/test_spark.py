@@ -9,6 +9,34 @@ from tests.dialects.test_dialect import Validator
 class TestSpark(Validator):
     dialect = "spark"
 
+    def test_predicate_precedence(self):
+        for sql, grouped in (
+            ("FALSE = TRUE < FALSE", "(FALSE = TRUE) < FALSE"),
+            ("1 <> 2 < TRUE", "(1 <> 2) < TRUE"),
+            ("1 < 2 == TRUE", "(1 < 2) == TRUE"),
+            ("FALSE <=> TRUE < FALSE", "(FALSE <=> TRUE) < FALSE"),
+            ("1 = 2 IN (FALSE)", "(1 = 2) IN (FALSE)"),
+            ("1 == 2 NOT IN (TRUE)", "(1 == 2) NOT IN (TRUE)"),
+            ("1 = 1 BETWEEN FALSE AND TRUE", "(1 = 1) BETWEEN FALSE AND TRUE"),
+            ("FALSE BETWEEN 1 = 2 AND 1 < 3", "FALSE BETWEEN (1 = 2) AND (1 < 3)"),
+            ("'a' = 'b' LIKE 'false'", "('a' = 'b') LIKE 'false'"),
+            ("'true' NOT LIKE 1 = 2", "'true' NOT LIKE (1 = 2)"),
+            ("1 = 2 RLIKE '^false$'", "(1 = 2) RLIKE '^false$'"),
+        ):
+            expected = self.parse_one(f"SELECT {grouped}")
+            for dialect in ("spark2", "spark", "databricks"):
+                with self.subTest(sql=sql, dialect=dialect):
+                    self.assertEqual(parse_one(f"SELECT {sql}", read=dialect), expected)
+
+        self.validate_identity("SELECT FALSE = (TRUE < FALSE)")
+        self.validate_identity("SELECT 1 = 2 ILIKE 'FALSE'", "SELECT (1 = 2) ILIKE 'FALSE'")
+        self.validate_identity(
+            "SELECT LIKE('1', '1') = TRUE < TRUE", "SELECT (('1' LIKE '1') = TRUE) < TRUE"
+        )
+        self.validate_identity(
+            "SELECT TRUE = ILIKE('a', 'A', '!')", "SELECT TRUE = ('a' ILIKE 'A' ESCAPE '!')"
+        )
+
     def test_merge_schema_evolution(self):
         sql = (
             "MERGE WITH SCHEMA EVOLUTION INTO target AS t USING source AS s ON t.id = s.id "

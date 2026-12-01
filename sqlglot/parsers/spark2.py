@@ -33,6 +33,7 @@ def build_int_div(args: list) -> exp.IntDiv | exp.Paren:
 
 class Spark2Parser(HiveParser):
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+    COMPARISON_OPERATORS = {**HiveParser.EQUALITY, **HiveParser.COMPARISON}
 
     NORMALIZE_DECIMAL_LITERALS = False
     DECIMAL_LITERALS_ALLOW_NEGATIVE_SCALE = True
@@ -132,6 +133,33 @@ class Spark2Parser(HiveParser):
         "SHUFFLE_HASH": lambda self: self._parse_join_hint("SHUFFLE_HASH"),
         "SHUFFLE_REPLICATE_NL": lambda self: self._parse_join_hint("SHUFFLE_REPLICATE_NL"),
     }
+
+    def _wrap_predicate_operand(self, this: exp.Expr | None) -> exp.Expr | None:
+        if isinstance(this, exp.Binary) and isinstance(this, (exp.Predicate, exp.Escape)):
+            return exp.Paren(this=this)
+        return this
+
+    def _parse_equality(self, parse_is: bool = True) -> exp.Expr | None:
+        # Spark groups comparisons left to right before applying a range predicate.
+        this = self._parse_bitwise()
+        while self._match_set(self.COMPARISON_OPERATORS):
+            comments = self._prev_comments
+            this = self._build_predicate(
+                self.COMPARISON_OPERATORS[self._prev.token_type],
+                self._wrap_predicate_operand(this),
+                self._wrap_predicate_operand(self._parse_bitwise()),
+                comments=comments,
+            )
+
+        if parse_is and (
+            self._curr.token_type in self.RANGE_PARSERS
+            or self._curr.token_type in self.IS_PREDICATE_TOKENS
+        ):
+            return self._parse_range(self._wrap_predicate_operand(this), parse_is=True)
+        return this
+
+    def _parse_range_rhs(self) -> exp.Expr | None:
+        return self._wrap_predicate_operand(self._parse_equality(parse_is=False))
 
     def _parse_unary_plus(self) -> exp.Expr | None:
         operand = self._parse_unary()

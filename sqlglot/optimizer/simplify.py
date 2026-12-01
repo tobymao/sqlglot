@@ -188,7 +188,12 @@ def simplify_parens(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
         not isinstance(parent, (exp.Condition, exp.Binary))
         or isinstance(parent, exp.Paren)
         or not isinstance(this, exp.Binary)
-        or (isinstance(this, exp.Add) and isinstance(parent, exp.Add))
+        or (
+            isinstance(this, exp.Add)
+            and isinstance(parent, exp.Add)
+            # Regrouping a + (b + c) can change the result of month-end arithmetic.
+            and (parent.this is expression or this.is_type(*exp.DataType.NUMERIC_TYPES))
+        )
         or (
             isinstance(this, exp.Mul)
             and isinstance(parent, exp.Mul)
@@ -1709,10 +1714,26 @@ class Simplifier:
         simplifier: t.Callable[[exp.Expr, exp.Expr, exp.Expr], exp.Expr | None],
         root: bool = True,
     ) -> exp.Expr:
+        is_add_or_sub = isinstance(expression, (exp.Add, exp.Sub))
+        if is_add_or_sub:
+            left, right = expression.this, expression.expression
+            if isinstance(left, exp.Interval) or isinstance(right, exp.Interval):
+                # Fold calendar offsets against their original operand, in tree order.
+                return simplifier(expression, left, right) or expression
+
         if root or not expression.same_parent:
             operands = []
             queue = deque(expression.flatten(unnest=False))
             size = len(queue)
+
+            if (
+                size > 2
+                and is_add_or_sub
+                and any(
+                    isinstance(op, exp.Interval) or op.is_type(exp.DType.INTERVAL) for op in queue
+                )
+            ):
+                return expression
 
             # The pairwise scan below is O(n^2). For connectors, a pair only combines if one side
             # is a constant or both are comparisons (see _simplify_connectors / _simplify_comparison);

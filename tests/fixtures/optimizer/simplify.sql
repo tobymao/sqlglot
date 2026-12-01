@@ -433,6 +433,9 @@ x + 3;
 x + (1 + 2);
 x + 3;
 
+SELECT x.a + (x.b + x.a) FROM x;
+SELECT x.a + x.b + x.a FROM x;
+
 (x * 2) * 4 + (1 + 3) + 5;
 x * 8 + 9;
 
@@ -898,6 +901,26 @@ CAST('1999-01-01' AS DATE);
 
 interval '1' year + date '1998-01-01' + 3 * 7 * 4;
 CAST('1999-01-01' AS DATE) + 84;
+
+# dialect: duckdb
+# execute: true
+DATE '2024-01-31' + (INTERVAL 1 MONTH + INTERVAL 1 MONTH);
+CAST('2024-01-31' AS DATE) + (INTERVAL '1' MONTH + INTERVAL '1' MONTH);
+
+# dialect: duckdb
+# execute: true
+INTERVAL 1 MONTH + INTERVAL 1 MONTH + DATE '2024-01-31';
+INTERVAL '1' MONTH + INTERVAL '1' MONTH + CAST('2024-01-31' AS DATE);
+
+# dialect: duckdb
+# execute: true
+TIMESTAMP '2024-01-31' + INTERVAL 1 MONTH + INTERVAL 1 MONTH;
+CAST('2024-03-29 00:00:00' AS TIMESTAMP);
+
+# dialect: duckdb
+# execute: true
+TIMESTAMP '2024-04-01' - DATE '2024-03-31' - INTERVAL 1 MONTH;
+CAST('2024-04-01' AS TIMESTAMP) - CAST('2024-03-31' AS DATE) - INTERVAL '1' MONTH;
 
 date '1998-12-01' - interval '90' foo;
 CAST('1998-12-01' AS DATE) - INTERVAL '90' FOO;

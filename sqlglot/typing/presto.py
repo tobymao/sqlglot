@@ -21,8 +21,10 @@ EXPRESSION_METADATA = {
     **{
         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
         for expr_type in {
+            exp.DateTrunc,
             exp.Round,
             exp.Sign,
+            exp.TimestampTrunc,
         }
     },
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},

@@ -36,7 +36,6 @@ class DorisGenerator(MySQLGenerator):
     NULL_ORDERING_SUPPORTED: bool | None = True
     SUPPORTS_ALTER_COLUMN_NULLABILITY = False
     VARCHAR_REQUIRES_SIZE = False
-    STRUCT_FIELD_USES_COLON = True
     WITH_PROPERTIES_PREFIX = "PROPERTIES"
     RENAME_TABLE_WITH_DB = False
     UPDATE_STATEMENT_SUPPORTS_FROM = True
@@ -635,6 +634,12 @@ class DorisGenerator(MySQLGenerator):
         if has_single_query_arg and not expression.args.get("value_constructor"):
             self.unsupported("Doris does not support ARRAY constructors from a query")
         return self.func("ARRAY", *args)
+
+    def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+        parent = expression.parent
+        if isinstance(parent, exp.DataType) and parent.is_type(exp.DType.STRUCT):
+            sep = ": "
+        return super().columndef_sql(expression, sep)
 
     def struct_sql(self, expression: exp.Struct) -> str:
         fields = expression.expressions

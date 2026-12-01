@@ -249,7 +249,6 @@ class HiveGenerator(generator.Generator):
     PAD_FILL_PATTERN_IS_REQUIRED = True
     SUPPORTS_MEDIAN = False
     SUPPORTS_TEMPORAL_PRECISION = False
-    STRUCT_FIELD_USES_COLON = True
     ARRAY_SIZE_NAME = "SIZE"
     ALTER_SET_TYPE = ""
 
@@ -557,6 +556,17 @@ class HiveGenerator(generator.Generator):
                 values.append(e)
 
         return self.func("STRUCT", *values)
+
+    def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+        return super().columndef_sql(
+            expression,
+            sep=(
+                ": "
+                if isinstance(expression.parent, exp.DataType)
+                and expression.parent.is_type("struct")
+                else sep
+            ),
+        )
 
     def altercolumn_sql(self, expression: exp.AlterColumn) -> str:
         if expression.args.get("exists"):

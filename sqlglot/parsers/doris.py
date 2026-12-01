@@ -24,6 +24,19 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
     return exp.TimestampTrunc(this=this, unit=unit)
 
 
+def _build_named_struct(args: list[exp.Expr]) -> exp.Struct | exp.Anonymous:
+    keys, values = args[::2], args[1::2]
+    if len(keys) != len(values) or any(not key.is_string for key in keys):
+        return exp.Anonymous(this="NAMED_STRUCT", expressions=args)
+
+    return exp.Struct(
+        expressions=[
+            exp.PropertyEQ(this=exp.to_identifier(key.name), expression=value)
+            for key, value in zip(keys, values)
+        ]
+    )
+
+
 class DorisParser(MySQLParser):
     # Unlike MySQL, dropping a column requires the COLUMN keyword
     ALTER_DROP_REQUIRES_COLUMN = True
@@ -61,7 +74,7 @@ class DorisParser(MySQLParser):
         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
         "MAP": parser.build_var_map,
         "MONTHS_ADD": exp.AddMonths.from_arg_list,
-        "NAMED_STRUCT": parser.build_named_struct,
+        "NAMED_STRUCT": _build_named_struct,
         "REGEXP": exp.RegexpLike.from_arg_list,
         "SUBDATE": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "TO_DATE": exp.TsOrDsToDate.from_arg_list,

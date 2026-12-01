@@ -735,7 +735,6 @@ class Generator:
     TOKEN_MAPPING: t.ClassVar[dict[TokenType, str]] = {}
 
     STRUCT_DELIMITER: t.ClassVar = ("<", ">")
-    STRUCT_FIELD_USES_COLON = False
 
     PARAMETER_TOKEN = "@"
     NAMED_PLACEHOLDER_TOKEN = ":"
@@ -1285,12 +1284,6 @@ class Generator:
         return f"{position}{this}"
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
-        if (
-            self.STRUCT_FIELD_USES_COLON
-            and isinstance(expression.parent, exp.DataType)
-            and expression.parent.is_type(exp.DType.STRUCT)
-        ):
-            sep = ": "
         column = self.sql(expression, "this")
         kind = self.sql(expression, "kind")
         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)

@@ -112,6 +112,10 @@ class TestDoris(Validator):
             write={"duckdb": "SELECT {'a': 1, 'spaced key': 'x'}"},
         )
         self.validate_all(
+            "SELECT NAMED_STRUCT('a', 7)",
+            read={"spark": "SELECT NAMED_STRUCT(CAST('a' AS STRING), 7)"},
+        )
+        self.validate_all(
             "SELECT NAMED_STRUCT('col1', 1, 'b', 'x')",
             read={"bigquery": "SELECT STRUCT(1, 'x' AS b)"},
         )

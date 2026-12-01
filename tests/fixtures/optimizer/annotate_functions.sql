@@ -7685,6 +7685,30 @@ DATE;
 DATE_TRUNC(tbl.str_col, DATE '2024-01-02');
 DATE;
 
+# dialect: presto, trino
+APPROX_PERCENTILE(tbl.int_col, 0.5);
+BIGINT;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(tbl.float_col, 0.5);
+REAL;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(CAST(tbl.double_col AS DECIMAL(10, 2)), 0.5);
+REAL;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(tbl.double_col, ARRAY[0.5, 0.9]);
+ARRAY<DOUBLE>;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(NULL, 0.5);
+BIGINT;
+
+# dialect: presto, trino
+APPROX_PERCENTILE(NULL, ARRAY[0.5]);
+ARRAY<BIGINT>;
+
 --------------------------------------
 -- Clickhouse
 --------------------------------------

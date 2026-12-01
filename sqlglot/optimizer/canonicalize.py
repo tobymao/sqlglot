@@ -27,6 +27,8 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
         expression = add_text_to_concat(expression)
         expression = replace_date_funcs(expression, dialect=_dialect)
         expression = coerce_type(expression, _dialect.PROMOTE_TO_INFERRED_DATETIME_TYPE)
+        if _dialect.CAST_ZONELESS_TIMESTAMPS:
+            expression = coerce_zones(expression)
         expression = remove_redundant_casts(expression)
         expression = ensure_bools(expression, _replace_int_predicate)
         expression = remove_ascending_order(expression)
@@ -139,12 +141,11 @@ def coerce_type(node: exp.Expr, promote_to_inferred_datetime_type: bool) -> exp.
     elif isinstance(node, exp.DateDiff):
         _coerce_datediff_args(node)
 
-    return coerce_zones(node)
+    return node
 
 
-# Where values must share one type, engines like Trino, DuckDB and Postgres read a zoneless timestamp in the session's
-# time zone when it meets a zoned one, while BigQuery refuses the mix. Casting the zoneless side to the zoned type
-# spells out that reading, which BigQuery runs in its default time zone, UTC.
+# Engines that mix the two read a zoneless timestamp in the session's time zone. The cast spells out that reading,
+# which BigQuery runs in its default time zone, UTC.
 ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
 ZONELESS_TYPES = {
     exp.DType.DATETIME,

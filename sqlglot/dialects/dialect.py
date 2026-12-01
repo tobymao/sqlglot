@@ -846,6 +846,14 @@ class Dialect(metaclass=_Dialect):
     is cast to x's type to match it instead.
     """
 
+    CAST_ZONELESS_TIMESTAMPS = False
+    """
+    Whether the optimizer's canonicalize rule casts a zoneless timestamp to the zoned type where the two meet,
+    e.g. in `dt < CURRENT_TIMESTAMP()`. Engines like Trino and Postgres convert the zoneless value implicitly,
+    but BigQuery refuses the mix. Elsewhere the implicit conversion is left alone, since an explicit cast can
+    change its precision or keep an index on the column from being used.
+    """
+
     SUPPORTS_VALUES_DEFAULT = True
     """Whether the DEFAULT keyword is supported in the VALUES clause."""
 

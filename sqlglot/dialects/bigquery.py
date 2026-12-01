@@ -43,6 +43,7 @@ class BigQuery(Dialect):
     LEAST_GREATEST_IGNORES_NULLS = False
     DEFAULT_NULL_TYPE = exp.DType.BIGINT
     PRIORITIZE_NON_LITERAL_TYPES = True
+    CAST_ZONELESS_TIMESTAMPS = True
     ALIAS_POST_VERSION = False
 
     # https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/string_functions#initcap

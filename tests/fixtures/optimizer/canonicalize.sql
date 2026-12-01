@@ -195,9 +195,9 @@ SELECT t.dt < t.dt2 AS c FROM t AS t;
 SELECT `t`.`dt` < `t`.`dt2` AS `c` FROM `t` AS `t`;
 
 # dialect: trino
-# schema: {"t": {"ts": "TIMESTAMP"}}
+# schema: {"t": {"ts": "TIMESTAMP(6)"}}
 SELECT t.ts < CURRENT_TIMESTAMP AS c FROM t AS t;
-SELECT CAST("t"."ts" AS TIMESTAMP WITH TIME ZONE) < CURRENT_TIMESTAMP AS "c" FROM "t" AS "t";
+SELECT "t"."ts" < CURRENT_TIMESTAMP AS "c" FROM "t" AS "t";
 
 --------------------------------------
 -- Remove redundant casts

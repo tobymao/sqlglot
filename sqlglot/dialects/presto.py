@@ -42,18 +42,15 @@ class Presto(Dialect):
 
     TIME_MAPPING = MySQL.TIME_MAPPING
 
-    SUPPORTS_JODA_TIME_FORMAT = True
-
     # FORMAT_DATETIME's Joda patterns, which DATE_FORMAT's MySQL codes can't always express, e.g. SSS.
     # Fields that would format differently elsewhere are left out: fractions of a second other than
-    # ss.SSS (Joda keeps only milliseconds, and BigQuery writes them only with seconds), z (no other
-    # dialect keeps a zone's name) and d (BigQuery pads it with a space). Z becomes %z, which a
-    # generator only translates for values that carry a zone, since Trino rejects it otherwise.
+    # ss.SSS (Joda keeps only milliseconds, and BigQuery writes them only with seconds), z and Z
+    # (other dialects don't keep the zone) and d (BigQuery pads it with a space).
     # https://www.joda.org/joda-time/apidocs/org/joda/time/format/DateTimeFormat.html
     JODA_TIME_MAPPING = {
         "yyyy": "%Y",
-        "y": "%Y",
         "yy": "%y",
+        "y": "%-Y",
         "MMMM": "%B",
         "MMM": "%b",
         "MM": "%m",
@@ -72,13 +69,10 @@ class Presto(Dialect):
         "m": "%-M",
         "ss": "%S",
         "s": "%-S",
-        "Z": "%z",
         "ss.SSS": "%S.%f_three",
     }
     JODA_TIME_TRIE = new_trie(JODA_TIME_MAPPING)
     INVERSE_JODA_TIME_MAPPING = {v: k for k, v in JODA_TIME_MAPPING.items()}
-    # `y` and `yyyy` share %Y, so the padded `yyyy` is what it's written back as
-    INVERSE_JODA_TIME_MAPPING["%Y"] = "yyyy"
     INVERSE_JODA_TIME_TRIE = new_trie(INVERSE_JODA_TIME_MAPPING)
 
     # https://github.com/trinodb/trino/issues/17

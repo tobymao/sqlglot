@@ -74,16 +74,13 @@ def _build_format_datetime(args: list) -> exp.Expr:
     ):
         return exp.Anonymous(this="FORMAT_DATETIME", expressions=args)
 
-    canonical = exp.Literal.string(
-        format_time(fmt.name, Presto.JODA_TIME_MAPPING, Presto.JODA_TIME_TRIE)
+    return exp.TimeToStr(
+        this=seq_get(args, 0),
+        format=exp.Literal.string(
+            format_time(fmt.name, Presto.JODA_TIME_MAPPING, Presto.JODA_TIME_TRIE)
+        ),
+        joda=True,
     )
-    canonical.comments = fmt.comments
-
-    expression = exp.TimeToStr(this=seq_get(args, 0), format=canonical, joda=True)
-    # The canonical format can't always reproduce the pattern, e.g. Joda's y and yyyy both map to
-    # %Y, so it's kept to write the pattern back as it was given
-    expression.meta["joda_format"] = fmt.name
-    return expression
 
 
 def _build_to_char(args: list, dialect: Dialect) -> exp.TimeToStr:

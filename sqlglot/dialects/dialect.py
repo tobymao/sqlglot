@@ -537,13 +537,6 @@ class Dialect(metaclass=_Dialect):
     If empty, the corresponding trie will be constructed off of `TIME_MAPPING`.
     """
 
-    SUPPORTS_JODA_TIME_FORMAT: bool = False
-    """
-    Whether the dialect's time-formatting function takes Joda patterns, like Presto's
-    `FORMAT_DATETIME`. Such a pattern is written back using the dialect's inverse Joda mapping
-    instead of being translated to `strftime` like the rest of its time formats.
-    """
-
     UNESCAPED_SEQUENCES: dict[str, str] = {}
     """Mapping of an escaped sequence (`\\n`) to its unescaped version (`\n`)."""
 

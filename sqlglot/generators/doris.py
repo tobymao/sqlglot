@@ -710,3 +710,9 @@ class DorisGenerator(MySQLGenerator):
         if not isinstance(ancestor, exp.Select):
             sep = " "
         return super().table_sql(expression, sep=sep)
+
+    def tsordstodatetime_sql(self, expression: exp.TsOrDsToDatetime) -> str:
+        if expression.this.is_string:
+            # A TIMESTAMP literal infers fractional precision. A bare DATETIME cast uses zero.
+            return f"TIMESTAMP {self.sql(expression, 'this')}"
+        return super().tsordstodatetime_sql(expression)

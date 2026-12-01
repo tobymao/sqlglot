@@ -74,6 +74,13 @@ class DorisParser(MySQLParser):
         k: v for k, v in MySQLParser.NO_PAREN_FUNCTIONS.items() if k != TokenType.CURRENT_DATE
     }
 
+    TYPE_LITERAL_PARSERS = {
+        **MySQLParser.TYPE_LITERAL_PARSERS,
+        exp.DType.DATETIME: lambda self, this, to: self.expression(
+            exp.Cast(this=this, to=to) if to.expressions else exp.TsOrDsToDatetime(this=this)
+        ),
+    }
+
     PROPERTY_PARSERS = {
         **MySQLParser.PROPERTY_PARSERS,
         "PROPERTIES": lambda self: self._parse_wrapped_properties(),

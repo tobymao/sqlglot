@@ -254,13 +254,16 @@ class TestDoris(Validator):
 
     def test_time(self):
         self.validate_identity("TIMESTAMP('2022-01-01')")
-        self.validate_all(
-            "SELECT TIMESTAMP '2022-01-01'",
-            write={
-                "doris": "SELECT CAST('2022-01-01' AS DATETIME)",
-                "postgres": "SELECT CAST('2022-01-01' AS TIMESTAMP)",
-            },
-        )
+        for value in ("2022-01-01", "2022-01-01 01:02:03.123456"):
+            with self.subTest(value=value):
+                self.validate_all(
+                    f"SELECT TIMESTAMP '{value}'",
+                    write={
+                        "doris": f"SELECT TIMESTAMP '{value}'",
+                        "postgres": f"SELECT CAST('{value}' AS TIMESTAMP)",
+                    },
+                )
+        self.validate_identity("SELECT CAST('2022-01-01 01:02:03.123456' AS DATETIME)")
         self.validate_identity("DATE_TRUNC(event_date, 'DAY')")
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")

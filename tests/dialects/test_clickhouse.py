@@ -2091,6 +2091,44 @@ LIFETIME(MIN 0 MAX 0)""",
                         f"SELECT {func_name}(SECOND, 1, bar, 'UTC')",
                     )
 
+    def test_date_diff_units(self):
+        dates = "CAST('2024-01-31' AS DATE), CAST('2024-02-29' AS DATE)"
+        for alias, unit in (
+            ("ns", "NANOSECOND"),
+            ("u", "MICROSECOND"),
+            ("ms", "MILLISECOND"),
+            ("ss", "SECOND"),
+            ("n", "MINUTE"),
+            ("hh", "HOUR"),
+            ("dd", "DAY"),
+            ("wk", "WEEK"),
+            ("weeks", "WEEK"),
+            ("m", "MONTH"),
+            ("M", "MONTH"),
+            ("mm", "MONTH"),
+            ("q", "QUARTER"),
+            ("yy", "YEAR"),
+        ):
+            with self.subTest(alias=alias):
+                self.validate_identity(
+                    f"SELECT dateDiff('{alias}', {dates})", f"SELECT DATE_DIFF({unit}, {dates})"
+                )
+
+        for name in ("date_diff", "timestampDiff", "TIMESTAMP_DIFF"):
+            self.validate_all(
+                f"SELECT {name}(m, {dates})",
+                write={
+                    "clickhouse": f"SELECT DATE_DIFF(MONTH, {dates})",
+                    "duckdb": f"SELECT DATE_DIFF('MONTH', {dates})",
+                },
+            )
+
+        self.validate_identity(f"SELECT DATE_DIFF(CONCAT('m', 'm'), {dates}, 'UTC')")
+        for column in ('"m"', "t.m", "us", "u"):
+            self.validate_identity(
+                f"SELECT DATE_DIFF({column}, {dates}) FROM (SELECT 'day' AS m, 'day' AS us, 'day' AS u) AS t"
+            )
+
     def test_convert(self):
         self.assertEqual(
             convert(date(2020, 1, 1)).sql(dialect=self.dialect), "toDate('2020-01-01')"

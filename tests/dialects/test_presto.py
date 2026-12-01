@@ -1504,6 +1504,7 @@ MATCH_RECOGNIZE (
         self.validate_identity("SHOW TABLES FROM s")
         self.validate_identity("SHOW TABLES FROM c.s LIKE 't%'")
         self.validate_identity("SHOW COLUMNS FROM c.s.t")
+        self.validate_identity("SHOW COLUMNS FROM tpch.tiny.fetch").assert_is(exp.Show)
         self.validate_identity("SHOW STATS FOR t")
         self.validate_identity("show tables from s", "SHOW TABLES FROM s")
 
@@ -1538,6 +1539,10 @@ MATCH_RECOGNIZE (
         ):
             with self.subTest(sql):
                 self.validate_identity(sql, check_command_warning=True)
+
+        with self.assertLogs("sqlglot"):
+            self.validate_identity("SHOW FUNCTIONS LIKE 'abs' /* trace */").assert_is(exp.Command)
+            self.validate_identity("SHOW STATS FOR (SELECT 1) /* trace */").assert_is(exp.Command)
 
     def test_bit_aggs(self):
         self.validate_all(

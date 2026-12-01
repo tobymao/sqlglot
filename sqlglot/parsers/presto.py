@@ -200,41 +200,39 @@ class PrestoParser(parser.Parser):
 
     SHOW_PARSERS = {
         "CATALOGS": lambda self: self._parse_show_presto("CATALOGS"),
-        "SCHEMAS": lambda self: self._parse_show_presto("SCHEMAS", from_=True),
-        "TABLES": lambda self: self._parse_show_presto("TABLES", from_=True),
-        "COLUMNS": lambda self: self._parse_show_presto("COLUMNS", from_=True, from_required=True),
-        "STATS FOR": lambda self: self._parse_show_stats(),
+        "SCHEMAS": lambda self: self._parse_show_presto("SCHEMAS", max_parts=1),
+        "TABLES": lambda self: self._parse_show_presto("TABLES", max_parts=2),
+        "COLUMNS": lambda self: self._parse_show_presto("COLUMNS", max_parts=3),
+        "STATS FOR": lambda self: self._parse_show_presto("STATS", max_parts=3),
     }
 
     SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
 
-    def _parse_show(self) -> exp.Expr | None:
-        # Forms without a SHOW_PARSERS entry, such as SHOW FUNCTIONS, and forms with anything
-        # left over, such as SHOW STATS FOR (<query>), stay commands.
+    def _parse_show(self) -> exp.Show | exp.Command:
         start = self._prev
-        index = self._index
-        show = super()._parse_show()
-        if isinstance(show, exp.Command):
+        parser = self._find_parser(self.SHOW_PARSERS, self.SHOW_TRIE)
+        show = parser(self) if parser else None
+        if show and not self._curr:
             return show
-        if show is None or self._curr:
-            self._retreat(index)
-            return self._parse_as_command(start)
-        return show
+        return self._parse_as_command(start, include_trailing_comments=True)
 
-    def _parse_show_presto(
-        self, this: str, from_: bool = False, from_required: bool = False
-    ) -> exp.Show | None:
-        table = (
-            self._parse_table_parts()
-            if from_ and self._match_set((TokenType.FROM, TokenType.IN))
-            else None
-        )
-        if from_required and not table:
+    def _parse_show_presto(self, this: str, max_parts: int = 0) -> exp.Show | None:
+        table = None
+        if this == "STATS" or (max_parts and self._match_set((TokenType.FROM, TokenType.IN))):
+            name = self._parse_id_var()
+            catalog = db = None
+            for _ in range(1, max_parts):
+                if not name or not self._match(TokenType.DOT):
+                    break
+                catalog, db, name = db, name, self._parse_id_var()
+            if not name:
+                return None
+            table = self.expression(exp.Table(this=name, db=db, catalog=catalog))
+        elif this == "COLUMNS":
             return None
 
-        # SHOW SCHEMAS takes a catalog name, which has a single part
-        if this == "SCHEMAS" and table and table.args.get("db"):
-            return None
+        if this == "STATS":
+            return self.expression(exp.Show(this=this, target=table))
 
         like: exp.Expr | None = None
         if self._match(TokenType.LIKE):
@@ -246,11 +244,6 @@ class PrestoParser(parser.Parser):
                 return None
 
         return self.expression(exp.Show(this=this, from_=table, like=like))
-
-    def _parse_show_stats(self) -> exp.Show | None:
-        if self._match(TokenType.L_PAREN, advance=False):
-            return None
-        return self.expression(exp.Show(this="STATS", target=self._parse_table_parts()))
 
     def _parse_interval_span(
         self, this: exp.Expr, parse_function_unit: bool = True

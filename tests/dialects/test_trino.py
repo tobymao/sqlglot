@@ -103,6 +103,12 @@ class TestTrino(Validator):
             },
         )
 
+    def test_show(self):
+        self.validate_identity('SHOW SCHEMAS FROM "prod"').assert_is(exp.Show)
+        self.validate_identity('SHOW TABLES FROM "prod"."public"').assert_is(exp.Show)
+        self.validate_identity("SHOW COLUMNS FROM t LIKE 'c%'").assert_is(exp.Show)
+        self.validate_identity('SHOW STATS FOR "prod"."public"."t"').assert_is(exp.Show)
+
     def test_execute_command_comments(self):
         statements = [
             "EXECUTE stmt USING 7 /* job; 42 */",

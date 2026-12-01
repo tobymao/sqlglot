@@ -192,6 +192,60 @@ class PrestoParser(parser.Parser):
 
     FUNCTION_PARSERS = {k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "TRIM"}
 
+    STATEMENT_PARSERS = {
+        **parser.Parser.STATEMENT_PARSERS,
+        TokenType.SHOW: lambda self: self._parse_show(),
+    }
+
+    SHOW_NAME_PARTS = {"CATALOGS": 0, "SCHEMAS": 1, "TABLES": 2, "COLUMNS": 3, "STATS": 3}
+
+    def _parse_show(self) -> exp.Show | exp.Command:
+        start = self._prev
+        if self._match_texts(self.SHOW_NAME_PARTS):
+            show = self._parse_show_presto(self._prev.text.upper())
+            if show and not self._curr:
+                return show
+        return self._parse_as_command(start, include_trailing_comments=True)
+
+    def _parse_show_presto(self, this: str) -> exp.Show | None:
+        show = self.expression(exp.Show(this=this))
+        max_parts = self.SHOW_NAME_PARTS[this]
+        stats = this == "STATS"
+        if stats and not self._match(TokenType.FOR, expression=show):
+            return None
+
+        if stats or (max_parts and self._match_set((TokenType.FROM, TokenType.IN))):
+            self._add_comments(show)
+            catalog = db = name = None
+            for _ in range(max_parts):
+                catalog, db = db, name
+                name = self._parse_id_var(
+                    any_token=self._curr.token_type not in self.TEXT_MATCH_EXCLUDED_TOKENS
+                )
+                if not name:
+                    return None
+                if not self._match(TokenType.DOT, expression=name):
+                    break
+            else:
+                return None
+            table = self.expression(exp.Table(this=name, db=db, catalog=catalog))
+            show.set("target" if stats else "from_", table)
+        elif this == "COLUMNS":
+            return None
+
+        if not stats and self._match(TokenType.LIKE, expression=show):
+            like = self._parse_string()
+            if not like:
+                return None
+            if self._match(TokenType.ESCAPE, expression=like):
+                escape = self._parse_string()
+                if not escape:
+                    return None
+                like = self.expression(exp.Escape(this=like, expression=escape))
+            show.set("like", like)
+
+        return show
+
     def _parse_interval_span(
         self, this: exp.Expr, parse_function_unit: bool = True
     ) -> exp.Interval:

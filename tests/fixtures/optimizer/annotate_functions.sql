@@ -7474,6 +7474,10 @@ APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIMESTAMP_NS), [0.5, 0.9]);
 TIMESTAMP[];
 
 # dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIME_NS), 0.5);
+TIME_NS;
+
+# dialect: duckdb
 APPROX_QUANTILE(NULL, 0.5);
 BIGINT;
 
@@ -7483,10 +7487,14 @@ BIGINT[];
 
 # dialect: duckdb
 APPROX_QUANTILE(tbl.unknown_col, 0.5);
-DOUBLE;
+UNKNOWN;
 
 # dialect: duckdb
 APPROX_QUANTILE(tbl.unknown_col, [0.5, 0.9]);
+UNKNOWN;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.int_col, tbl.unknown_col);
 UNKNOWN;
 
 --------------------------------------

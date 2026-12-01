@@ -3842,6 +3842,14 @@ class TestDuckDB(Validator):
             expr.sql(dialect="duckdb"),
             "SELECT CAST(APPROX_QUANTILE(CAST(a AS DOUBLE), 0.5) AS DOUBLE) FROM t",
         )
+        for sql in (
+            "SELECT APPROX_QUANTILE(CAST(a AS DECIMAL(10, 2)), 0.5) FROM t",
+            "SELECT APPROX_QUANTILE(a, 0.5) FROM t",
+            "SELECT APPROX_QUANTILE(CAST(a AS DOUBLE), $1) FROM t",
+        ):
+            with self.subTest(sql):
+                expression = annotate_types(parse_one(sql, read="duckdb"), dialect="duckdb")
+                self.assertEqual(expression.sql("duckdb"), sql)
 
     def test_current_database(self):
         self.validate_all(

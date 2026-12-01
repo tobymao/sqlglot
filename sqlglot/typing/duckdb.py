@@ -74,24 +74,25 @@ APPROX_QUANTILE_COERCIONS = {
 
 
 def _annotate_approx_quantile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
-    # Other numeric and temporal inputs keep their type, and a list of quantiles returns a list
     this = expression.this
-    is_list = expression.args["quantile"].is_type(exp.DType.ARRAY)
+    quantile = expression.args["quantile"]
+    if quantile.is_type(exp.DType.UNKNOWN):
+        return self._set_type(expression, exp.DType.UNKNOWN)
 
-    value_type: exp.DataType | exp.DType
-    if this.type and this.type.this in APPROX_QUANTILE_COERCIONS:
-        one, many = APPROX_QUANTILE_COERCIONS[this.type.this]
-        value_type = many if is_list else one
-    elif this.type and this.is_type(*exp.DataType.NUMERIC_TYPES, *exp.DataType.TEMPORAL_TYPES):
-        value_type = this.type
-    else:
-        return self._set_type(expression, exp.DType.UNKNOWN if is_list else exp.DType.DOUBLE)
+    is_list = quantile.is_type(exp.DType.ARRAY)
+    coercion = this.type and APPROX_QUANTILE_COERCIONS.get(this.type.this)
+    if coercion:
+        one, many = coercion
+        # Before 2.0.1, one quantile of TIMESTAMP_S, TIMESTAMP_MS or TIMESTAMP_NS returns TIMESTAMP
+        if one == exp.DType.TIMESTAMP_NS and self.dialect.version < (2, 0, 1):
+            one = exp.DType.TIMESTAMP
+        value_type = exp.DataType.build(many if is_list else one)
+        if is_list:
+            value_type = exp.DataType(this=exp.DType.ARRAY, expressions=[value_type], nested=True)
+        return self._set_type(expression, value_type)
 
-    if is_list:
-        value_type = exp.DataType(
-            this=exp.DType.ARRAY, expressions=[exp.DataType.build(value_type)], nested=True
-        )
-    return self._set_type(expression, value_type)
+    # Other inputs keep their type, and a list of quantiles returns a list
+    return self._annotate_by_args(expression, "this", array=is_list)
 
 
 def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp.Expr:

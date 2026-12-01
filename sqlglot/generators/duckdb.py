@@ -5038,8 +5038,8 @@ class DuckDBGenerator(generator.Generator):
     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
         result = self.func("APPROX_QUANTILE", expression.this, expression.args.get("quantile"))
 
-        # DuckDB returns integers for APPROX_QUANTILE, cast to DOUBLE if the expected type is a real type
-        if expression.is_type(*exp.DataType.REAL_TYPES):
+        # DuckDB returns the input's type, e.g. an integer or DECIMAL, so cast when a float is expected
+        if expression.is_type(*exp.DataType.FLOAT_TYPES):
             result = f"CAST({result} AS DOUBLE)"
 
         return result

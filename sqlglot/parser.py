@@ -93,7 +93,7 @@ def binary_range_parser(
     expr_type: Type[exp.Expr], reverse_args: bool = False
 ) -> t.Callable[[Parser, exp.Expr | None], exp.Expr | None]:
     def _parse_binary_range(self: Parser, this: exp.Expr | None) -> exp.Expr | None:
-        expression = self._parse_bitwise()
+        expression = self._parse_range_rhs()
         if reverse_args:
             this, expression = expression, this
         return self._parse_escape(self.expression(expr_type(this=this, expression=expression)))
@@ -6681,6 +6681,9 @@ class Parser:
 
         return this
 
+    def _parse_range_rhs(self) -> exp.Expr | None:
+        return self._parse_bitwise()
+
     def _parse_between(self, this: exp.Expr | None) -> exp.Between:
         # Preserve grouping when BETWEEN is rewritten into comparisons.
         if isinstance(this, (exp.Is, exp.NullSafeEQ, exp.NullSafeNEQ)):
@@ -6692,9 +6695,9 @@ class Parser:
         elif self._match_text_seq("ASYMMETRIC"):
             symmetric = False
 
-        low = self._parse_bitwise()
+        low = self._parse_range_rhs()
         self._match(TokenType.AND)
-        high = self._parse_bitwise()
+        high = self._parse_range_rhs()
 
         return self.expression(exp.Between(this=this, low=low, high=high, symmetric=symmetric))
 

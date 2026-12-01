@@ -43,6 +43,8 @@ class Postgres(Dialect):
         exp.ExplodingGenerateSeries: "generate_series",
     }
 
+    INVERSE_TIME_MAPPING = {"%-Y": "FMYYYY"}
+
     TIME_MAPPING = {
         "d": "%u",  # 1-based day of week
         "D": "%u",  # 1-based day of week

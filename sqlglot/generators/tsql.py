@@ -40,7 +40,7 @@ def _format_sql(self: TSQLGenerator, expression: exp.NumberToStr | exp.TimeToStr
     fmt = expression.args["format"]
 
     if not isinstance(expression, exp.NumberToStr):
-        if fmt.is_string:
+        if fmt.is_string and not expression.args.get("joda"):
             from sqlglot.dialects.tsql import TSQL
 
             mapped_fmt = format_time(fmt.name, TSQL.INVERSE_TIME_MAPPING)

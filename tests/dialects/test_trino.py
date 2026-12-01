@@ -283,7 +283,7 @@ class TestTrino(Validator):
         self.validate_all(
             "FORMAT_DATETIME(t, 'yyyy-MM-dd HH:mm:ss.SSS')",
             write={
-                "bigquery": "FORMAT_DATE('%F %H:%M:%E3S', t)",
+                "bigquery": "FORMAT_DATE('%E4Y-%m-%d %H:%M:%E3S', t)",
                 "trino": "FORMAT_DATETIME(t, 'yyyy-MM-dd HH:mm:ss.SSS')",
             },
         )
@@ -297,14 +297,14 @@ class TestTrino(Validator):
         self.validate_all(
             "FORMAT_DATETIME(t, 'EEEE, MMMM dd yyyy hh:mm a, DDD')",
             write={
-                "bigquery": "FORMAT_DATE('%A, %B %d %Y %I:%M %p, %j', t)",
+                "bigquery": "FORMAT_DATE('%A, %B %d %E4Y %I:%M %p, %j', t)",
                 "trino": "FORMAT_DATETIME(t, 'EEEE, MMMM dd yyyy hh:mm a, DDD')",
             },
         )
         self.validate_all(
             "FORMAT_DATETIME(CAST(t AS TIMESTAMP WITH TIME ZONE) AT TIME ZONE 'America/Los_Angeles', 'yyyy-MM-dd HH:mm:ss.SSS')",
             write={
-                "bigquery": "FORMAT_DATE('%F %H:%M:%E3S', TIMESTAMP(DATETIME(CAST(t AS TIMESTAMP), 'America/Los_Angeles')))",
+                "bigquery": "FORMAT_DATE('%E4Y-%m-%d %H:%M:%E3S', TIMESTAMP(DATETIME(CAST(t AS TIMESTAMP), 'America/Los_Angeles')))",
             },
         )
 
@@ -313,13 +313,20 @@ class TestTrino(Validator):
             "FORMAT_DATETIME(t, 'y-MM')",
             write={
                 "bigquery": "FORMAT_DATE('%-Y-%m', t)",
+                "duckdb": UnsupportedError,
+                "snowflake": UnsupportedError,
+                "teradata": UnsupportedError,
+                "tsql": UnsupportedError,
                 "trino": "FORMAT_DATETIME(t, 'y-MM')",
             },
         )
         self.validate_all(
             "FORMAT_DATETIME(t, 'y/yyyy/yy')",
             write={
-                "bigquery": "FORMAT_DATE('%-Y/%Y/%y', t)",
+                "bigquery": "FORMAT_DATE('%-Y/%E4Y/%y', t)",
+                "duckdb": "STRFTIME(t, '%Y/%Y/%y')",
+                "postgres": "TO_CHAR(t, 'FMYYYY/YYYY/YY')",
+                "snowflake": "TO_CHAR(t, 'yyyy/yyyy/yy')",
                 "trino": "FORMAT_DATETIME(t, 'y/yyyy/yy')",
             },
         )

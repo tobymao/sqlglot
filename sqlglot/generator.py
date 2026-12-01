@@ -5146,17 +5146,38 @@ class Generator:
     def too_wide(self, args: t.Iterable) -> bool:
         return sum(len(arg) for arg in args) > self.max_text_width
 
+    def timetostr_sql(self, expression: exp.TimeToStr) -> str:
+        if (
+            expression.args.get("joda")
+            and "%-Y" in expression.text("format")
+            and self.dialect != ""
+        ):
+            self.unsupported("Cannot translate FORMAT_DATETIME with an unpadded year")
+        return self.function_fallback_sql(expression)
+
     def format_time(
         self,
         expression: exp.Expr,
         inverse_time_mapping: dict[str, str] | None = None,
         inverse_time_trie: dict | None = None,
     ) -> str | None:
-        return format_time(
-            self.sql(expression, "format"),
-            inverse_time_mapping or self.dialect.INVERSE_TIME_MAPPING,
-            inverse_time_trie or self.dialect.INVERSE_TIME_TRIE,
-        )
+        mapping = inverse_time_mapping or self.dialect.INVERSE_TIME_MAPPING
+        trie = inverse_time_trie or self.dialect.INVERSE_TIME_TRIE
+        fmt = expression.args.get("format")
+        if expression.args.get("joda") and fmt and fmt.is_string:
+            pattern = fmt.name
+            # Apply the explicit width before a composite such as %Y-%m-%d can become %F.
+            if "%4Y" in mapping:
+                pattern = pattern.replace("%Y", "%4Y")
+            if "%-Y" in pattern and "%-Y" not in mapping:
+                self.unsupported("Cannot format an unpadded year, using the padded year instead")
+                pattern = pattern.replace("%-Y", "%Y")
+
+            literal = fmt.copy()
+            literal.set("this", format_time(pattern, mapping, trie) or "")
+            return self.sql(literal)
+
+        return format_time(self.sql(expression, "format"), mapping, trie)
 
     def expressions(
         self,

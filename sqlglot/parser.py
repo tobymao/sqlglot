@@ -20,7 +20,7 @@ from sqlglot.errors import (
     merge_errors,
 )
 from sqlglot.expressions import apply_index_offset
-from sqlglot.helper import ensure_list, i64, seq_get
+from sqlglot.helper import ensure_list, i64, is_float, seq_get
 from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.time import format_time
 from sqlglot.tokens import Token, Tokenizer, TokenType
@@ -6762,6 +6762,17 @@ class Parser:
                 this = exp.Literal.string(parts[0][0])
                 unit = self.expression(exp.Var(this=parts[0][1].upper()))
                 fraction_in_string = "." in parts[0][0]
+
+        if (
+            isinstance(this, exp.Neg)
+            and this.this.is_string
+            and is_float(this.this.name)
+            and not (self.INTERVAL_SPANS and self._curr and self._curr.text.upper() == "TO")
+        ):
+            # Fold a sign before a quoted amount into it, e.g. INTERVAL -'6' DAY -> INTERVAL '-6' DAY.
+            # A multi-unit span is skipped, because some dialects apply the sign to each part.
+            amount = this.this.name.strip()
+            this = exp.Literal.string(amount[1:] if amount.startswith("-") else f"-{amount}")
 
         if self.INTERVAL_SPANS and self._match_text_seq("TO"):
             unit = self.expression(

@@ -264,13 +264,155 @@ class TestTrino(Validator):
             },
         )
 
+        # Joda's y (a year without padding) and Z (a zone offset) are translated
+        self.validate_all(
+            "FORMAT_DATETIME(t, 'y-MM')",
+            write={
+                "bigquery": "FORMAT_DATE('%Y-%m', t)",
+                "duckdb": "STRFTIME(t, '%Y-%m')",
+                "snowflake": "TO_CHAR(t, 'yyyy-mm')",
+                "trino": "FORMAT_DATETIME(t, 'y-MM')",
+            },
+        )
+        self.validate_all(
+            "FORMAT_DATETIME(CAST(t AS TIMESTAMP(0)), 'y-MM')",
+            write={
+                "bigquery": "FORMAT_DATE('%Y-%m', CAST(t AS DATETIME))",
+                "trino": "FORMAT_DATETIME(CAST(t AS TIMESTAMP(0)), 'y-MM')",
+            },
+        )
+
+        # Trino only accepts a zone offset for a value that carries a zone, so that's the only
+        # case where it's translated
+        zoned = "FORMAT_DATETIME(CAST(t AS TIMESTAMP WITH TIME ZONE), 'y-MM-dd HH:mm:ss.SSS Z')"
+        self.validate_all(
+            zoned,
+            write={
+                "bigquery": "FORMAT_DATE('%F %H:%M:%E3S %z', CAST(t AS TIMESTAMP))",
+                "duckdb": "STRFTIME(CAST(t AS TIMESTAMPTZ), '%Y-%m-%d %H:%M:%S.%g %z')",
+                "presto": zoned,
+                "snowflake": "TO_CHAR(CAST(t AS TIMESTAMPTZ), 'yyyy-mm-DD hh24:mi:ss.ff3 tzhtzm')",
+                "trino": zoned,
+            },
+        )
+        self.validate_all(
+            "FORMAT_DATETIME(CAST(t AS TIMESTAMP WITH TIME ZONE), 'y-MM-dd HH:mm:ss Z')",
+            write={
+                "postgres": "TO_CHAR(CAST(t AS TIMESTAMPTZ), 'YYYY-MM-DD HH24:MI:SS OF')",
+                "spark": "DATE_FORMAT(CAST(t AS TIMESTAMP), 'yyyy-MM-dd HH:mm:ss Z')",
+            },
+        )
+
+        # Without a known type the value may or may not carry a zone, so the call is left as it is
+        untranslatable = "FORMAT_DATETIME(t, 'y-MM-dd HH:mm:ss.SSS Z')"
+        for dialect in ("bigquery", "duckdb", "postgres", "snowflake"):
+            with self.subTest(dialect=dialect):
+                self.assertEqual(
+                    parse_one(f"SELECT {untranslatable}", read="trino").sql(dialect),
+                    f"SELECT {untranslatable}",
+                )
+
+        # A dialect without a zone offset token keeps the call as it is as well
+        no_zone_token = "SELECT FORMAT_DATETIME(CAST(t AS TIMESTAMP WITH TIME ZONE), 'yyyy-MM Z')"
+        with self.assertLogs(generator_logger, level="WARNING") as cm:
+            self.assertEqual(parse_one(no_zone_token, read="trino").sql("oracle"), no_zone_token)
+        self.assertIn("has no time format for a zone offset", cm.output[0])
+
+        # A value that's known not to carry a zone is reported, like Trino does
+        for value in ("CAST(t AS TIMESTAMP)", "CAST(t AS DATE)"):
+            with self.subTest(value=value):
+                sql = f"SELECT FORMAT_DATETIME({value}, 'y-MM-dd HH:mm:ss.SSS Z')"
+                self.validate_all(sql, write={"duckdb": sql})
+                with self.assertLogs(generator_logger, level="WARNING") as cm:
+                    parse_one(sql, read="trino").sql("duckdb")
+                self.assertIn("can only format a zone offset", cm.output[0])
+                with self.assertRaises(UnsupportedError):
+                    parse_one(sql, read="trino").sql("duckdb", unsupported_level=ErrorLevel.RAISE)
+
+        # The optimizer's types decide it too
+        def annotate(column_type: str) -> exp.Expr:
+            schema = {"x": {"t": column_type}}
+            return annotate_types(
+                parse_one("SELECT FORMAT_DATETIME(x.t, 'y-MM-dd HH:mm:ss Z') FROM x", read="trino"),
+                schema=schema,
+                dialect="trino",
+            )
+
+        self.assertEqual(
+            annotate("TIMESTAMPTZ").sql("duckdb"),
+            "SELECT STRFTIME(x.t, '%Y-%m-%d %H:%M:%S %z') FROM x",
+        )
+        with self.assertLogs(generator_logger, level="WARNING") as cm:
+            self.assertEqual(
+                annotate("TIMESTAMP").sql("duckdb"),
+                "SELECT FORMAT_DATETIME(x.t, 'y-MM-dd HH:mm:ss Z') FROM x",
+            )
+        self.assertIn("can only format a zone offset", cm.output[0])
+
+        # Comments on the format are kept, whether the call is written back or translated
+        for commented, written in (
+            (
+                "FORMAT_DATETIME(t, 'y-MM Z' /* fmt */)",
+                {
+                    "duckdb": "FORMAT_DATETIME(t, 'y-MM Z' /* fmt */)",
+                    "trino": "FORMAT_DATETIME(t, 'y-MM Z' /* fmt */)",
+                },
+            ),
+            (
+                "FORMAT_DATETIME(t, 'y-MM' /* fmt */)",
+                {
+                    "duckdb": "STRFTIME(t, '%Y-%m' /* fmt */)",
+                    "trino": "FORMAT_DATETIME(t, 'y-MM' /* fmt */)",
+                },
+            ),
+            (
+                "FORMAT_DATETIME(t, 'yyyy-MM-dd' /* fmt */)",
+                {
+                    "duckdb": "STRFTIME(t, '%Y-%m-%d' /* fmt */)",
+                    "trino": "FORMAT_DATETIME(t, 'yyyy-MM-dd' /* fmt */)",
+                },
+            ),
+        ):
+            with self.subTest(commented=commented):
+                self.validate_all(commented, write=written)
+
+        # A TimeToStr that wasn't parsed keeps no pattern, so its canonical format is translated
+        # back to Joda
+        def hand_built(value: exp.Expr) -> exp.TimeToStr:
+            return exp.TimeToStr(
+                this=value, format=exp.Literal.string("%Y-%m-%d %H:%M:%S %z"), joda=True
+            )
+
+        joda_pattern = "FORMAT_DATETIME({}, 'yyyy-MM-dd HH:mm:ss Z')"
+        for dialect in ("duckdb", "oracle", "trino"):
+            with self.subTest(dialect=dialect):
+                self.assertEqual(hand_built(exp.column("t")).sql(dialect), joda_pattern.format("t"))
+
+        with self.assertLogs(generator_logger, level="WARNING") as cm:
+            self.assertEqual(
+                hand_built(parse_one("CAST(t AS TIMESTAMP)", read="trino")).sql("duckdb"),
+                joda_pattern.format("CAST(t AS TIMESTAMP)"),
+            )
+        self.assertIn("can only format a zone offset", cm.output[0])
+
+        zoned_cast = parse_one("CAST(t AS TIMESTAMP WITH TIME ZONE)", read="trino")
+        with self.assertLogs(generator_logger, level="WARNING") as cm:
+            self.assertEqual(
+                hand_built(zoned_cast).sql("oracle"),
+                joda_pattern.format("CAST(t AS TIMESTAMP WITH TIME ZONE)"),
+            )
+        self.assertIn("Oracle has no time format for a zone offset", cm.output[0])
+        self.assertEqual(
+            hand_built(zoned_cast).sql("duckdb"),
+            "STRFTIME(CAST(t AS TIMESTAMPTZ), '%Y-%m-%d %H:%M:%S %z')",
+        )
+
         # Empty formats, and formats with quoted text, a literal % or a field without a mapping,
         # are left as is
         for fmt in (
             "",
             "yyyy-MM-dd''T''HH",
             "%Y",
-            "y",
             "DD",
             "yyyyy",
             "G",

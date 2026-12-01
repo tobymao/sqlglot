@@ -80,6 +80,7 @@ class DuckDB(Dialect):
         "%e": "%-d",  # BigQuery's space-padded day (%e) -> DuckDB's no-padding day (%-d)
         "%:z": "%z",  # In DuckDB %z	can represent +/-HH:MM, +/-HHMM, or +/-HH.
         "%-z": "%z",
+        "%z": "%z",  # A zone offset is written like Joda's Z, e.g. +0000
         "%f_zero": "%n",
         "%f_one": "%n",
         "%f_two": "%n",

@@ -620,15 +620,7 @@ class PrestoGenerator(generator.Generator):
 
     def timetostr_sql(self, expression: exp.TimeToStr) -> str:
         if expression.args.get("joda"):
-            from sqlglot.dialects.presto import Presto
-
-            return self.func(
-                "FORMAT_DATETIME",
-                expression.this,
-                self.format_time(
-                    expression, Presto.INVERSE_JODA_TIME_MAPPING, Presto.INVERSE_JODA_TIME_TRIE
-                ),
-            )
+            return self.func("FORMAT_DATETIME", expression.this, self._joda_time_format(expression))
 
         return self.func("DATE_FORMAT", expression.this, self.format_time(expression))
 

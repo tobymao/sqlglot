@@ -71,6 +71,16 @@ AFTER_HAVING_MODIFIER_TRANSFORMS: dict[str, t.Any] = {
 _DISPATCH_CACHE: dict[type[Generator], dict[type[exp.Expr], t.Callable[..., str]]] = {}
 
 
+def _joda_zone_handler(handler: t.Callable[..., str]) -> t.Callable[..., str]:
+    """Runs a TimeToStr handler, unless the Joda format has a zone offset that can't be translated."""
+
+    def _handler(self: Generator, expression: exp.TimeToStr) -> str:
+        untranslated = self._untranslatable_joda_zone(expression)
+        return untranslated if untranslated is not None else handler(self, expression)
+
+    return _handler
+
+
 def _build_dispatch(
     cls: type[Generator],
 ) -> dict[type[exp.Expr], t.Callable[..., str]]:
@@ -85,6 +95,10 @@ def _build_dispatch(
 
         if expr_cls and expr_cls not in dispatch:
             dispatch[expr_cls] = getattr(cls, attr_name)
+
+    dispatch[exp.TimeToStr] = _joda_zone_handler(
+        dispatch.get(exp.TimeToStr) or cls.function_fallback_sql
+    )
 
     return dispatch
 
@@ -5121,6 +5135,58 @@ class Generator:
     def function_name(self, expression: exp.Func) -> str:
         name_key = self.dialect.ORIGINAL_NAME_META_KEY
         return (expression.meta_get(name_key) if name_key else None) or expression.sql_name()
+
+    def _joda_time_format(self, expression: exp.TimeToStr) -> str | None:
+        """
+        The Joda pattern a FORMAT_DATETIME call was parsed with, as the canonical format may not
+        reproduce it, e.g. Joda's y and yyyy both map to %Y. Comments on the format are carried over,
+        and a node that wasn't parsed gets its canonical format translated back to Joda.
+        """
+        pattern = expression.meta_get("joda_format")
+        if pattern is None:
+            from sqlglot.dialects.presto import Presto
+
+            return self.format_time(
+                expression, Presto.INVERSE_JODA_TIME_MAPPING, Presto.INVERSE_JODA_TIME_TRIE
+            )
+
+        fmt = expression.args["format"]
+        literal = exp.Literal.string(pattern)
+        if isinstance(fmt, exp.Literal) and fmt.comments:
+            literal.comments = fmt.comments.copy()
+
+        return self.sql(literal)
+
+    def _untranslatable_joda_zone(self, expression: exp.TimeToStr) -> str | None:
+        """
+        Presto's FORMAT_DATETIME only accepts a zone offset (Joda's `Z`) for a value that carries a
+        zone, and Trino rejects the format otherwise. So a Joda pattern that formats one is only
+        translated when the value is known to be zone-aware. If its type is known to be zoneless the
+        mismatch is reported, and if it's unknown nothing is assumed; either way the original call is
+        returned instead of a translation that would guess at the value's zone.
+        """
+        if not expression.args.get("joda") or self.dialect.SUPPORTS_JODA_TIME_FORMAT:
+            return None
+
+        fmt = expression.args.get("format")
+        if not (isinstance(fmt, exp.Literal) and fmt.is_string and "%z" in fmt.name):
+            return None
+
+        this = expression.this
+        if this.is_type(exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ):
+            if "%z" in self.dialect.INVERSE_TIME_MAPPING:
+                return None
+
+            # Translating it would leave a literal %z in the format, which the dialect can't parse
+            self.unsupported(
+                f"{self.dialect.__class__.__name__} has no time format for a zone offset"
+            )
+        elif this.type and not this.is_type(exp.DType.UNKNOWN):
+            self.unsupported(
+                "FORMAT_DATETIME can only format a zone offset for a TIMESTAMP WITH TIME ZONE value"
+            )
+
+        return self.func("FORMAT_DATETIME", this, self._joda_time_format(expression))
 
     def func(
         self,

@@ -6,13 +6,15 @@ from sqlglot import exp, parse_one
 from sqlglot.dialects import Dialect, Dialects
 from sqlglot.errors import ErrorLevel, UnsupportedError
 from sqlglot.expressions import Expression, Func
-from sqlglot.generator import logger as generator_logger
+from sqlglot.generator import Generator, logger as generator_logger
 from sqlglot.parsers.snowflake import SnowflakeParser
 from tests.helpers import is_compiled
 
 import sqlglot.expressions.core as _core_module
+import sqlglot.generator as _generator_module
 
 _EXPRESSION_IS_COMPILED = is_compiled(_core_module)
+_GENERATOR_IS_COMPILED = is_compiled(_generator_module)
 
 
 class TestGenerator(unittest.TestCase):
@@ -78,6 +80,19 @@ class TestGenerator(unittest.TestCase):
         self.assertEqual(
             exp.DateTrunc(this=exp.to_column("event_date"), unit=exp.var("MONTH")).sql(),
             "DATE_TRUNC('MONTH', event_date)",
+        )
+
+    @unittest.skipIf(_GENERATOR_IS_COMPILED, "mypyc compiled generators cannot be subclassed")
+    def test_fallback_function_sql_override(self):
+        class CustomGenerator(Generator):
+            def function_fallback_sql(self, expression: exp.Func) -> str:
+                return f"CUSTOM_FALLBACK({self.sql(expression, 'this')})"
+
+        expression = exp.TimeToStr(this=exp.column("t"), format=exp.Literal.string("%Y"))
+
+        self.assertEqual(expression.sql(dialect="duckdb"), "STRFTIME(t, '%Y')")
+        self.assertEqual(
+            CustomGenerator(dialect="duckdb").generate(expression), "CUSTOM_FALLBACK(t)"
         )
 
     def test_identify(self):

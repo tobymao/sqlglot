@@ -56,7 +56,20 @@ class TestTrino(Validator):
             "INTERVAL -'1.5' SECOND",
             write={"trino": "INTERVAL '-1.5' SECOND"},
         )
-        # A multi-part amount keeps its sign inside the string, since some dialects apply it per part
+        self.validate_all(
+            "INTERVAL -'+6' DAY",
+            write={"trino": "INTERVAL '-6' DAY"},
+        )
+        # A sign before a non-decimal amount is left as a negation
+        for sql in (
+            "INTERVAL -'NaN' DAY",
+            "INTERVAL -'1_0' DAY",
+            "INTERVAL -'1e3' DAY",
+            "INTERVAL -'abc' DAY",
+        ):
+            with self.subTest(sql):
+                self.validate_identity(sql)
+        # A multi-part amount keeps its leading sign as a negation rather than folding it into the string
         self.validate_identity("SELECT ts + INTERVAL -'1 02:03:04' DAY TO SECOND FROM t")
         self.validate_identity("INTERVAL -'1-2' YEAR TO MONTH")
         self.validate_identity("INTERVAL '-6' DAY")

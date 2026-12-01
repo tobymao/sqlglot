@@ -5,11 +5,13 @@ import typing as t
 from sqlglot import exp, transforms
 from sqlglot.dialects.dialect import (
     approx_count_distinct_sql,
+    map_date_part,
     no_filter_sql,
     property_sql,
     rename_func,
     time_format,
     var_map_sql,
+    week_unit_to_dow,
     weekstart_unit_to_str,
 )
 from sqlglot.generators.mysql import MySQLGenerator
@@ -64,7 +66,7 @@ class DorisGenerator(MySQLGenerator):
         **{
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
-            if k not in (exp.ArrayAgg, exp.TryCast)
+            if k not in (exp.ArrayAgg, exp.DateDiff, exp.JSONExtractScalar, exp.TryCast)
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),
         exp.ApproxDistinct: approx_count_distinct_sql,
@@ -84,11 +86,11 @@ class DorisGenerator(MySQLGenerator):
         exp.GroupConcat: lambda self, e: self.func(
             "GROUP_CONCAT", e.this, e.args.get("separator") or exp.Literal.string(",")
         ),
-        exp.JSONExtractScalar: lambda self, e: self.func("JSON_EXTRACT", e.this, e.expression),
         exp.Lag: _lag_lead_sql,
         exp.Lead: _lag_lead_sql,
         exp.Map: var_map_sql,
         exp.Property: property_sql,
+        exp.Quantile: rename_func("PERCENTILE"),
         exp.RegexpLike: rename_func("REGEXP"),
         exp.RegexpSplit: rename_func("SPLIT_BY_STRING"),
         exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
@@ -628,11 +630,53 @@ class DorisGenerator(MySQLGenerator):
             self.unsupported("Cannot rewrite this aggregate FILTER for Doris")
             return super().filter_sql(expression)
 
-        expression = expression.copy()
-        if count_star:
-            # Rewrite COUNT(*) as COUNT(1) to avoid generating COUNT_IF, which Doris lacks.
-            expression.this.set("this", exp.Literal.number(1))
-        return no_filter_sql(self, expression)
+        return no_filter_sql(self, expression.copy())
+
+    def countif_sql(self, expression: exp.CountIf) -> str:
+        cond = expression.this
+        distinct = isinstance(cond, exp.Distinct)
+        arg = exp.If(this=cond.expressions[0] if distinct else cond, true=exp.Literal.number(1))
+        return self.func("COUNT", exp.Distinct(expressions=[arg]) if distinct else arg)
+
+    def jsonextractscalar_sql(self, expression: exp.JSONExtractScalar) -> str:
+        value = self.func("GET_JSON_STRING", expression.this, expression.expression)
+        if expression.args.get("scalar_only"):
+            kind = exp.JSONType(this=expression.this, expression=expression.expression)
+            return self.func("IF", kind.isin("array", "object"), exp.null(), value)
+        return value
+
+    def datediff_sql(self, expression: exp.DateDiff) -> str:
+        unit = map_date_part(expression.unit)
+        boundary = expression.args.get("date_part_boundary")
+        if not unit or (boundary and unit.name == "DAY"):
+            return MySQLGenerator.TRANSFORMS[exp.DateDiff](self, expression)
+
+        start, end = expression.expression, expression.this
+        if dow := week_unit_to_dow(unit):
+            unit = exp.var("WEEK")
+            if boundary and dow != 1:
+                # Align the requested week start with the Monday used by DATE_TRUNC.
+                shift = exp.Interval(this=exp.Literal.number(8 - dow), unit=exp.var("DAY"))
+                start, end = start + shift, end + shift
+
+        if unit.name == "MILLISECOND":
+            if boundary:
+                # Doris DATE_TRUNC stops at seconds. Count milliseconds from the earliest date.
+                origin = exp.Literal.string("0000-01-01")
+                end_ms = exp.func("MILLISECONDS_DIFF", end, origin)
+                start_ms = exp.func("MILLISECONDS_DIFF", start, origin)
+                return self.sql(exp.paren(end_ms - start_ms))
+            return self.func("MILLISECONDS_DIFF", end, start)
+
+        if unit.name in ("YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND"):
+            if boundary:
+                # TIMESTAMPDIFF counts complete units. Truncating both operands counts boundaries.
+                start = exp.TimestampTrunc(this=start, unit=unit.copy())
+                end = exp.TimestampTrunc(this=end, unit=unit.copy())
+        elif unit.name != "MICROSECOND":
+            self.unsupported(f"Unsupported Doris date difference unit: {unit.name}")
+
+        return self.func("TIMESTAMPDIFF", unit, start, end)
 
     def array_sql(self, expression: exp.Array) -> str:
         args = expression.expressions

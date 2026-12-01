@@ -9,6 +9,7 @@ from sqlglot.dialects.dialect import (
     property_sql,
     rename_func,
     time_format,
+    var_map_sql,
     weekstart_unit_to_str,
 )
 from sqlglot.generators.mysql import MySQLGenerator
@@ -79,7 +80,7 @@ class DorisGenerator(MySQLGenerator):
         exp.JSONExtractScalar: lambda self, e: self.func("JSON_EXTRACT", e.this, e.expression),
         exp.Lag: _lag_lead_sql,
         exp.Lead: _lag_lead_sql,
-        exp.Map: rename_func("ARRAY_MAP"),
+        exp.Map: var_map_sql,
         exp.Property: property_sql,
         exp.RegexpLike: rename_func("REGEXP"),
         exp.RegexpSplit: rename_func("SPLIT_BY_STRING"),
@@ -98,6 +99,7 @@ class DorisGenerator(MySQLGenerator):
             "FROM_UNIXTIME", e.this, time_format("doris")(self, e)
         ),
         exp.UnixToTime: rename_func("FROM_UNIXTIME"),
+        exp.VarMap: var_map_sql,
     }
 
     # https://github.com/apache/doris/blob/e4f41dbf1ec03f5937fdeba2ee1454a20254015b/fe/fe-core/src/main/antlr4/org/apache/doris/nereids/DorisLexer.g4#L93

@@ -81,6 +81,23 @@ class TestDoris(Validator):
 
         self.validate_all("SELECT ARRAY(1, NULL, 2)", write={"mysql": UnsupportedError})
 
+    def test_map_constructor(self):
+        self.validate_identity("SELECT MAP()")
+        self.assertEqual(
+            parse_one("MAP()", read="duckdb").sql("doris", unsupported_level=ErrorLevel.RAISE),
+            "MAP()",
+        )
+        self.validate_identity("SELECT MAP('k1', 1)")
+        doris_sql = "SELECT MAP('k1', 1, 'k2', 2)"
+        duckdb_sql = "SELECT MAP(['k1', 'k2'], [1, 2])"
+        self.validate_all(
+            doris_sql,
+            read={"duckdb": duckdb_sql},
+            write={"doris": doris_sql, "duckdb": duckdb_sql},
+        )
+        with self.assertRaises(ParseError):
+            self.parse_one("SELECT MAP('k1', 1, 'k2')")
+
     def test_doris(self):
         self.validate_all(
             "SELECT TO_DATE('2020-02-02 00:00:00')",

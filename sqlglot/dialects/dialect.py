@@ -1856,7 +1856,8 @@ def var_map_sql(
     values = expression.args.get("values")
 
     if not isinstance(keys, exp.Array) or not isinstance(values, exp.Array):
-        self.unsupported("Cannot convert array columns into map.")
+        if keys is not None or values is not None:
+            self.unsupported("Cannot convert array columns into map.")
         return self.func(map_func_name, keys, values)
 
     args = []

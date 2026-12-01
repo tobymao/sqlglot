@@ -49,8 +49,10 @@ TIME_ZONE_RE: Pattern[str] = re.compile(r":.*?[a-zA-Z\+\-]")
 
 
 def build_var_map(args: BuilderArgs) -> exp.StarMap | exp.VarMap:
-    if len(args) == 1 and args[0].is_star:
-        return exp.StarMap(this=args[0])
+    if len(args) % 2:
+        if len(args) == 1 and args[0].is_star:
+            return exp.StarMap(this=args[0])
+        raise ParseError("Map constructors require an even number of arguments")
 
     keys: list[ExpOrStr] = []
     values: list[ExpOrStr] = []

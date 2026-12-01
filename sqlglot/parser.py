@@ -6757,13 +6757,13 @@ class Parser:
             except ValueError:
                 self.raise_error(f"Invalid numeric interval literal: {this.name!r}")
         elif this and this.is_string:
-            match = exp.INTERVAL_STRING_RE.fullmatch(this.name)
-            if unit and (match or exp.INTERVAL_STRING_RE.search(this.name)):
+            match = exp.INTERVAL_STRING_RE.search(this.name)
+            if unit and match:
                 # Unconsume the eagerly-parsed unit, since the real unit was part of the string
                 unit = None
                 self._retreat(unit_index)
 
-            if match:
+            if match and match[0] == this.name:
                 sign, value, unit_name = match.groups()
                 this = exp.Literal.string(f"-{value}" if sign == "-" else value)
                 unit = self.expression(exp.Var(this=unit_name.upper()))

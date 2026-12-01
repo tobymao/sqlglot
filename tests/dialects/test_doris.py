@@ -239,6 +239,10 @@ class TestDoris(Validator):
         self.validate_identity("SELECT TRY_CAST('12' AS INT), TRY_CAST('x' AS INT)")
         self.validate_identity("SELECT x FROM t ORDER BY x ASC NULLS LAST")
         self.validate_identity("SELECT x FROM t ORDER BY x DESC NULLS FIRST")
+        self.validate_identity(
+            "SELECT a FROM (SELECT 1 AS a UNION ALL SELECT 2) AS t "
+            "QUALIFY ROW_NUMBER() OVER (ORDER BY a) = 1"
+        )
 
         # Doris 4.1 reserves these (grammar: DorisLexer.g4 keywords minus
         # DorisParser.g4 nonReserved; each verified against a live 4.1 FE —

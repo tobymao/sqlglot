@@ -82,6 +82,21 @@ def qualify_tables(
             if isinstance(node, exp.Table) and node.name not in cte_names:
                 _qualify(node)
 
+    used_names: set[str] | None = None
+
+    def _unused_alias_name() -> str:
+        # A generated alias must not capture a reference to a name that is already in use, e.g.
+        # SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) WHERE _0.n < 2) FROM t AS _0
+        nonlocal used_names
+        if used_names is None:
+            used_names = {node.name for node in expression.find_all(exp.Table, exp.TableAlias)}
+
+        name = next_alias_name()
+        while name in used_names:
+            name = next_alias_name()
+
+        return name
+
     def _set_alias(
         expression: exp.Expr,
         canonical_aliases: dict[str, str],
@@ -96,7 +111,7 @@ def qualify_tables(
             new_alias_name = next_alias_name()
             canonical_aliases[alias.name or target_alias or ""] = new_alias_name
         elif not alias.name:
-            new_alias_name = target_alias or next_alias_name()
+            new_alias_name = target_alias or _unused_alias_name()
             if normalize and target_alias:
                 new_alias_name = normalize_identifiers(new_alias_name, dialect=dialect).name
         else:

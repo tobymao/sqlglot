@@ -1498,6 +1498,10 @@ MATCH_RECOGNIZE (
     def test_show(self):
         self.validate_identity("SHOW CATALOGS").assert_is(exp.Show)
         self.validate_identity("SHOW CATALOGS LIKE 'p%'")
+        self.validate_identity("SHOW CATALOGS LIKE U&'t?0070ch' UESCAPE '?'").assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW CATALOGS /* trace */ LIKE 't%'", "SHOW CATALOGS LIKE 't%' /* trace */"
+        )
         self.validate_identity("SHOW SCHEMAS")
         self.validate_identity("SHOW SCHEMAS LIKE 's%'")
         self.validate_identity("SHOW TABLES")
@@ -1533,6 +1537,7 @@ MATCH_RECOGNIZE (
             "SHOW CREATE TABLE t",
             "SHOW STATS FOR (SELECT * FROM t)",
             "SHOW SCHEMAS FROM c.s",
+            "SHOW SCHEMAS FROM 'tpch'",
             "SHOW COLUMNS t",
             "SHOW TABLES LIKE 5",
             "SHOW TABLES FROM s WHERE x",

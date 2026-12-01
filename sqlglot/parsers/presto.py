@@ -15,7 +15,6 @@ from sqlglot.dialects.dialect import (
 from sqlglot.helper import seq_get
 from sqlglot.time import format_time
 from sqlglot.tokens import TokenType
-from sqlglot.trie import new_trie
 
 if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import Dialect
@@ -198,52 +197,54 @@ class PrestoParser(parser.Parser):
         TokenType.SHOW: lambda self: self._parse_show(),
     }
 
-    SHOW_PARSERS = {
-        "CATALOGS": lambda self: self._parse_show_presto("CATALOGS"),
-        "SCHEMAS": lambda self: self._parse_show_presto("SCHEMAS", max_parts=1),
-        "TABLES": lambda self: self._parse_show_presto("TABLES", max_parts=2),
-        "COLUMNS": lambda self: self._parse_show_presto("COLUMNS", max_parts=3),
-        "STATS FOR": lambda self: self._parse_show_presto("STATS", max_parts=3),
-    }
-
-    SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
+    SHOW_NAME_PARTS = {"CATALOGS": 0, "SCHEMAS": 1, "TABLES": 2, "COLUMNS": 3, "STATS": 3}
 
     def _parse_show(self) -> exp.Show | exp.Command:
         start = self._prev
-        parser = self._find_parser(self.SHOW_PARSERS, self.SHOW_TRIE)
-        show = parser(self) if parser else None
-        if show and not self._curr:
-            return show
+        if self._match_texts(self.SHOW_NAME_PARTS):
+            show = self._parse_show_presto(self._prev.text.upper())
+            if show and not self._curr:
+                return show
         return self._parse_as_command(start, include_trailing_comments=True)
 
-    def _parse_show_presto(self, this: str, max_parts: int = 0) -> exp.Show | None:
-        table = None
-        if this == "STATS" or (max_parts and self._match_set((TokenType.FROM, TokenType.IN))):
-            name = self._parse_id_var()
-            catalog = db = None
-            for _ in range(1, max_parts):
-                if not name or not self._match(TokenType.DOT):
+    def _parse_show_presto(self, this: str) -> exp.Show | None:
+        show = self.expression(exp.Show(this=this))
+        max_parts = self.SHOW_NAME_PARTS[this]
+        stats = this == "STATS"
+        if stats and not self._match(TokenType.FOR, expression=show):
+            return None
+
+        if stats or (max_parts and self._match_set((TokenType.FROM, TokenType.IN))):
+            self._add_comments(show)
+            catalog = db = name = None
+            for _ in range(max_parts):
+                catalog, db = db, name
+                name = self._parse_id_var(
+                    any_token=self._curr.token_type not in self.TEXT_MATCH_EXCLUDED_TOKENS
+                )
+                if not name:
+                    return None
+                if not self._match(TokenType.DOT, expression=name):
                     break
-                catalog, db, name = db, name, self._parse_id_var()
-            if not name:
+            else:
                 return None
             table = self.expression(exp.Table(this=name, db=db, catalog=catalog))
+            show.set("target" if stats else "from_", table)
         elif this == "COLUMNS":
             return None
 
-        if this == "STATS":
-            return self.expression(exp.Show(this=this, target=table))
-
-        like: exp.Expr | None = None
-        if self._match(TokenType.LIKE):
+        if not stats and self._match(TokenType.LIKE, expression=show):
             like = self._parse_string()
-            if like and self._match(TokenType.ESCAPE):
-                escape = self._parse_string()
-                like = self.expression(exp.Escape(this=like, expression=escape)) if escape else None
             if not like:
                 return None
+            if self._match(TokenType.ESCAPE, expression=like):
+                escape = self._parse_string()
+                if not escape:
+                    return None
+                like = self.expression(exp.Escape(this=like, expression=escape))
+            show.set("like", like)
 
-        return self.expression(exp.Show(this=this, from_=table, like=like))
+        return show
 
     def _parse_interval_span(
         self, this: exp.Expr, parse_function_unit: bool = True

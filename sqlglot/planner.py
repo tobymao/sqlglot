@@ -4,7 +4,7 @@ import math
 import typing as t
 
 from sqlglot import alias, exp
-from sqlglot.errors import UnsupportedError
+from sqlglot.errors import ExecuteError
 from sqlglot.helper import name_sequence
 from sqlglot.optimizer.eliminate_joins import join_condition
 from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope
@@ -360,7 +360,7 @@ class Scan(Step):
         alias_ = expression.alias_or_name
 
         if isinstance(expression, exp.MatchRecognize):
-            raise UnsupportedError("MATCH_RECOGNIZE is not supported by the executor")
+            raise ExecuteError("MATCH_RECOGNIZE is not supported by the executor")
 
         if isinstance(expression, exp.Subquery):
             table = expression.this

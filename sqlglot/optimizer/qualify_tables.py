@@ -265,17 +265,17 @@ def _expand_join_construct(derived_table: exp.Subquery) -> bool:
     # unaliased wrapper
     source = derived_table.this
     joins: list[exp.Expr] = []
-    while isinstance(source, (exp.Subquery, exp.Table)):
+    while isinstance(source, (exp.Subquery, exp.Table, exp.MatchRecognize)):
         joins[:0] = source.args.get("joins") or []
         if (
-            isinstance(source, exp.Table)
+            not isinstance(source, exp.Subquery)
             or source.alias
-            or not isinstance(source.this, (exp.Subquery, exp.Table))
+            or not isinstance(source.this, (exp.Subquery, exp.Table, exp.MatchRecognize))
         ):
             break
         source = source.this
 
-    if isinstance(source, exp.Table) or joins:
+    if isinstance(source, (exp.Table, exp.MatchRecognize)) or joins:
         source.set("joins", None)
         derived_table.this.replace(exp.select("*").from_(source.copy(), copy=False))
         derived_table.this.set("joins", joins or None)

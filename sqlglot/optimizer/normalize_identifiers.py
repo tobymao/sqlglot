@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import re
 import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
+from sqlglot.optimizer.scope import find_all_in_scope
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
@@ -76,7 +76,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
             continue
 
         if isinstance(node, exp.MatchRecognize):
-            pattern_variables.update(id(variable) for variable in _pattern_variables(node))
+            pattern_variables.update(id(variable) for variable in _pattern_variables(node, dialect))
 
         # A dot chain is recorded once, at its outermost Dot. Ancestors are visited before
         # their descendants, so none of the names it wraps have been normalized yet
@@ -110,18 +110,18 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     return expression
 
 
-def _pattern_variables(match: exp.MatchRecognize) -> list[exp.Identifier]:
+def _pattern_variables(match: exp.MatchRecognize, dialect: Dialect) -> list[exp.Identifier]:
     variables: list[exp.Identifier] = []
     for definition in (*(match.args.get("define") or []), *(match.args.get("subset") or [])):
         alias = definition.args.get("alias")
         variables.extend([alias] if alias else definition.find_all(exp.Identifier))
 
     names = {variable.name.upper() for variable in variables}
-    names.update(name.upper() for name in re.findall(r"[A-Za-z_]\w*", match.text("pattern")))
+    names.update(token.text.upper() for token in dialect.tokenize(match.text("pattern")))
 
     for key in ("measures", "define"):
         for expression in match.args.get(key) or []:
-            for column in expression.find_all(exp.Column):
+            for column in find_all_in_scope(expression, exp.Column):
                 parent = column.parent
                 is_classifier = (
                     isinstance(parent, exp.Anonymous) and parent.name.upper() == "CLASSIFIER"

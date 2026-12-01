@@ -1876,3 +1876,22 @@ FROM (
     LEFT JOIN "z" AS "s"
       ON "m"."n" = "s"."a"
 );
+
+# title: MATCH_RECOGNIZE in aliased parentheses
+# dialect: trino
+# execute: false
+SELECT j.a, j.n FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS b > 0) AS m) AS j;
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n"
+FROM "x" AS "x"
+MATCH_RECOGNIZE (
+  PARTITION BY "a"
+  ORDER BY
+    "b"
+  MEASURES
+    COUNT(*) AS "n"
+  PATTERN (p+)
+  DEFINE
+    "P" AS "b" > 0
+) "m";

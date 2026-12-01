@@ -1709,6 +1709,11 @@ SELECT x.a AS a, x.b AS b FROM x AS x SEMI JOIN y AS y ON x.b = y.b;
 SELECT * FROM x ANTI JOIN y USING (b);
 SELECT x.a AS a, x.b AS b FROM x AS x ANTI JOIN y AS y ON x.b = y.b;
 
+# title: SEMI JOIN table in parentheses is excluded from the scope
+# dialect: duckdb
+SELECT * FROM x SEMI JOIN (y) ON x.b = y.b;
+SELECT x.a AS a, x.b AS b FROM x AS x SEMI JOIN (y AS y) ON x.b = y.b;
+
 # title: SEMI JOIN alias shadows a struct column only in its own ON clause
 # dialect: duckdb
 SELECT s.k FROM (VALUES (1, 10, {'k': 10}), (2, 20, {'k': 99})) AS t(id, k, s) SEMI JOIN (VALUES (20)) AS s(k) ON t.k = s.k WHERE s.k > 0;
@@ -2056,7 +2061,7 @@ SELECT * FROM t CROSS JOIN c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEAS
 SELECT * FROM t AS t CROSS JOIN c2 AS c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
 
 # title: MATCH_RECOGNIZE output columns are unknown for an order key that is not a column
-# dialect: trino
+# dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "s": "STRUCT<f INT>", "amt": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
@@ -2075,3 +2080,38 @@ SELECT m.u AS u, c.v AS v FROM (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY 
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT m.u FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > (SELECT MIN(v) FROM c)) AS m;
 SELECT m.u AS u FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE A AS amt > (SELECT MIN(c.v) AS _col_0 FROM c AS c)) m;
+
+# title: MATCH_RECOGNIZE in parentheses on the right side of a SEMI join
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM c LEFT SEMI JOIN (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m) ON c.k = m.u;
+SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m) ON c.k = m.u;
+
+# title: MATCH_RECOGNIZE ordered by a constant
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT m.n FROM t MATCH_RECOGNIZE (ORDER BY 1 MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT m.n AS n FROM t AS t MATCH_RECOGNIZE (ORDER BY 1 MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE output columns are unknown when a key repeats
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY u, ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY u, ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE output columns are unknown over a pivoted input
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t PIVOT(SUM(amt) FOR u IN (1 AS k)) MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS ts > 0) AS m;
+SELECT * FROM T AS T PIVOT(SUM(T.AMT) FOR T.U IN (1 AS K)) AS _0 MATCH_RECOGNIZE (ORDER BY TS MEASURES COUNT(*) AS N ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS TS > 0) M;
+
+# title: MATCH_RECOGNIZE with all rows per match and a computed partition key in Snowflake
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT M.U AS U, M.TS AS TS, M.AMT AS AMT, M.CL AS CL FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES CLASSIFIER() AS CL ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS AMT > 0) M;

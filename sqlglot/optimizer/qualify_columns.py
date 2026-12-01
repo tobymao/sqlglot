@@ -649,7 +649,7 @@ def _expand_order_by_and_distinct_on(
 ) -> None:
     expression = scope.expression
 
-    if not isinstance(expression, exp.Selectable):
+    if not isinstance(expression, exp.Selectable) or isinstance(expression, exp.MatchRecognize):
         return
 
     alias_names = {name for name, count in Counter(expression.named_selects).items() if count == 1}

@@ -370,3 +370,8 @@ SELECT * FROM c.db.t AS t JOIN c.db.c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITI
 # canonicalize_table_aliases: true
 SELECT m.n FROM t a MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(a.amt) AS la PATTERN (a+) DEFINE a AS a.amt > 0) m;
 SELECT _1.n FROM C.DB.t _0 MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(a.amt) AS la PATTERN (a+) DEFINE a AS a.amt > 0) _1;
+
+# title: MATCH_RECOGNIZE in an aliased parenthesized join
+# dialect: trino
+SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON m.u = c.k) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m JOIN c.db.c AS c ON m.u = c.k) AS j;

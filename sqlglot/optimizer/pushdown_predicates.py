@@ -46,8 +46,6 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
 
         for scope in reversed(list(root.traverse())):
             select = scope.expression
-
-            # The joins of a MATCH_RECOGNIZE belong to the scope around it
             if isinstance(select, exp.MatchRecognize):
                 continue
 

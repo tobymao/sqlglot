@@ -269,7 +269,7 @@ class Resolver:
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
             elif isinstance(source, Scope) and isinstance(source.expression, exp.MatchRecognize):
-                columns = self._get_match_recognize_columns(source)
+                columns = self._get_match_recognize_columns(source, only_visible)
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)
@@ -307,43 +307,45 @@ class Resolver:
 
         return self._get_source_columns_cache[cache_key]
 
-    def _get_match_recognize_columns(self, source: Scope) -> list[str]:
+    def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> list[str]:
         match = source.expression
-        partition_by = match.args.get("partition_by") or []
-        if not all(isinstance(key, exp.Column) for key in partition_by):
-            return []
-
-        partition = [key.name for key in partition_by]
+        keys = match.args.get("partition_by") or []
         measures = [measure.this.output_name for measure in match.args.get("measures") or []]
+        inputs: list[str] = []
 
-        rows = match.args.get("rows")
-        if rows is None or not rows.name.startswith("ALL ROWS"):
-            if self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT and any(
-                key.table or (key.this.quoted and key.name != key.name.upper())
-                for key in partition_by
-            ):
+        all_rows = match.text("rows").startswith("ALL ROWS")
+
+        if all_rows:
+            if source.pivots:
                 return []
 
-            names = [*partition, *measures]
-        else:
-            input_columns = Resolver(source, self.schema)._get_all_source_columns().values()
-            if any(not columns or "*" in columns for columns in input_columns):
-                return []
+            resolver = Resolver(source, self.schema)
+            for name in source.selected_sources:
+                columns = resolver.get_source_columns(name, only_visible)
+                if not columns or "*" in columns:
+                    return []
 
-            inputs = [name for columns in input_columns for name in columns]
+                inputs.extend(columns)
+
             if len(set(inputs)) != len(inputs):
                 return []
 
-            if self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
-                names = [*inputs, *measures]
-            else:
-                order = match.args.get("order")
-                keys = [ordered.this for ordered in order.expressions] if order else []
-                if not all(isinstance(key, exp.Column) for key in keys):
-                    return []
+            if order := match.args.get("order"):
+                keys = [*keys, *(ordered.this for ordered in order.expressions)]
 
-                leading = list(dict.fromkeys((*partition, *(key.name for key in keys))))
-                names = [*leading, *measures, *(name for name in inputs if name not in leading)]
+        if all_rows and self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
+            names = [*inputs, *measures]
+        elif not all(isinstance(key, exp.Column) for key in keys):
+            return []
+        elif (
+            not all_rows
+            and self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
+            and any(key.table or (key.this.quoted and key.name != key.name.upper()) for key in keys)
+        ):
+            return []
+        else:
+            leading = [key.name for key in keys]
+            names = [*leading, *measures, *(name for name in inputs if name not in leading)]
 
         return names if all(names) and len(set(names)) == len(names) else []
 

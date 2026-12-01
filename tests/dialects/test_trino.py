@@ -33,6 +33,49 @@ class TestTrino(Validator):
         query.expressions[0].this.assert_is(exp.CurrentPath)
         query.expressions[1].this.assert_is(exp.Column)
 
+    def test_interval_signed_string_amount(self):
+        self.validate_all(
+            "SELECT ts + INTERVAL -'6' DAY FROM t",
+            write={
+                "bigquery": "SELECT ts + INTERVAL '-6' DAY FROM t",
+                "duckdb": "SELECT ts + INTERVAL '-6' DAY FROM t",
+                "postgres": "SELECT ts + INTERVAL '-6 DAY' FROM t",
+                "snowflake": "SELECT ts + INTERVAL '-6 DAY' FROM t",
+                "trino": "SELECT ts + INTERVAL '-6' DAY FROM t",
+            },
+        )
+        self.validate_all(
+            "INTERVAL -'-6' DAY",
+            write={
+                "bigquery": "INTERVAL '6' DAY",
+                "postgres": "INTERVAL '6 DAY'",
+                "trino": "INTERVAL '6' DAY",
+            },
+        )
+        self.validate_all(
+            "INTERVAL -'1.5' SECOND",
+            write={"trino": "INTERVAL '-1.5' SECOND"},
+        )
+        self.validate_all(
+            "INTERVAL -'+6' DAY",
+            write={"trino": "INTERVAL '-6' DAY"},
+        )
+        # A sign before a non-decimal or padded amount is left as a negation
+        for sql in (
+            "INTERVAL -'NaN' DAY",
+            "INTERVAL -'1_0' DAY",
+            "INTERVAL -'1e3' DAY",
+            "INTERVAL -'abc' DAY",
+            "INTERVAL -' 6 ' DAY",
+        ):
+            with self.subTest(sql):
+                self.validate_identity(sql)
+        # A multi-part amount keeps its leading sign as a negation rather than folding it into the string
+        self.validate_identity("SELECT ts + INTERVAL -'1 02:03:04' DAY TO SECOND FROM t")
+        self.validate_identity("INTERVAL -'1-2' YEAR TO MONTH")
+        self.validate_identity("INTERVAL '-6' DAY")
+        self.validate_identity("INTERVAL '6' DAY")
+
     def test_group_by_auto(self):
         self.validate_identity(
             "SELECT x, SUM(y) FROM (VALUES (1, 2), (1, 3)) AS t(x, y) GROUP BY AUTO"

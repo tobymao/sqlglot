@@ -63,6 +63,19 @@ def build_var_map(args: BuilderArgs) -> exp.StarMap | exp.VarMap:
     return exp.VarMap(keys=exp.array(*keys, copy=False), values=exp.array(*values, copy=False))
 
 
+def build_named_struct(args: BuilderArgs) -> exp.Struct | exp.Anonymous:
+    keys, values = args[::2], args[1::2]
+    if len(keys) != len(values) or any(not key.is_string for key in keys):
+        return exp.Anonymous(this="NAMED_STRUCT", expressions=args)
+
+    return exp.Struct(
+        expressions=[
+            exp.PropertyEQ(this=exp.to_identifier(key.name), expression=value)
+            for key, value in zip(keys, values)
+        ]
+    )
+
+
 def build_like(args: BuilderArgs) -> exp.Escape | exp.Like:
     like = exp.Like(this=seq_get(args, 1), expression=seq_get(args, 0))
     return exp.Escape(this=like, expression=seq_get(args, 2)) if len(args) > 2 else like

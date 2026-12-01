@@ -103,6 +103,19 @@ class TestDoris(Validator):
         with self.assertRaises(ParseError):
             self.parse_one("SELECT MAP('k1', 1, 'k2')")
 
+    def test_struct(self):
+        self.validate_identity("CREATE TABLE t (id INT, s STRUCT<a: INT, b: STRUCT<c: STRING>>)")
+        self.validate_identity("SELECT STRUCT(1, 'x')")
+        self.validate_all(
+            "SELECT NAMED_STRUCT('a', 1, 'spaced key', 'x')",
+            read={"spark": "SELECT STRUCT(1 AS a, 'x' AS `spaced key`)"},
+            write={"duckdb": "SELECT {'a': 1, 'spaced key': 'x'}"},
+        )
+        self.validate_all(
+            "SELECT NAMED_STRUCT('col1', 1, 'b', 'x')",
+            read={"bigquery": "SELECT STRUCT(1, 'x' AS b)"},
+        )
+
     def test_doris(self):
         self.validate_all(
             "SELECT TO_DATE('2020-02-02 00:00:00')",

@@ -36,6 +36,7 @@ class DorisGenerator(MySQLGenerator):
     NULL_ORDERING_SUPPORTED: bool | None = True
     SUPPORTS_ALTER_COLUMN_NULLABILITY = False
     VARCHAR_REQUIRES_SIZE = False
+    STRUCT_FIELD_USES_COLON = True
     WITH_PROPERTIES_PREFIX = "PROPERTIES"
     RENAME_TABLE_WITH_DB = False
     UPDATE_STATEMENT_SUPPORTS_FROM = True
@@ -634,6 +635,25 @@ class DorisGenerator(MySQLGenerator):
         if has_single_query_arg and not expression.args.get("value_constructor"):
             self.unsupported("Doris does not support ARRAY constructors from a query")
         return self.func("ARRAY", *args)
+
+    def struct_sql(self, expression: exp.Struct) -> str:
+        fields = expression.expressions
+        if not any(isinstance(field, exp.PropertyEQ) for field in fields):
+            return self.func("STRUCT", *fields)
+
+        args: list[exp.Expr] = []
+        for i, field in enumerate(fields, 1):
+            if isinstance(field, exp.PropertyEQ):
+                key = field.this
+                if isinstance(key, exp.Identifier):
+                    key = exp.Literal.string(key.name)
+                elif not key.is_string:
+                    self.unsupported("Doris requires literal field names in NAMED_STRUCT")
+                args.extend((key, field.expression))
+            else:
+                args.extend((exp.Literal.string(f"col{i}"), field))
+
+        return self.func("NAMED_STRUCT", *args)
 
     def arrayagg_sql(self, expression: exp.ArrayAgg) -> str:
         name = "COLLECT_LIST" if expression.args.get("nulls_excluded") else "ARRAY_AGG"

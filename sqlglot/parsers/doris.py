@@ -61,6 +61,7 @@ class DorisParser(MySQLParser):
         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
         "MAP": parser.build_var_map,
         "MONTHS_ADD": exp.AddMonths.from_arg_list,
+        "NAMED_STRUCT": parser.build_named_struct,
         "REGEXP": exp.RegexpLike.from_arg_list,
         "SUBDATE": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "TO_DATE": exp.TsOrDsToDate.from_arg_list,

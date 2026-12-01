@@ -2979,6 +2979,23 @@ class DuckDBGenerator(generator.Generator):
         )
         return self.sql(expr)
 
+    def currentdatetime_sql(self, expression: exp.CurrentDatetime) -> str:
+        zone = expression.this
+        # DuckDB accepts numeric UTC offsets with a GMT prefix.
+        if zone is None:
+            zone = exp.Literal.string("UTC")
+        elif not zone.is_string:
+            zone = exp.RegexpReplace(
+                this=zone,
+                expression=exp.Literal.string("^([+-])"),
+                replacement=exp.Literal.string(r"GMT\1"),
+                single_replace=True,
+            )
+        elif zone.name.startswith(("+", "-")):
+            zone = exp.Literal.string(f"GMT{zone.name}")
+
+        return self.sql(exp.AtTimeZone(this=exp.CurrentTimestamp(), zone=zone))
+
     def checkjson_sql(self, expression: exp.CheckJson) -> str:
         arg = expression.this
         return self.sql(

@@ -32,6 +32,7 @@ class DorisGenerator(MySQLGenerator):
         analyzer = self.sql(expression, "analyzer")
         return f"{sql} USING ANALYZER {analyzer}" if analyzer else sql
 
+    ARRAY_SIZE_NAME = "ARRAY_SIZE"
     LAST_DAY_SUPPORTS_DATE_PART = False
     NULL_ORDERING_SUPPORTED: bool | None = True
     SUPPORTS_ALTER_COLUMN_NULLABILITY = False

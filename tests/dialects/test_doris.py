@@ -217,6 +217,7 @@ class TestDoris(Validator):
         self.validate_identity("ARRAY_FILTER(arr, mask)")
 
     def test_identity(self):
+        self.validate_identity("SELECT ARRAY_SIZE(ARRAY(1, 2, 3))")
         self.validate_identity("CREATE TABLE t (c INT) PROPERTIES ('x'='y')")
         self.validate_identity("CREATE TABLE t (c INT) COMMENT 'c'")
         self.validate_identity("COALECSE(a, b, c, d)")

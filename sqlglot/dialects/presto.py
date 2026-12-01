@@ -50,6 +50,7 @@ class Presto(Dialect):
     JODA_TIME_MAPPING = {
         "yyyy": "%Y",
         "yy": "%y",
+        "y": "%-Y",
         "MMMM": "%B",
         "MMM": "%b",
         "MM": "%m",

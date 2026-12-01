@@ -1,5 +1,6 @@
 from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one, transpile
 from sqlglot.generator import logger as generator_logger
+from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from tests.dialects.test_dialect import Validator
 
@@ -307,13 +308,45 @@ class TestTrino(Validator):
             },
         )
 
+        # Joda's y is the year without padding, so it differs from yyyy before year 1000
+        self.validate_all(
+            "FORMAT_DATETIME(t, 'y-MM')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y-%m', t)",
+                "trino": "FORMAT_DATETIME(t, 'y-MM')",
+            },
+        )
+        self.validate_all(
+            "FORMAT_DATETIME(t, 'y/yyyy/yy')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y/%Y/%y', t)",
+                "trino": "FORMAT_DATETIME(t, 'y/yyyy/yy')",
+            },
+        )
+        self.assertNotEqual(
+            parse_one("FORMAT_DATETIME(t, 'y')", read="trino"),
+            parse_one("FORMAT_DATETIME(t, 'yyyy')", read="trino"),
+        )
+        optimized = optimize(
+            parse_one(
+                "SELECT COUNT(*) FROM (VALUES (TIMESTAMP '0005-01-02 12:34:00')) AS a(t) "
+                "WHERE FORMAT_DATETIME(t, 'y') = '0005' OR FORMAT_DATETIME(t, 'yyyy') = '0005'",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertIn(
+            """WHERE FORMAT_DATETIME("a"."t", 'y') = '0005' OR FORMAT_DATETIME("a"."t", 'yyyy') = '0005'""",
+            optimized.sql("trino"),
+        )
+
         # Empty formats, and formats with quoted text, a literal % or a field without a mapping,
         # are left as is
         for fmt in (
             "",
             "yyyy-MM-dd''T''HH",
             "%Y",
-            "y",
+            "yyy",
             "DD",
             "yyyyy",
             "G",
@@ -321,6 +354,8 @@ class TestTrino(Validator):
             "SSS",
             "ss.SSSSSS",
             "HH:mm z",
+            "HH:mm Z",
+            "y-MM-dd HH:mm:ss.SSS Z",
         ):
             with self.subTest(fmt=fmt):
                 self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")

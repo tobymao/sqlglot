@@ -7,6 +7,7 @@ from sqlglot.dialects.dialect import (
     NormalizationStrategy,
 )
 from sqlglot.generators.clickhouse import ClickHouseGenerator
+from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.parsers.clickhouse import ClickHouseParser
 from sqlglot.tokens import TokenType
 from sqlglot.typing.clickhouse import EXPRESSION_METADATA
@@ -38,6 +39,13 @@ class ClickHouse(Dialect):
         (2**64 - 1, exp.DType.UBIGINT),
         (None, exp.DType.DOUBLE),
     )
+    # Float64 can represent every integer in these unsigned types exactly.
+    COERCES_TO = {
+        **TypeAnnotator.COERCES_TO,
+        exp.DType.UTINYINT: {exp.DType.DOUBLE},
+        exp.DType.USMALLINT: {exp.DType.DOUBLE},
+        exp.DType.UINT: {exp.DType.DOUBLE},
+    }
 
     # https://clickhouse.com/docs/sql-reference/functions/date-time-functions#formatDateTime
     TIME_MAPPING = {

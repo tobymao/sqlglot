@@ -310,7 +310,7 @@ class ClickHouseParser(parser.Parser):
 
     UNARY_PARSERS = {
         **parser.Parser.UNARY_PARSERS,
-        TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
+        TokenType.PLUS: lambda self: self._parse_unary_plus(),
     }
 
     FUNCTIONS = {
@@ -573,6 +573,12 @@ class ClickHouseParser(parser.Parser):
         **parser.Parser.STATEMENT_PARSERS,
         TokenType.DETACH: lambda self: self._parse_detach(),
     }
+
+    def _parse_unary_plus(self) -> exp.Expr | None:
+        operand = self._parse_unary()
+        if operand and operand.unnest().is_number:
+            return self.expression(exp.Pos(this=operand))
+        return operand
 
     def _parse_wrapped_select_or_assignment(self) -> exp.Expr | None:
         return self._parse_wrapped(

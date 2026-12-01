@@ -39,10 +39,27 @@ def _annotate_neg(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
     return expression
 
 
+def _annotate_subquery(self: TypeAnnotator, expression: exp.Subquery) -> exp.Expr:
+    self._annotate_subquery(expression)
+    dtype = expression.type
+    if (
+        dtype
+        and dtype.args.get("nullable") is False
+        and dtype.this in exp.DataType.NUMERIC_TYPES
+        and not isinstance(expression.unwrap().parent, (exp.From, exp.Join))
+    ):
+        # A scalar subquery can return NULL even when its projection cannot.
+        dtype = dtype.copy()
+        dtype.set("nullable", True)
+        self._set_type(expression, dtype)
+    return expression
+
+
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
     exp.Literal: {"annotator": _annotate_numeric_literal},
     exp.Neg: {"annotator": _annotate_neg},
+    exp.Subquery: {"annotator": _annotate_subquery},
     **{
         expr_type: {"returns": exp.DType.UBIGINT}
         for expr_type in {

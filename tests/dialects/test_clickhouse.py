@@ -17,6 +17,10 @@ class TestClickhouse(Validator):
     def test_signed_literals(self):
         self.validate_identity("SELECT -128, -(128), -(-128), - -128")
         self.validate_identity("SELECT +1, +-1, +(-1), -+1")
+        self.validate_all(
+            "SELECT +'a', +s FROM (SELECT 'a' AS s) AS t",
+            write={"duckdb": "SELECT 'a', s FROM (SELECT 'a' AS s) AS t"},
+        )
 
     def test_xor_missing_arguments(self):
         for sql in ("SELECT xor()", "SELECT xor(;)", "SELECT xor(,)", "SELECT xor(0, xor())"):

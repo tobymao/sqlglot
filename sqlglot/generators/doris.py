@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import typing as t
 
-from sqlglot import exp
+from sqlglot import exp, transforms
 from sqlglot.dialects.dialect import (
     approx_count_distinct_sql,
     no_filter_sql,
@@ -85,6 +85,13 @@ class DorisGenerator(MySQLGenerator):
         exp.RegexpLike: rename_func("REGEXP"),
         exp.RegexpSplit: rename_func("SPLIT_BY_STRING"),
         exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
+        exp.Select: transforms.preprocess(
+            [
+                transforms.eliminate_distinct_on,
+                transforms.eliminate_qualify,
+                transforms.unnest_generate_date_array_using_recursive_cte,
+            ]
+        ),
         exp.Split: rename_func("SPLIT_BY_STRING"),
         exp.StringToArray: rename_func("SPLIT_BY_STRING"),
         exp.StrToUnix: lambda self, e: self.func("UNIX_TIMESTAMP", e.this, self.format_time(e)),
@@ -590,6 +597,11 @@ class DorisGenerator(MySQLGenerator):
         "xor",
         "year",
     }
+
+    def join_sql(self, expression: exp.Join, join_op: str | None = None) -> str:
+        if expression.is_semi_or_anti_join and not expression.side:
+            expression.set("side", "LEFT")
+        return super().join_sql(expression, join_op=join_op)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         agg = expression.this

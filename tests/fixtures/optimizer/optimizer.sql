@@ -654,6 +654,25 @@ SELECT
 FROM "u" AS "u"
 PIVOT(SUM("u"."f") FOR "u"."h" IN ('x', 'y')) AS "_0";
 
+# title: pivot aggregation with struct field access
+# dialect: databricks
+# execute: false
+SELECT * FROM (SELECT 1 AS y, named_struct('c', 5) AS x, 7 AS z) PIVOT (first(x).c FOR y IN (1));
+SELECT
+  `_1`.`z` AS `z`,
+  `_1`.`1` AS `1`
+FROM (
+  SELECT
+    *
+  FROM (
+    SELECT
+      1 AS `y`,
+      STRUCT(5 AS `c`) AS `x`,
+      7 AS `z`
+  ) AS `_0`
+  PIVOT(FIRST(`_0`.`x`).`c` FOR `y` IN (1))
+) AS `_1`;
+
 # title: selecting all columns from a pivoted CTE source, using alias for the aggregation and generating bigquery
 # execute: false
 # dialect: bigquery

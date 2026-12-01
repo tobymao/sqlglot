@@ -42,6 +42,8 @@ class Spark2Parser(HiveParser):
 
     FUNC_TOKENS = HiveParser.FUNC_TOKENS | {TokenType.AND, TokenType.OR, TokenType.DIV}
 
+    ID_VAR_TOKENS = HiveParser.ID_VAR_TOKENS | {TokenType.CROSS, TokenType.INNER, TokenType.OUTER}
+
     UNARY_PARSERS = {
         **HiveParser.UNARY_PARSERS,
         TokenType.PLUS: lambda self: self._parse_unary_plus(),

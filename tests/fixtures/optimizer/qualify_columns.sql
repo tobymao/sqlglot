@@ -2136,3 +2136,24 @@ SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PA
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT n FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
 SELECT M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown when its input's columns are
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM other MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * FROM other AS other MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE pattern variable named like an input column
+# dialect: oracle
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT m.u, m.n, m.la FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, LAST(amt.ts) AS la PATTERN (amt+) DEFINE amt AS amt.amt > 0) m;
+SELECT M.U AS U, M.N AS N, M.LA AS LA FROM T T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N, LAST(AMT.TS) AS LA PATTERN (amt+) DEFINE AMT AS AMT.AMT > 0) M;
+
+# title: MATCH_RECOGNIZE output columns are unknown for a quoted lower-case partition key in Snowflake
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+WITH t AS (SELECT 1 AS "u", 1 AS ts, 10 AS amt) SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY "u" ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+WITH T AS (SELECT 1 AS "u", 1 AS TS, 10 AS AMT) SELECT * FROM T AS T MATCH_RECOGNIZE (PARTITION BY "u" ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;

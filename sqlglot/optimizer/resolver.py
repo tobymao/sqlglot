@@ -341,14 +341,17 @@ class Resolver:
         elif (
             not all_rows
             and self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
-            and any(key.table or (key.this.quoted and key.name != key.name.upper()) for key in keys)
+            and any(
+                key.table or (key.this.quoted and self.dialect.case_sensitive(key.name))
+                for key in keys
+            )
         ):
             return unknown
         else:
             leading = [key.name for key in keys]
             names = [*leading, *measures, *(name for name in inputs if name not in leading)]
 
-        return names if all(names) and len(set(names)) == len(names) else unknown
+        return names
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:

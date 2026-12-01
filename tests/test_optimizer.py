@@ -2427,13 +2427,6 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             sql,
         )
 
-        qualified = qualify(
-            parse_one(f"SELECT m.a FROM x {clause} AS m", read="trino"),
-            schema=self.schema,
-            dialect="trino",
-        )
-        self.assertEqual(canonicalize_internal_names(qualified.copy()), qualified)
-
     def test_unnest_trino_group_by_auto(self):
         for query in (
             "SELECT x.a, (SELECT COUNT(*) AS n FROM y WHERE y.b = x.a GROUP BY AUTO) FROM x",

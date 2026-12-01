@@ -242,7 +242,9 @@ class Scope:
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._ordered_sources.append(node)
-            elif type(node) is exp.Lateral or (isinstance(node, exp.UDTF) and _is_relation(node)):
+            elif type(node) is exp.Lateral or (
+                isinstance(node, exp.UDTF) and isinstance(node.parent, (exp.From, exp.Join))
+            ):
                 if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
@@ -962,11 +964,6 @@ def _is_from_or_join(expression: exp.Expr) -> bool:
         expression = parent
         parent = parent.parent
 
-    return _is_relation(expression)
-
-
-def _is_relation(expression: exp.Expr) -> bool:
-    parent = expression.parent
     return type(parent) in (exp.From, exp.Join) or (
         type(parent) is exp.MatchRecognize and expression.arg_key == "this"
     )
@@ -1174,7 +1171,7 @@ def walk_in_scope(
             and isinstance(node, exp.Selectable)
             and (
                 isinstance(node, (exp.CTE, exp.MatchRecognize))
-                or (_is_relation(node) and _is_derived_table(node))
+                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
                 or (
                     isinstance(node, exp.Query)
@@ -1196,7 +1193,7 @@ def walk_in_scope(
             not include_udtfs
             and node is not expression
             and isinstance(node, exp.UDTF)
-            and (type(node) is exp.Lateral or _is_relation(node))
+            and (type(node) is exp.Lateral or isinstance(node.parent, (exp.From, exp.Join)))
         ):
             continue
 

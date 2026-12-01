@@ -42,7 +42,8 @@ def qualify_tables(
         on_qualify: Callback after a table has been qualified.
         dialect: The dialect to parse catalog and schema into.
         canonicalize_table_aliases: Whether to use canonical aliases (_0, _1, ...) for all sources
-            instead of preserving table names. Defaults to False.
+            instead of preserving table names. Queries with MATCH_RECOGNIZE keep their aliases.
+            Defaults to False.
 
     Returns:
         The qualified expression.
@@ -50,12 +51,9 @@ def qualify_tables(
     dialect = Dialect.get_or_raise(dialect)
     next_alias_name = name_sequence("_")
 
-    # Snowflake names the output of `PARTITION BY s.u` "S.U", so renaming `s` would rename that column
-    if (
-        canonicalize_table_aliases
-        and dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
-        and expression.find(exp.MatchRecognize)
-    ):
+    # Queries with MATCH_RECOGNIZE keep their aliases: the clause exposes names of its own, and
+    # Snowflake names the output of `PARTITION BY s.u` "S.U", so renaming `s` would rename it
+    if canonicalize_table_aliases and expression.find(exp.MatchRecognize):
         canonicalize_table_aliases = False
 
     if db := db or None:
@@ -257,7 +255,9 @@ def qualify_tables(
                         )
 
         for table in scope.tables:
-            if not table.alias and isinstance(table.parent, (exp.From, exp.Join)):
+            if not table.alias and isinstance(
+                table.parent, (exp.From, exp.Join, exp.MatchRecognize)
+            ):
                 _set_alias(table, canonical_aliases, target_alias=table.name)
 
         for column in local_columns:

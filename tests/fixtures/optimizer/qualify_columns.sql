@@ -1364,6 +1364,14 @@ WITH cte AS (SELECT 1 AS col) SELECT * FROM cte LEFT JOIN UNNEST((SELECT ARRAY_A
 WITH cte AS (SELECT 1 AS col) SELECT cte.col AS col, unnested AS unnested FROM cte AS cte LEFT JOIN UNNEST((SELECT ARRAY_AGG(DISTINCT x) AS agg FROM UNNEST([1]) AS x WHERE cte.col = 1)) AS unnested;
 
 # dialect: bigquery
+SELECT a FROM x WHERE a IN UNNEST((SELECT ARRAY_AGG(b) FROM y));
+SELECT x.a AS a FROM x AS x WHERE x.a IN UNNEST((SELECT ARRAY_AGG(y.b) AS _col_0 FROM y AS y));
+
+# dialect: duckdb
+SELECT UNNEST((SELECT ARRAY_AGG(b) FROM y WHERE b = a)) AS v FROM x ORDER BY v;
+SELECT UNNEST((SELECT ARRAY_AGG(y.b) AS _col_0 FROM y AS y WHERE y.b = x.a)) AS v FROM x AS x ORDER BY v;
+
+# dialect: bigquery
 SELECT * FROM UNNEST(ARRAY<STRUCT<percentile STRING, value INT64, score FLOAT64>>[("p10", 1, 0.0)]);
 SELECT percentile AS percentile, value AS value, score AS score FROM UNNEST(ARRAY<STRUCT<percentile STRING, value INT64, score FLOAT64>>[('p10', 1, 0.0)]);
 

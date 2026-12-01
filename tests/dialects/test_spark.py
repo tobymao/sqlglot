@@ -481,6 +481,15 @@ TBLPROPERTIES (
         self.validate_identity("SELECT * FROM t1 SEMI JOIN t2 ON t1.x = t2.x")
         self.validate_identity("SELECT TRANSFORM(ARRAY(1, 2, 3), x -> x + 1)")
         self.validate_identity("SELECT TRANSFORM(ARRAY(1, 2, 3), (x, i) -> x + i)")
+        self.validate_identity(
+            "SELECT TRANSFORM(ARRAY(1), o -> o + outer) FROM (SELECT 3 AS outer)"
+        )
+        self.validate_identity("SELECT TRANSFORM(ARRAY(1), outer -> outer + 1)")
+        self.validate_identity("SELECT TRANSFORM(ARRAY(1), inner -> inner + 1)")
+        self.validate_identity("SELECT TRANSFORM(ARRAY(1), cross -> cross + 1)")
+        self.validate_identity(
+            "SELECT outer, inner, cross FROM (SELECT 1 AS outer, 2 AS inner, 3 AS cross) AS t CROSS JOIN u INNER JOIN v ON outer = inner LEFT OUTER JOIN w ON inner = cross"
+        )
         self.validate_identity("REFRESH TABLE a.b.c")
         self.validate_identity("REFRESH FUNCTION db.func1", check_command_warning=True)
         self.validate_identity("INTERVAL '-86' DAYS")
@@ -1045,6 +1054,11 @@ TBLPROPERTIES (
                 "databricks": "SELECT * FROM quarterly_sales PIVOT(SUM(amount) AS amount, 'dummy' AS bar FOR quarter IN ('2023_Q1'))",
             },
         )
+
+        self.validate_identity("SELECT * FROM t PIVOT(FIRST(x).c FOR y IN (1))")
+        self.validate_identity("SELECT * FROM t PIVOT(FIRST(x).c AS a FOR y IN (1))")
+        self.validate_identity("SELECT * FROM t PIVOT(FIRST(x)[0] FOR y IN (1))")
+        self.validate_identity("SELECT * FROM t PIVOT((FIRST(x).c) FOR y IN (1))")
 
         for data_type in (
             "BOOLEAN",

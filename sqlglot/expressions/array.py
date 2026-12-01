@@ -159,7 +159,7 @@ class ArrayFirst(Expression, Func):
 
 
 class ArrayLast(Expression, Func):
-    pass
+    arg_types = {"this": True, "expression": False}
 
 
 class ArrayMax(Expression, Func):

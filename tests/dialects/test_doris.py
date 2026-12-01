@@ -216,6 +216,15 @@ class TestDoris(Validator):
         self.validate_identity("ARRAY_FILTER((a, b) -> a > b, arr1, arr2)")
         self.validate_identity("ARRAY_FILTER(arr, mask)")
 
+    def test_array_first_last(self):
+        for func in (exp.ArrayFirst, exp.ArrayLast):
+            name = func.sql_name()
+            with self.subTest(name=name):
+                expr = self.validate_identity(f"{name}(x -> x > 1, ARRAY(1, 2, 3))")
+                self.assertIsInstance(expr, func)
+                self.assertIsInstance(expr.this, exp.Array)
+                self.validate_identity(f"{name}((a, b) -> a > b, ARRAY(1, 5, 3), ARRAY(2, 2, 2))")
+
     def test_identity(self):
         self.validate_identity("SELECT ARRAY_SIZE(ARRAY(1, 2, 3))")
         self.validate_identity("CREATE TABLE t (c INT) PROPERTIES ('x'='y')")

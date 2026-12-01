@@ -62,6 +62,8 @@ class DorisParser(MySQLParser):
         "ARRAY_FILTER": build_array_lambda_func(
             exp.ArrayFilter, "ARRAY_FILTER", supports_mask=True
         ),
+        "ARRAY_FIRST": build_array_lambda_func(exp.ArrayFirst, "ARRAY_FIRST"),
+        "ARRAY_LAST": build_array_lambda_func(exp.ArrayLast, "ARRAY_LAST"),
         # ArrayUniqueAgg has no equivalent for Doris's max_size argument.
         "COLLECT_SET": lambda args: (
             exp.AnonymousAggFunc(this="COLLECT_SET", expressions=args)

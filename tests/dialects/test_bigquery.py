@@ -1019,6 +1019,16 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
+            "SELECT TIMESTAMP(dt, tz) FROM t",
+            write={"duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE tz FROM t"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP(dt, CONCAT('America/', city)) FROM t",
+            write={
+                "duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE ('America/' || city) FROM t"
+            },
+        )
+        self.validate_all(
             "SELECT SUM(x IGNORE NULLS) AS x",
             read={
                 "bigquery": "SELECT SUM(x IGNORE NULLS) AS x",

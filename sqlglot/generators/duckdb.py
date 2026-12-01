@@ -1820,7 +1820,6 @@ class DuckDBGenerator(generator.Generator):
         exp.TimeSub: _date_delta_to_binary_interval_op(),
         exp.Time: no_time_sql,
         exp.TimeDiff: _timediff_sql,
-        exp.Timestamp: no_timestamp_sql,
         exp.TimestampAdd: _date_delta_to_binary_interval_op(),
         exp.TimestampSub: _date_delta_to_binary_interval_op(),
         exp.TimeStrToDate: lambda self, e: self.sql(exp.cast(e.this, exp.DType.DATE)),
@@ -3211,6 +3210,17 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def timestamp_sql(self, expression: exp.Timestamp) -> str:
+        zone = expression.args.get("zone")
+        if expression.args.get("with_tz") and zone and not zone.is_string:
+            # A zone expression can generate an operator such as ||, which binds after AT TIME ZONE.
+            if not isinstance(zone, exp.Column):
+                zone = exp.Paren(this=zone)
+            return self.sql(
+                exp.AtTimeZone(this=exp.cast(expression.this, exp.DType.TIMESTAMP), zone=zone)
+            )
+        return no_timestamp_sql(self, expression)
 
     def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
         # Check if this is the date/time expression form: TIMESTAMP_FROM_PARTS(date_expr, time_expr)

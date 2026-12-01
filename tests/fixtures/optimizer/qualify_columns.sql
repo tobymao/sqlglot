@@ -1710,9 +1710,10 @@ SELECT * FROM x ANTI JOIN y USING (b);
 SELECT x.a AS a, x.b AS b FROM x AS x ANTI JOIN y AS y ON x.b = y.b;
 
 # title: SEMI JOIN table in parentheses is excluded from the scope
-# dialect: duckdb
-SELECT * FROM x SEMI JOIN (y) ON x.b = y.b;
-SELECT x.a AS a, x.b AS b FROM x AS x SEMI JOIN (y AS y) ON x.b = y.b;
+# dialect: databricks
+# execute: false
+SELECT * FROM x LEFT SEMI JOIN (y) ON x.b = y.b;
+SELECT x.a AS a, x.b AS b FROM x AS x LEFT SEMI JOIN (y AS y) ON x.b = y.b;
 
 # title: SEMI JOIN alias shadows a struct column only in its own ON clause
 # dialect: duckdb

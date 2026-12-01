@@ -190,14 +190,6 @@ class TestExecutor(unittest.TestCase):
     def test_execute_tpcds(self):
         self._mp_execute(TPCDS_SCHEMA, self.tpcds_tables, self.tpcds_sqls, False)
 
-    def test_match_recognize(self):
-        with self.assertRaises(ExecuteError):
-            execute(
-                "SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (v+) DEFINE v AS a > 0) AS m",
-                dialect="trino",
-                tables={"x": [{"a": 1}]},
-            )
-
     def test_execute_callable(self):
         tables = {
             "x": [

@@ -67,10 +67,14 @@ def _build_array_sort(name: str, asc: bool) -> t.Callable[[list], exp.Func]:
     )
 
 
-def _build_without_extra_args(expr_type: type[exp.Func], name: str) -> t.Callable[[list], exp.Func]:
-    # The optional mode / timezone arguments have no counterpart in expr_type
+def _build_without_extra_args(
+    expr_type: type[exp.Func], name: str, *, allow_empty: bool = True
+) -> t.Callable[[list], exp.Func]:
+    # The shared expression only represents the single-argument form.
     return lambda args: (
-        expr_type(this=args[0]) if len(args) == 1 else exp.Anonymous(this=name, expressions=args)
+        exp.Anonymous(this=name, expressions=args)
+        if len(args) > 1 or (allow_empty and not args)
+        else expr_type.from_arg_list(args)
     )
 
 
@@ -284,8 +288,8 @@ class ClickHouseParser(parser.Parser):
         "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
         "ARRAYEXCEPT": exp.ArrayExcept.from_arg_list,
         "ARRAYSUM": exp.ArraySum.from_arg_list,
-        "ARRAYMAX": exp.ArrayMax.from_arg_list,
-        "ARRAYMIN": exp.ArrayMin.from_arg_list,
+        "ARRAYMAX": _build_without_extra_args(exp.ArrayMax, "arrayMax", allow_empty=False),
+        "ARRAYMIN": _build_without_extra_args(exp.ArrayMin, "arrayMin", allow_empty=False),
         "ARRAYREVERSE": exp.ArrayReverse.from_arg_list,
         "ARRAYREVERSESORT": _build_array_sort("arrayReverseSort", asc=False),
         "ARRAYSLICE": exp.ArraySlice.from_arg_list,

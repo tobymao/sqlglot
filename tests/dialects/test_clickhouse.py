@@ -2374,6 +2374,13 @@ LIFETIME(MIN 0 MAX 0)""",
     def test_array_sort(self):
         self.validate_identity("SELECT arraySort(y -> -y, x), arrayReverseSort(y -> -y, x)")
 
+    def test_array_min_max(self):
+        for name in ("arrayMin", "arrayMax"):
+            self.validate_identity(f"SELECT {name}(x -> x * 2, [1, 3, 2])")
+            self.validate_identity(f"SELECT {name}((x, y) -> x - y, [1, 3, 2], [3, 1, 2])")
+            with self.assertRaises(ParseError):
+                self.parse_one(f"SELECT {name}()")
+
     def test_array_remove(self):
         self.validate_all(
             "arrayFilter(_u -> NOT has([NULL], _u), [[1], [2]])",

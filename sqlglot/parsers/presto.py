@@ -58,6 +58,9 @@ def _build_from_unixtime(args: list) -> exp.Expr:
 # A Joda field is a run of one letter, e.g. yyyy, or seconds with milliseconds
 JODA_FIELD_RE = re.compile(r"ss\.SSS|([A-Za-z])\1*")
 
+# A plain signed decimal, e.g. 6, -1.5 or +.5
+INTERVAL_DECIMAL_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+
 
 def _build_format_datetime(args: list) -> exp.Expr:
     from sqlglot.dialects.presto import Presto
@@ -188,3 +191,26 @@ class PrestoParser(parser.Parser):
     }
 
     FUNCTION_PARSERS = {k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "TRIM"}
+
+    def _parse_interval_span(
+        self, this: exp.Expr, parse_function_unit: bool = True
+    ) -> exp.Interval:
+        interval = super()._parse_interval_span(this, parse_function_unit=parse_function_unit)
+        amount = interval.this
+
+        if (
+            isinstance(amount, exp.Neg)
+            and amount.this.is_string
+            and not isinstance(interval.args.get("unit"), exp.IntervalSpan)
+            and INTERVAL_DECIMAL_RE.fullmatch(amount.this.name)
+        ):
+            # Presto and Trino apply a sign that precedes a quoted amount to the number, so fold it
+            # into the amount. MySQL negates the number itself, which rounds differently, so the
+            # fold must not live in the base parser. A padded or compound amount stays a negation.
+            value = amount.this.name.lstrip("+")
+            interval.set(
+                "this",
+                exp.Literal.string(value[1:] if value.startswith("-") else f"-{value}"),
+            )
+
+        return interval

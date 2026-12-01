@@ -60,12 +60,13 @@ class TestTrino(Validator):
             "INTERVAL -'+6' DAY",
             write={"trino": "INTERVAL '-6' DAY"},
         )
-        # A sign before a non-decimal amount is left as a negation
+        # A sign before a non-decimal or padded amount is left as a negation
         for sql in (
             "INTERVAL -'NaN' DAY",
             "INTERVAL -'1_0' DAY",
             "INTERVAL -'1e3' DAY",
             "INTERVAL -'abc' DAY",
+            "INTERVAL -' 6 ' DAY",
         ):
             with self.subTest(sql):
                 self.validate_identity(sql)

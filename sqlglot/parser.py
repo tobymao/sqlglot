@@ -47,9 +47,6 @@ TEXTS_TYPE = t.Union[tuple[str, ...], list[str], t.AbstractSet[str], t.Mapping[s
 # Used to detect alphabetical characters and +/- in timestamp literals
 TIME_ZONE_RE: Pattern[str] = re.compile(r":.*?[a-zA-Z\+\-]")
 
-# A plain signed decimal, e.g. 6, -1.5 or +.5
-INTERVAL_DECIMAL_RE: Pattern[str] = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
-
 
 def build_var_map(args: BuilderArgs) -> exp.StarMap | exp.VarMap:
     if len(args) == 1 and args[0].is_star:
@@ -6765,17 +6762,6 @@ class Parser:
                 this = exp.Literal.string(parts[0][0])
                 unit = self.expression(exp.Var(this=parts[0][1].upper()))
                 fraction_in_string = "." in parts[0][0]
-
-        if (
-            isinstance(this, exp.Neg)
-            and this.this.is_string
-            and INTERVAL_DECIMAL_RE.fullmatch(this.this.name.strip())
-            and not (self.INTERVAL_SPANS and self._curr and self._curr.text.upper() == "TO")
-        ):
-            # Fold a sign before a quoted amount into it, e.g. INTERVAL -'6' DAY -> INTERVAL '-6' DAY.
-            # A multi-unit span is skipped, because some dialects apply the sign to each part.
-            amount = this.this.name.strip().lstrip("+")
-            this = exp.Literal.string(amount[1:] if amount.startswith("-") else f"-{amount}")
 
         if self.INTERVAL_SPANS and self._match_text_seq("TO"):
             unit = self.expression(

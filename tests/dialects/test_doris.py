@@ -10,12 +10,6 @@ class TestDoris(Validator):
             with self.subTest(kind=kind):
                 self.validate_identity(f"SELECT * FROM a {kind} JOIN b ON a.id = b.id")
 
-        for kind in ("SEMI", "ANTI"):
-            self.validate_all(
-                f"SELECT * FROM a LEFT {kind} JOIN b ON a.id = b.id",
-                read={"duckdb": f"SELECT * FROM a {kind} JOIN b ON a.id = b.id"},
-            )
-
     def test_array_agg(self):
         self.validate_all(
             "SELECT NULLIF(ARRAY_AGG(x), ARRAY()), NULLIF(ARRAY_AGG(DISTINCT x), ARRAY()) "

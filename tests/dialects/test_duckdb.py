@@ -806,7 +806,7 @@ class TestDuckDB(Validator):
                     "bigquery": f"SELECT * FROM t1 WHERE {exists}(SELECT 1 FROM t2 WHERE t1.x = t2.x)",
                     "clickhouse": f"SELECT * FROM t1 {join_type} JOIN t2 ON t1.x = t2.x",
                     "databricks": f"SELECT * FROM t1 {join_type} JOIN t2 ON t1.x = t2.x",
-                    "doris": f"SELECT * FROM t1 WHERE {exists}(SELECT 1 FROM t2 WHERE t1.x = t2.x)",
+                    "doris": f"SELECT * FROM t1 LEFT {join_type} JOIN t2 ON t1.x = t2.x",
                     "drill": f"SELECT * FROM t1 WHERE {exists}(SELECT 1 FROM t2 WHERE t1.x = t2.x)",
                     "duckdb": f"SELECT * FROM t1 {join_type} JOIN t2 ON t1.x = t2.x",
                     "hive": f"SELECT * FROM t1 {join_type} JOIN t2 ON t1.x = t2.x",

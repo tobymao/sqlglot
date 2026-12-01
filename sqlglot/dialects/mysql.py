@@ -8,12 +8,17 @@ from sqlglot.dialects.dialect import (
     UsingColumnOrder,
 )
 from sqlglot.generators.mysql import MySQLGenerator
+from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.parsers.mysql import MySQLParser
 from sqlglot.tokens import TokenType
 from sqlglot.typing.mysql import EXPRESSION_METADATA
 
 
 class MySQL(Dialect):
+    COERCES_TO = {
+        **TypeAnnotator.COERCES_TO,
+        exp.DType.UBIGINT: {exp.DType.DOUBLE},
+    }
     INT_LITERAL_TYPES: tuple[tuple[int | None, exp.DType], ...] = (
         (-(2**63) - 1, exp.DType.DECIMAL),
         (2**63 - 1, exp.DType.BIGINT),

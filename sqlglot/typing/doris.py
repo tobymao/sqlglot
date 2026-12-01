@@ -16,7 +16,7 @@ LARGEINT_COERCES_TO = {
     },
 }
 
-_WIDER_INTEGERS = {
+WIDER_INTEGERS = {
     exp.DType.TINYINT: exp.DType.SMALLINT,
     exp.DType.SMALLINT: exp.DType.INT,
     exp.DType.INT: exp.DType.BIGINT,
@@ -27,9 +27,9 @@ def annotate_integer_arithmetic(self: TypeAnnotator, expression: exp.Binary) -> 
     self._annotate_binary(expression)
     if (
         expression.type
-        and (wider := _WIDER_INTEGERS.get(expression.type.this))
-        and expression.left.is_type(*_WIDER_INTEGERS)
-        and expression.right.is_type(*_WIDER_INTEGERS)
+        and (wider := WIDER_INTEGERS.get(expression.type.this))
+        and expression.left.is_type(*WIDER_INTEGERS)
+        and expression.right.is_type(*WIDER_INTEGERS)
     ):
         return self._set_type(expression, wider)
     return expression

@@ -4,10 +4,25 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import AliasPrecedence, UsingColumnOrder
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.starrocks import StarRocksGenerator
+from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.parsers.starrocks import StarRocksParser
 from sqlglot.tokens import TokenType
 from sqlglot.typing import annotate_signed_integer_literal
-from sqlglot.typing.doris import EXPRESSION_METADATA, LARGEINT_COERCES_TO
+from sqlglot.typing.doris import EXPRESSION_METADATA, LARGEINT_COERCES_TO, WIDER_INTEGERS
+
+
+def _annotate_neg(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
+    operand = expression.this.unnest()
+    while isinstance(operand, exp.Neg):
+        operand = operand.this.unnest()
+    if isinstance(operand, exp.Literal):
+        return annotate_signed_integer_literal(self, expression)
+
+    # Each minus widens its immediate computed operand by one integer width, up to BIGINT.
+    self._annotate_unary(expression)
+    if expression.type and (wider := WIDER_INTEGERS.get(expression.type.this)):
+        return self._set_type(expression, wider)
+    return expression
 
 
 class StarRocks(MySQL):
@@ -29,7 +44,7 @@ class StarRocks(MySQL):
     COERCES_TO = LARGEINT_COERCES_TO
     EXPRESSION_METADATA = {
         **EXPRESSION_METADATA,
-        exp.Neg: {"annotator": annotate_signed_integer_literal},
+        exp.Neg: {"annotator": _annotate_neg},
     }
     STRICT_JSON_PATH_SYNTAX = False
     INDEX_OFFSET = 1

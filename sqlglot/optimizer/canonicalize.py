@@ -48,6 +48,19 @@ COERCIBLE_DATE_OPS = (
     exp.NullSafeNEQ,
 )
 
+# Expressions whose values must share one type, see coerce_zones
+ZONE_COERCIBLE = (
+    *COERCIBLE_DATE_OPS,
+    exp.Between,
+    exp.In,
+    exp.DateDiff,
+    exp.Coalesce,
+    exp.Greatest,
+    exp.Least,
+    exp.If,
+    exp.Case,
+)
+
 
 # All expression types that any of the canonicalize functions can act on
 _CANONICALIZE_TYPES = tuple(
@@ -66,12 +79,8 @@ _CANONICALIZE_TYPES = tuple(
         exp.DateSub,
         exp.DateTrunc,
         exp.DateDiff,
-        # coerce_zones (also COERCIBLE_DATE_OPS, Between, DateDiff and If)
-        exp.In,
-        exp.Coalesce,
-        exp.Greatest,
-        exp.Least,
-        exp.Case,
+        # coerce_zones
+        *ZONE_COERCIBLE,
         # remove_redundant_casts
         exp.Cast,
         # ensure_bools (Connector, Not, If, Where, Having)
@@ -150,29 +159,26 @@ ZONELESS_TYPES = {
 
 
 def coerce_zones(node: exp.Expr) -> exp.Expr:
-    if isinstance(node, COERCIBLE_DATE_OPS):
-        _cast_zoneless(node.left, node.right)
-    elif isinstance(node, exp.Between):
-        _cast_zoneless(node.this, node.args["low"], node.args["high"])
-    elif isinstance(node, exp.In) and not node.args.get("query"):
-        _cast_zoneless(node.this, *node.expressions)
-    elif isinstance(node, exp.DateDiff):
-        _cast_zoneless(node.this, node.expression)
-    elif isinstance(node, (exp.Coalesce, exp.Greatest, exp.Least)):
-        _cast_zoneless(node.this, *node.expressions)
-    elif isinstance(node, exp.If):
-        _cast_zoneless(node.args["true"], node.args.get("false"))
-    elif isinstance(node, exp.Case):
+    if isinstance(node, exp.Case):
+        # The branches' values, not their conditions
         _cast_zoneless(
             *(branch.args["true"] for branch in node.args["ifs"]), node.args.get("default")
         )
+    elif isinstance(node, exp.In):
+        # A subquery or UNNEST can't take a cast, but the value it's compared with can
+        _cast_zoneless(
+            node.this, *node.expressions, fixed=node.args.get("query") or node.args.get("unnest")
+        )
+    elif isinstance(node, ZONE_COERCIBLE):
+        _cast_zoneless(*node.iter_expressions())
 
     return node
 
 
-def _cast_zoneless(*nodes: exp.Expr | None) -> None:
+def _cast_zoneless(*nodes: exp.Expr | None, fixed: exp.Expr | None = None) -> None:
     zoned = next(
-        (node.type for node in nodes if node is not None and node.is_type(*ZONED_TYPES)), None
+        (node.type for node in (*nodes, fixed) if node is not None and node.is_type(*ZONED_TYPES)),
+        None,
     )
     if zoned:
         for node in nodes:

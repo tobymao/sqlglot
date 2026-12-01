@@ -147,7 +147,17 @@ SELECT CAST(`t`.`dt` AS TIMESTAMP) IN (`t`.`ts`, CAST(`t`.`dt2` AS TIMESTAMP)) A
 # dialect: bigquery
 # schema: {"t": {"dt": "DATETIME", "dt2": "DATETIME", "ts": "TIMESTAMP", "b": "BOOL"}}
 SELECT t.dt IN (SELECT t.ts FROM t AS t) AS c FROM t AS t;
-SELECT `t`.`dt` IN (SELECT `t`.`ts` AS `ts` FROM `t` AS `t`) AS `c` FROM `t` AS `t`;
+SELECT CAST(`t`.`dt` AS TIMESTAMP) IN (SELECT `t`.`ts` AS `ts` FROM `t` AS `t`) AS `c` FROM `t` AS `t`;
+
+# dialect: bigquery
+# schema: {"t": {"dt": "DATETIME", "dt2": "DATETIME", "ts": "TIMESTAMP", "b": "BOOL"}}
+SELECT t.ts IN (SELECT t.dt FROM t AS t) AS c FROM t AS t;
+SELECT `t`.`ts` IN (SELECT `t`.`dt` AS `dt` FROM `t` AS `t`) AS `c` FROM `t` AS `t`;
+
+# dialect: bigquery
+# schema: {"t": {"dt": "DATETIME", "dt2": "DATETIME", "ts": "TIMESTAMP", "b": "BOOL"}}
+SELECT t.dt IN UNNEST([t.ts]) AS c FROM t AS t;
+SELECT CAST(`t`.`dt` AS TIMESTAMP) IN UNNEST([`t`.`ts`]) AS `c` FROM `t` AS `t`;
 
 # dialect: bigquery
 # schema: {"t": {"dt": "DATETIME", "dt2": "DATETIME", "ts": "TIMESTAMP", "b": "BOOL"}}

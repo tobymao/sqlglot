@@ -97,6 +97,8 @@ class Presto(Dialect):
 
         NESTED_COMMENTS = False
 
+        COMMANDS = tokens.Tokenizer.COMMANDS - {TokenType.SHOW}
+
         KEYWORDS = {
             **tokens.Tokenizer.KEYWORDS,
             "DEALLOCATE PREPARE": TokenType.COMMAND,

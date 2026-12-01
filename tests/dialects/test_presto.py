@@ -1495,6 +1495,50 @@ MATCH_RECOGNIZE (
         self.validate_identity("ANALYZE tbl")
         self.validate_identity("ANALYZE tbl WITH (prop1=val1, prop2=val2)")
 
+    def test_show(self):
+        self.validate_identity("SHOW CATALOGS").assert_is(exp.Show)
+        self.validate_identity("SHOW CATALOGS LIKE 'p%'")
+        self.validate_identity("SHOW SCHEMAS")
+        self.validate_identity("SHOW SCHEMAS LIKE 's%'")
+        self.validate_identity("SHOW TABLES")
+        self.validate_identity("SHOW TABLES FROM s")
+        self.validate_identity("SHOW TABLES FROM c.s LIKE 't%'")
+        self.validate_identity("SHOW COLUMNS FROM c.s.t")
+        self.validate_identity("SHOW STATS FOR t")
+        self.validate_identity("show tables from s", "SHOW TABLES FROM s")
+
+        show = self.validate_identity('SHOW SCHEMAS IN "Cat"', 'SHOW SCHEMAS FROM "Cat"')
+        self.assertEqual(show.name, "SCHEMAS")
+        self.assertEqual(show.args["from_"].this, exp.to_identifier("Cat", quoted=True))
+
+        show = self.validate_identity("SHOW TABLES IN c.s", "SHOW TABLES FROM c.s")
+        self.assertEqual(show.args["from_"].sql(), "c.s")
+
+        show = self.validate_identity(
+            'SHOW COLUMNS IN "c"."s"."t"', 'SHOW COLUMNS FROM "c"."s"."t"'
+        )
+        self.assertEqual(show.args["from_"].parts[-1].name, "t")
+
+        show = self.validate_identity("SHOW STATS FOR c.s.t")
+        self.assertEqual(show.name, "STATS")
+        self.assertEqual(show.args["target"].sql(), "c.s.t")
+
+        show = self.validate_identity("SHOW TABLES LIKE 't\\_%' ESCAPE '\\'")
+        self.assertIsInstance(show.args["like"], exp.Escape)
+
+        for sql in (
+            "SHOW FUNCTIONS",
+            "SHOW SESSION",
+            "SHOW CREATE TABLE t",
+            "SHOW STATS FOR (SELECT * FROM t)",
+            "SHOW SCHEMAS FROM c.s",
+            "SHOW COLUMNS t",
+            "SHOW TABLES LIKE 5",
+            "SHOW TABLES FROM s WHERE x",
+        ):
+            with self.subTest(sql):
+                self.validate_identity(sql, check_command_warning=True)
+
     def test_bit_aggs(self):
         self.validate_all(
             "BITWISE_AND_AGG(x)",

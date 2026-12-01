@@ -15,6 +15,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.helper import seq_get
 from sqlglot.time import format_time
 from sqlglot.tokens import TokenType
+from sqlglot.trie import new_trie
 
 if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import Dialect
@@ -191,6 +192,65 @@ class PrestoParser(parser.Parser):
     }
 
     FUNCTION_PARSERS = {k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "TRIM"}
+
+    STATEMENT_PARSERS = {
+        **parser.Parser.STATEMENT_PARSERS,
+        TokenType.SHOW: lambda self: self._parse_show(),
+    }
+
+    SHOW_PARSERS = {
+        "CATALOGS": lambda self: self._parse_show_presto("CATALOGS"),
+        "SCHEMAS": lambda self: self._parse_show_presto("SCHEMAS", from_=True),
+        "TABLES": lambda self: self._parse_show_presto("TABLES", from_=True),
+        "COLUMNS": lambda self: self._parse_show_presto("COLUMNS", from_=True, from_required=True),
+        "STATS FOR": lambda self: self._parse_show_stats(),
+    }
+
+    SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
+
+    def _parse_show(self) -> exp.Expr | None:
+        # Forms without a SHOW_PARSERS entry, such as SHOW FUNCTIONS, and forms with anything
+        # left over, such as SHOW STATS FOR (<query>), stay commands.
+        start = self._prev
+        index = self._index
+        show = super()._parse_show()
+        if isinstance(show, exp.Command):
+            return show
+        if show is None or self._curr:
+            self._retreat(index)
+            return self._parse_as_command(start)
+        return show
+
+    def _parse_show_presto(
+        self, this: str, from_: bool = False, from_required: bool = False
+    ) -> exp.Show | None:
+        table = (
+            self._parse_table_parts()
+            if from_ and self._match_set((TokenType.FROM, TokenType.IN))
+            else None
+        )
+        if from_required and not table:
+            return None
+
+        # SHOW SCHEMAS takes a catalog name, which has a single part
+        if this == "SCHEMAS" and table and table.args.get("db"):
+            return None
+
+        like: exp.Expr | None = None
+        if self._match(TokenType.LIKE):
+            like = self._parse_string()
+            if like and self._match(TokenType.ESCAPE):
+                escape = self._parse_string()
+                like = self.expression(exp.Escape(this=like, expression=escape)) if escape else None
+            if not like:
+                return None
+
+        return self.expression(exp.Show(this=this, from_=table, like=like))
+
+    def _parse_show_stats(self) -> exp.Show | None:
+        if self._match(TokenType.L_PAREN, advance=False):
+            return None
+        return self.expression(exp.Show(this="STATS", target=self._parse_table_parts()))
 
     def _parse_interval_span(
         self, this: exp.Expr, parse_function_unit: bool = True

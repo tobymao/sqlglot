@@ -180,7 +180,11 @@ class DuckDBParser(parser.Parser):
     }
 
     FUNCTIONS = {
-        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k not in ("DATE_SUB", "GLOB")},
+        **{
+            k: v
+            for k, v in parser.Parser.FUNCTIONS.items()
+            if k not in ("CURRENT_DATETIME", "DATE_SUB", "GLOB")
+        },
         **dict.fromkeys(
             ("ARRAY_DISTINCT", "LIST_DISTINCT"),
             lambda args: exp.ArrayDistinct(this=seq_get(args, 0), check_null=False),

@@ -2725,6 +2725,7 @@ class TestDuckDB(Validator):
         )
 
     def test_current_datetime(self):
+        self.validate_identity("SELECT CURRENT_DATETIME(), CURRENT_DATETIME(17)")
         for source in ("SELECT CURRENT_DATETIME", "SELECT CURRENT_DATETIME()"):
             self.validate_all(
                 "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC'", read={"bigquery": source}

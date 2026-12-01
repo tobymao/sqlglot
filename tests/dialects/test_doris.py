@@ -254,9 +254,30 @@ class TestDoris(Validator):
 
     def test_time(self):
         self.validate_identity("TIMESTAMP('2022-01-01')")
+        self.validate_all(
+            "SELECT TIMESTAMP '2022-01-01'",
+            write={
+                "doris": "SELECT CAST('2022-01-01' AS DATETIME)",
+                "postgres": "SELECT CAST('2022-01-01' AS TIMESTAMP)",
+            },
+        )
         self.validate_identity("DATE_TRUNC(event_date, 'DAY')")
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")
+
+    def test_type_aliases(self):
+        for value, alias, canonical in (
+            ("'2022-01-01'", "DATEV2", "DATE"),
+            ("'2022-01-01 01:02:03.123456'", "DATETIMEV2(6)", "DATETIME(6)"),
+            ("2.567", "DECIMALV2(10, 2)", "DECIMAL(10, 2)"),
+            ("2.567", "DECIMALV3(10, 2)", "DECIMAL(10, 2)"),
+            ("2.567", "DECIMALV2", "DECIMAL(9, 0)"),
+            ("2.567", "DECIMALV3", "DECIMAL(38, 9)"),
+        ):
+            with self.subTest(alias=alias):
+                self.validate_identity(
+                    f"SELECT CAST({value} AS {alias})", f"SELECT CAST({value} AS {canonical})"
+                )
 
     def test_date_add_sub(self):
         # Standard INTERVAL form

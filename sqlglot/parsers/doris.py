@@ -84,6 +84,32 @@ class DorisParser(MySQLParser):
         "REFRESH": lambda self: self._parse_refresh_property(),
     }
 
+    def _parse_types(
+        self,
+        check_func: bool = False,
+        schema: bool = False,
+        allow_identifiers: bool = True,
+        with_collation: bool = False,
+    ) -> exp.Expr | None:
+        token = self._curr
+        dtype = super()._parse_types(
+            check_func=check_func,
+            schema=schema,
+            allow_identifiers=allow_identifiers,
+            with_collation=with_collation,
+        )
+        if (
+            isinstance(dtype, exp.DataType)
+            and not dtype.expressions
+            and dtype.is_type(exp.DType.DECIMAL)
+        ):
+            name = token.text.upper()
+            if name == "DECIMALV2":
+                return exp.DataType.from_str("DECIMAL(9, 0)")
+            if name == "DECIMALV3":
+                return exp.DataType.from_str("DECIMAL(38, 9)")
+        return dtype
+
     def _parse_range(self, this: exp.Expr | None = None, parse_is: bool = False) -> exp.Expr | None:
         this = this or self._parse_bitwise()
         index = self._index

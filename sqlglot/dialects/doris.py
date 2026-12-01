@@ -24,9 +24,14 @@ class Doris(MySQL):
 
         KEYWORDS = {
             **MySQL.Tokenizer.KEYWORDS,
+            "DATETIMEV2": TokenType.DATETIME,
+            "DATEV2": TokenType.DATE,
+            "DECIMALV2": TokenType.DECIMAL,
+            "DECIMALV3": TokenType.DECIMAL,
             "IPV4": TokenType.IPV4,
             "IPV6": TokenType.IPV6,
             "LARGEINT": TokenType.INT128,
+            "TIMESTAMP": TokenType.DATETIME,
         }
 
     Parser = DorisParser

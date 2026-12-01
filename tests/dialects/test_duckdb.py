@@ -2733,14 +2733,15 @@ class TestDuckDB(Validator):
             "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'America/Chicago'",
             read={"bigquery": "SELECT CURRENT_DATETIME('America/Chicago')"},
         )
+        for zone in ("+05:30", "UTC+05:30"):
+            self.validate_all(
+                "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'GMT+05:30'",
+                read={"bigquery": f"SELECT CURRENT_DATETIME('{zone}')"},
+            )
         self.validate_all(
-            "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'GMT+05:30'",
-            read={"bigquery": "SELECT CURRENT_DATETIME('+05:30')"},
-        )
-        self.validate_all(
-            r"SELECT CURRENT_TIMESTAMP AT TIME ZONE REGEXP_REPLACE(tz, '^([+-])', 'GMT\1') "
-            "FROM (SELECT '-03:30' AS tz)",
-            read={"bigquery": "SELECT CURRENT_DATETIME(tz) FROM (SELECT '-03:30' AS tz)"},
+            r"SELECT CURRENT_TIMESTAMP AT TIME ZONE REGEXP_REPLACE(tz, '^(?:UTC)?([+-])', 'GMT\1') "
+            "FROM (SELECT 'UTC-03:30' AS tz)",
+            read={"bigquery": "SELECT CURRENT_DATETIME(tz) FROM (SELECT 'UTC-03:30' AS tz)"},
         )
 
     def test_time(self):

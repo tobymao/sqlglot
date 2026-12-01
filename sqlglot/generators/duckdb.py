@@ -2980,19 +2980,20 @@ class DuckDBGenerator(generator.Generator):
         return self.sql(expr)
 
     def currentdatetime_sql(self, expression: exp.CurrentDatetime) -> str:
-        zone = expression.this
-        # DuckDB accepts numeric UTC offsets with a GMT prefix.
-        if zone is None:
-            zone = exp.Literal.string("UTC")
-        elif not zone.is_string:
+        zone = expression.this or exp.Literal.string("UTC")
+        # DuckDB needs the GMT prefix to preserve minutes in offsets like UTC+05:30.
+        offset_prefix = r"^(?:UTC)?([+-])"
+        replacement = r"GMT\1"
+        if zone.is_string:
+            if (name := re.sub(offset_prefix, replacement, zone.name)) != zone.name:
+                zone = exp.Literal.string(name)
+        else:
             zone = exp.RegexpReplace(
                 this=zone,
-                expression=exp.Literal.string("^([+-])"),
-                replacement=exp.Literal.string(r"GMT\1"),
+                expression=exp.Literal.string(offset_prefix),
+                replacement=exp.Literal.string(replacement),
                 single_replace=True,
             )
-        elif zone.name.startswith(("+", "-")):
-            zone = exp.Literal.string(f"GMT{zone.name}")
 
         return self.sql(exp.AtTimeZone(this=exp.CurrentTimestamp(), zone=zone))
 

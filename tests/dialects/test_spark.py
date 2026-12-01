@@ -30,6 +30,12 @@ class TestSpark(Validator):
 
         self.validate_identity("SELECT FALSE = (TRUE < FALSE)")
         self.validate_identity("SELECT 1 = 2 ILIKE 'FALSE'", "SELECT (1 = 2) ILIKE 'FALSE'")
+        self.validate_identity(
+            "SELECT LIKE('1', '1') = TRUE < TRUE", "SELECT (('1' LIKE '1') = TRUE) < TRUE"
+        )
+        self.validate_identity(
+            "SELECT TRUE = ILIKE('a', 'A', '!')", "SELECT TRUE = ('a' ILIKE 'A' ESCAPE '!')"
+        )
 
     def test_merge_schema_evolution(self):
         sql = (

@@ -66,6 +66,12 @@ _CANONICALIZE_TYPES = tuple(
         exp.DateSub,
         exp.DateTrunc,
         exp.DateDiff,
+        # coerce_zones (also COERCIBLE_DATE_OPS, Between, DateDiff and If)
+        exp.In,
+        exp.Coalesce,
+        exp.Greatest,
+        exp.Least,
+        exp.Case,
         # remove_redundant_casts
         exp.Cast,
         # ensure_bools (Connector, Not, If, Where, Having)
@@ -124,7 +130,54 @@ def coerce_type(node: exp.Expr, promote_to_inferred_datetime_type: bool) -> exp.
     elif isinstance(node, exp.DateDiff):
         _coerce_datediff_args(node)
 
+    return coerce_zones(node)
+
+
+# Where values must share one type, engines like Trino, DuckDB and Postgres read a zoneless timestamp in the session's
+# time zone when it meets a zoned one, while BigQuery refuses the mix. Casting the zoneless side to the zoned type
+# spells out that reading, which BigQuery runs in its default time zone, UTC.
+ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
+ZONELESS_TYPES = {
+    exp.DType.DATETIME,
+    exp.DType.DATETIME2,
+    exp.DType.SMALLDATETIME,
+    exp.DType.TIMESTAMP,
+    exp.DType.TIMESTAMPNTZ,
+    exp.DType.TIMESTAMP_S,
+    exp.DType.TIMESTAMP_MS,
+    exp.DType.TIMESTAMP_NS,
+}
+
+
+def coerce_zones(node: exp.Expr) -> exp.Expr:
+    if isinstance(node, COERCIBLE_DATE_OPS):
+        _cast_zoneless(node.left, node.right)
+    elif isinstance(node, exp.Between):
+        _cast_zoneless(node.this, node.args["low"], node.args["high"])
+    elif isinstance(node, exp.In) and not node.args.get("query"):
+        _cast_zoneless(node.this, *node.expressions)
+    elif isinstance(node, exp.DateDiff):
+        _cast_zoneless(node.this, node.expression)
+    elif isinstance(node, (exp.Coalesce, exp.Greatest, exp.Least)):
+        _cast_zoneless(node.this, *node.expressions)
+    elif isinstance(node, exp.If):
+        _cast_zoneless(node.args["true"], node.args.get("false"))
+    elif isinstance(node, exp.Case):
+        _cast_zoneless(
+            *(branch.args["true"] for branch in node.args["ifs"]), node.args.get("default")
+        )
+
     return node
+
+
+def _cast_zoneless(*nodes: exp.Expr | None) -> None:
+    zoned = next(
+        (node.type for node in nodes if node is not None and node.is_type(*ZONED_TYPES)), None
+    )
+    if zoned:
+        for node in nodes:
+            if node is not None and node.is_type(*ZONELESS_TYPES):
+                _replace_cast(node, zoned.this)
 
 
 def remove_redundant_casts(expression: exp.Expr) -> exp.Expr:

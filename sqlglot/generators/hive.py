@@ -53,7 +53,7 @@ HIVE_NON_PADDED_TIME_FORMATS = ("'yyyy-M-d H:m:s'", "'yyyy-M-d'")
 # Expressions that parse a string with a format (vs. formatting one, like TimeToStr).
 PARSE_TIME_EXPRESSIONS = (exp.StrToTime, exp.StrToDate, exp.StrToUnix, exp.TsOrDsToDate)
 
-CANONICAL_TIME_FORMAT = re.compile(r"%(?:[mdHIMS]strict|[-:].|.)")
+CANONICAL_TIME_FORMAT = re.compile(r"%(?:4Y|[mdHIMS]strict|[-:].|.)")
 
 LAX_TO_NON_PADDED_FORMATS = {
     "%m": "%-m",

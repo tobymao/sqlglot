@@ -17,6 +17,9 @@ class RisingWave(Postgres):
     }
     NORMALIZE_NOT_NULL = True
 
+    # TO_CHAR treats FM before YYYY as literal text.
+    TIME_MAPPING = {k: v for k, v in Postgres.TIME_MAPPING.items() if k not in ("FMYYYY", "fmyyyy")}
+
     REQUIRES_PARENTHESIZED_STRUCT_ACCESS = True
     SUPPORTS_STRUCT_STAR_EXPANSION = True
 

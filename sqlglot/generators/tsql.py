@@ -21,7 +21,6 @@ from sqlglot.dialects.dialect import (
 from sqlglot.helper import seq_get
 from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.parsers.tsql import OPTIONS_THAT_REQUIRE_EQUAL
-from sqlglot.time import format_time
 from collections import defaultdict
 
 DATE_PART_UNMAPPING = {
@@ -37,19 +36,11 @@ SET_OP_MODIFIERS = ("limit", "offset", "order", "for_", "options")
 
 
 def _format_sql(self: TSQLGenerator, expression: exp.NumberToStr | exp.TimeToStr) -> str:
-    fmt = expression.args["format"]
-
-    if not isinstance(expression, exp.NumberToStr):
-        if fmt.is_string and not expression.args.get("joda"):
-            from sqlglot.dialects.tsql import TSQL
-
-            mapped_fmt = format_time(fmt.name, TSQL.INVERSE_TIME_MAPPING)
-            fmt_sql = self.sql(exp.Literal.string(mapped_fmt))
-        else:
-            fmt_sql = self.format_time(expression) or self.sql(fmt)
-    else:
-        fmt_sql = self.sql(fmt)
-
+    fmt_sql = (
+        self.format_time(expression)
+        if isinstance(expression, exp.TimeToStr)
+        else self.sql(expression, "format")
+    )
     return self.func("FORMAT", expression.this, fmt_sql, expression.args.get("culture"))
 
 

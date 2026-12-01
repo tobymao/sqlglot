@@ -192,6 +192,7 @@ class AliasPrecedence(str, AutoName):
 # TIME_MAPPING so they roundtrip, since a lax %m/%d renders non-padded there for parse expressions
 # (see HiveGenerator.format_time).
 STRICT_TIME_FORMATS = {
+    "%4Y": "%Y",
     "%mstrict": "%m",
     "%dstrict": "%d",
     "%Hstrict": "%H",
@@ -311,13 +312,17 @@ class _Dialect(type):
         cls._classes[enum.value if enum is not None else clsname.lower()] = klass
 
         klass.TIME_TRIE = new_trie(klass.TIME_MAPPING)
+        klass.TIME_TO_STR_MAPPING = {
+            k: klass.TIME_TO_STR_OVERRIDES.get(k, v) for k, v in klass.TIME_MAPPING.items()
+        }
         klass.FORMAT_TRIE = (
             new_trie(klass.FORMAT_MAPPING) if klass.FORMAT_MAPPING else klass.TIME_TRIE
         )
         # Merge class-defined INVERSE_TIME_MAPPING with auto-generated mappings
         # This allows dialects to define custom inverse mappings for roundtrip correctness
         klass.INVERSE_TIME_MAPPING = _with_strict_time_inverse(
-            {v: k for k, v in klass.TIME_MAPPING.items()}
+            {v: k for k, v in klass.TIME_TO_STR_MAPPING.items()}
+            | {v: k for k, v in klass.TIME_MAPPING.items()}
             | (klass.__dict__.get("INVERSE_TIME_MAPPING") or {})
         )
         klass.INVERSE_TIME_TRIE = new_trie(klass.INVERSE_TIME_MAPPING)
@@ -528,6 +533,9 @@ class Dialect(metaclass=_Dialect):
 
     TIME_MAPPING: dict[str, str] = {}
     """Associates this dialect's time formats with their equivalent Python `strftime` formats."""
+
+    TIME_TO_STR_OVERRIDES: dict[str, str] = {}
+    """Overrides for existing TIME_MAPPING tokens whose width differs when formatting and parsing."""
 
     # https://cloud.google.com/bigquery/docs/reference/standard-sql/format-elements#format_model_rules_date_time
     # https://docs.teradata.com/r/Teradata-Database-SQL-Functions-Operators-Exprs-and-Predicates/March-2017/Data-Type-Conversions/Character-to-DATE-Conversion/Forcing-a-FORMAT-on-CAST-for-Converting-Character-to-DATE
@@ -975,6 +983,7 @@ class Dialect(metaclass=_Dialect):
 
     # A trie of the time_mapping keys
     TIME_TRIE: dict = {}
+    TIME_TO_STR_MAPPING: dict[str, str] = {}
     FORMAT_TRIE: dict = {}
 
     INVERSE_TIME_MAPPING: dict[str, str] = {}
@@ -1174,16 +1183,19 @@ class Dialect(metaclass=_Dialect):
         raise ValueError(f"Invalid dialect type for '{dialect}': '{type(dialect)}'.")
 
     @classmethod
-    def format_time(cls, expression: str | exp.Expr | None) -> exp.Expr | None:
-        """Converts a time format in this dialect to its equivalent Python `strftime` format."""
+    def format_time(
+        cls, expression: str | exp.Expr | None, *, to_string: bool = False
+    ) -> exp.Expr | None:
+        """Convert to a canonical time format, preserving output widths when to_string is set."""
+        mapping = cls.TIME_TO_STR_MAPPING if to_string else cls.TIME_MAPPING
         if isinstance(expression, str):
             return exp.Literal.string(
                 # the time formats are quoted
-                format_time(expression[1:-1], cls.TIME_MAPPING, cls.TIME_TRIE)
+                format_time(expression[1:-1], mapping, cls.TIME_TRIE)
             )
 
         if expression and expression.is_string:
-            return exp.Literal.string(format_time(expression.this, cls.TIME_MAPPING, cls.TIME_TRIE))
+            return exp.Literal.string(format_time(expression.this, mapping, cls.TIME_TRIE))
 
         return expression
 
@@ -1957,7 +1969,11 @@ def build_formatted_time(
         if not fmt:
             fmt = target_dialect.TIME_FORMAT if default is True else default or None
 
-        return exp_class(this=seq_get(args, 0), format=target_dialect.format_time(fmt))
+        if exp_class is exp.TimeToStr and target_dialect.TIME_TO_STR_OVERRIDES:
+            fmt = target_dialect.format_time(fmt, to_string=True)
+        else:
+            fmt = target_dialect.format_time(fmt)
+        return exp_class(this=seq_get(args, 0), format=fmt)
 
     return _builder
 

@@ -97,6 +97,8 @@ class Hive(Dialect):
         "Z": "%z",
     }
 
+    TIME_TO_STR_OVERRIDES = {"y": "%-Y", "yyyy": "%4Y"}
+
     DATE_FORMAT = "'yyyy-MM-dd'"
     DATEINT_FORMAT = "'yyyyMMdd'"
     TIME_FORMAT = "'yyyy-MM-dd HH:mm:ss'"

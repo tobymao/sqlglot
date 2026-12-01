@@ -281,6 +281,12 @@ class TestTrino(Validator):
 
     def test_format_datetime(self):
         self.validate_all(
+            "SELECT FORMAT_DATETIME(TIMESTAMP '2024-01-02 12:34:00', 'HH:mm')",
+            write={
+                "mysql": "SELECT DATE_FORMAT(CAST('2024-01-02 12:34:00' AS DATETIME(0)), '%H:%i')",
+            },
+        )
+        self.validate_all(
             "FORMAT_DATETIME(t, 'yyyy-MM-dd HH:mm:ss.SSS')",
             write={
                 "bigquery": "FORMAT_DATE('%E4Y-%m-%d %H:%M:%E3S', t)",
@@ -314,6 +320,7 @@ class TestTrino(Validator):
             write={
                 "bigquery": "FORMAT_DATE('%-Y-%m', t)",
                 "duckdb": UnsupportedError,
+                "risingwave": UnsupportedError,
                 "snowflake": UnsupportedError,
                 "teradata": UnsupportedError,
                 "tsql": UnsupportedError,
@@ -322,11 +329,13 @@ class TestTrino(Validator):
         )
         self.validate_all(
             "FORMAT_DATETIME(t, 'y/yyyy/yy')",
+            read={"postgres": "TO_CHAR(t, 'FMYYYY/YYYY/YY')"},
             write={
                 "bigquery": "FORMAT_DATE('%-Y/%E4Y/%y', t)",
                 "duckdb": "STRFTIME(t, '%Y/%Y/%y')",
                 "postgres": "TO_CHAR(t, 'FMYYYY/YYYY/YY')",
                 "snowflake": "TO_CHAR(t, 'yyyy/yyyy/yy')",
+                "spark": "DATE_FORMAT(t, 'y/yyyy/yy')",
                 "trino": "FORMAT_DATETIME(t, 'y/yyyy/yy')",
             },
         )

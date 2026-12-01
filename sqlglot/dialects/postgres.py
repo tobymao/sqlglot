@@ -43,8 +43,6 @@ class Postgres(Dialect):
         exp.ExplodingGenerateSeries: "generate_series",
     }
 
-    INVERSE_TIME_MAPPING = {"%-Y": "FMYYYY"}
-
     TIME_MAPPING = {
         "d": "%u",  # 1-based day of week
         "D": "%u",  # 1-based day of week
@@ -59,6 +57,8 @@ class Postgres(Dialect):
         "FMMI": "%-M",  # Minute
         "FMMM": "%-m",  # 1
         "FMSS": "%-S",  # Second
+        "fmyyyy": "%Y",
+        "FMYYYY": "%Y",
         "HH12": "%I",  # 09
         "HH24": "%H",  # 09
         "iw": "%V",  # ISO 8601 week of year
@@ -89,6 +89,8 @@ class Postgres(Dialect):
         "yyyy": "%Y",  # 2015
         "YYYY": "%Y",  # 2015
     }
+
+    TIME_TO_STR_OVERRIDES = {"fmyyyy": "%-Y", "FMYYYY": "%-Y", "yyyy": "%4Y", "YYYY": "%4Y"}
 
     UNESCAPED_SEQUENCES = {"\\a": "a"}
 

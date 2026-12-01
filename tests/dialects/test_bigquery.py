@@ -3695,6 +3695,24 @@ OPTIONS (
         )
 
     def test_format_temporal(self):
+        postgres = "SELECT TO_CHAR(CAST('0005-01-02' AS DATE), 'FMYYYY/YYYY/YY')"
+        self.validate_all(
+            "SELECT FORMAT_DATE('%-Y/%E4Y/%y', CAST('0005-01-02' AS DATE))",
+            read={"postgres": postgres},
+            write={"duckdb": UnsupportedError, "postgres": postgres},
+        )
+        self.validate_all(
+            "SELECT FORMAT_DATE('%-Y literal', DATE '0005-01-02')",
+            write={"trino": UnsupportedError},
+        )
+        self.validate_all(
+            "SELECT PARSE_DATE('%E4Y%m', '000501')",
+            write={"spark": "SELECT TO_DATE('000501', 'yyyyMM')"},
+        )
+        self.validate_all(
+            "SELECT PARSE_DATE('%F', '5-01-02')",
+            read={"postgres": "SELECT TO_DATE('5-01-02', 'YYYY-MM-DD')"},
+        )
         self.validate_all(
             "SELECT FORMAT_DATE('%Y%m%d', '2023-12-25')",
             write={

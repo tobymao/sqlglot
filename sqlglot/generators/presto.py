@@ -32,6 +32,7 @@ from sqlglot.dialects.hive import Hive
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import is_float
 from sqlglot.optimizer.scope import find_all_in_scope
+from sqlglot.time import format_time
 from sqlglot.transforms import unqualify_columns
 
 DATE_ADD_OR_SUB = t.Union[exp.DateAdd, exp.TimestampAdd, exp.DateSub]
@@ -619,9 +620,19 @@ class PrestoGenerator(generator.Generator):
         return self.func("LOWER", self.func("TO_HEX", self.func(f"SHA{length}", self.sql(this))))
 
     def timetostr_sql(self, expression: exp.TimeToStr) -> str:
-        if expression.args.get("joda"):
-            from sqlglot.dialects.presto import Presto
+        from sqlglot.dialects.presto import Presto
 
+        pattern = expression.text("format")
+        joda = expression.args.get("joda")
+        if not joda and "%-Y" in pattern and isinstance(expression.args.get("format"), exp.Literal):
+            # DATE_FORMAT cannot express the unpadded year. Only switch formatters if every
+            # field and literal survives the conversion to Joda.
+            candidate = format_time(
+                pattern, Presto.INVERSE_JODA_TIME_MAPPING, Presto.INVERSE_JODA_TIME_TRIE
+            )
+            joda = candidate and Presto.from_joda_time_format(candidate) == pattern
+
+        if joda:
             return self.func(
                 "FORMAT_DATETIME",
                 expression.this,

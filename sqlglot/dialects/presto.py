@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import typing as t
 
 from sqlglot import exp, tokens
@@ -11,6 +12,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.presto import PrestoGenerator
 from sqlglot.parsers.presto import PrestoParser
+from sqlglot.time import format_time
 from sqlglot.tokens import TokenType
 from sqlglot.trie import new_trie
 from sqlglot.typing.presto import EXPRESSION_METADATA
@@ -48,7 +50,7 @@ class Presto(Dialect):
     # (other dialects don't keep the zone) and d (BigQuery pads it with a space).
     # https://www.joda.org/joda-time/apidocs/org/joda/time/format/DateTimeFormat.html
     JODA_TIME_MAPPING = {
-        "yyyy": "%Y",
+        "yyyy": "%4Y",
         "yy": "%y",
         "y": "%-Y",
         "MMMM": "%B",
@@ -74,6 +76,21 @@ class Presto(Dialect):
     JODA_TIME_TRIE = new_trie(JODA_TIME_MAPPING)
     INVERSE_JODA_TIME_MAPPING = {v: k for k, v in JODA_TIME_MAPPING.items()}
     INVERSE_JODA_TIME_TRIE = new_trie(INVERSE_JODA_TIME_MAPPING)
+
+    JODA_FIELD_RE = re.compile(r"ss\.SSS|([A-Za-z])\1*")
+
+    @classmethod
+    def from_joda_time_format(cls, pattern: str) -> str | None:
+        """Return the canonical format, or None for an unsupported Joda pattern."""
+        if (
+            "'" in pattern
+            or "%" in pattern
+            or any(
+                f.group() not in cls.JODA_TIME_MAPPING for f in cls.JODA_FIELD_RE.finditer(pattern)
+            )
+        ):
+            return None
+        return format_time(pattern, cls.JODA_TIME_MAPPING, cls.JODA_TIME_TRIE)
 
     # https://github.com/trinodb/trino/issues/17
     # https://github.com/trinodb/trino/issues/12289

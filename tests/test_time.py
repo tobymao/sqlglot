@@ -6,7 +6,7 @@ from sqlglot.dialects.dialect import Dialect, Dialects
 from sqlglot.generators.hive import CANONICAL_TIME_FORMAT, LAX_TO_NON_PADDED_FORMATS
 from sqlglot.time import format_time, subsecond_precision
 
-KNOWN_CANONICAL_ATOM = re.compile(r"%(?:[mdHIMS]strict|[-:].|[\w%])")
+KNOWN_CANONICAL_ATOM = re.compile(r"%(?:4Y|[mdHIMS]strict|[-:].|[\w%])")
 
 
 class TestTime(unittest.TestCase):

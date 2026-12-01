@@ -13,7 +13,6 @@ from sqlglot.dialects.dialect import (
     date_trunc_to_time,
 )
 from sqlglot.helper import seq_get
-from sqlglot.time import format_time
 from sqlglot.tokens import TokenType
 
 if t.TYPE_CHECKING:
@@ -55,9 +54,6 @@ def _build_from_unixtime(args: list) -> exp.Expr:
     return exp.UnixToTime.from_arg_list(args)
 
 
-# A Joda field is a run of one letter, e.g. yyyy, or seconds with milliseconds
-JODA_FIELD_RE = re.compile(r"ss\.SSS|([A-Za-z])\1*")
-
 # A plain signed decimal, e.g. 6, -1.5 or +.5
 INTERVAL_DECIMAL_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 
@@ -67,23 +63,12 @@ def _build_format_datetime(args: list) -> exp.Expr:
 
     fmt = seq_get(args, 1)
 
-    # Formats with quoted text, a literal % or a field without a mapping are left as is
-    if (
-        len(args) != 2
-        or not (fmt and fmt.is_string and fmt.name)
-        or "'" in fmt.name
-        or "%" in fmt.name
-        or any(f.group(0) not in Presto.JODA_TIME_MAPPING for f in JODA_FIELD_RE.finditer(fmt.name))
-    ):
-        return exp.Anonymous(this="FORMAT_DATETIME", expressions=args)
+    if len(args) == 2 and fmt and fmt.is_string:
+        pattern = Presto.from_joda_time_format(fmt.name)
+        if pattern:
+            return exp.TimeToStr(this=args[0], format=exp.Literal.string(pattern), joda=True)
 
-    return exp.TimeToStr(
-        this=seq_get(args, 0),
-        format=exp.Literal.string(
-            format_time(fmt.name, Presto.JODA_TIME_MAPPING, Presto.JODA_TIME_TRIE)
-        ),
-        joda=True,
-    )
+    return exp.Anonymous(this="FORMAT_DATETIME", expressions=args)
 
 
 def _build_to_char(args: list, dialect: Dialect) -> exp.TimeToStr:

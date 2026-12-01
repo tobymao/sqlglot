@@ -5162,22 +5162,19 @@ class Generator:
         inverse_time_trie: dict | None = None,
     ) -> str | None:
         mapping = inverse_time_mapping or self.dialect.INVERSE_TIME_MAPPING
-        trie = inverse_time_trie or self.dialect.INVERSE_TIME_TRIE
-        fmt = expression.args.get("format")
-        if expression.args.get("joda") and fmt and fmt.is_string:
-            pattern = fmt.name
-            # Apply the explicit width before a composite such as %Y-%m-%d can become %F.
-            if "%4Y" in mapping:
-                pattern = pattern.replace("%Y", "%4Y")
-            if "%-Y" in pattern and "%-Y" not in mapping:
+        pattern = self.sql(expression, "format")
+        if (
+            isinstance(expression, exp.TimeToStr)
+            and "%-Y" not in mapping
+            and "%-Y" in pattern
+            and isinstance(expression.args.get("format"), exp.Literal)
+        ):
+            fallback = format_time(pattern, {"%%": "%%", "%-Y": "%Y"})
+            if fallback and fallback != pattern:
                 self.unsupported("Cannot format an unpadded year, using the padded year instead")
-                pattern = pattern.replace("%-Y", "%Y")
+                pattern = fallback
 
-            literal = fmt.copy()
-            literal.set("this", format_time(pattern, mapping, trie) or "")
-            return self.sql(literal)
-
-        return format_time(self.sql(expression, "format"), mapping, trie)
+        return format_time(pattern, mapping, inverse_time_trie or self.dialect.INVERSE_TIME_TRIE)
 
     def expressions(
         self,

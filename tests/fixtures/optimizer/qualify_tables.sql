@@ -375,3 +375,9 @@ SELECT _1.n FROM C.DB.t _0 MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES 
 # dialect: trino
 SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON m.u = c.k) AS j;
 SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m JOIN c.db.c AS c ON m.u = c.k) AS j;
+
+# title: MATCH_RECOGNIZE keeps table aliases in Snowflake
+# dialect: snowflake
+# canonicalize_table_aliases: true
+SELECT m."S.U" FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT m."S.U" FROM C.DB.t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) m;

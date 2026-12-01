@@ -226,7 +226,7 @@ class Scope:
                 else:
                     self._raw_columns.append(node)
             elif isinstance(node, exp.Table) and not isinstance(node.parent, exp.JoinHint):
-                if _is_semi_or_anti_join_rhs(node):
+                if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._tables.append(node)
@@ -238,12 +238,12 @@ class Scope:
             elif isinstance(node, exp.JoinHint):
                 self._join_hints.append(node)
             elif isinstance(node, exp.MatchRecognize):
-                if _is_semi_or_anti_join_rhs(node):
+                if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._ordered_sources.append(node)
             elif type(node) is exp.Lateral or (isinstance(node, exp.UDTF) and _is_relation(node)):
-                if _is_semi_or_anti_join_rhs(node):
+                if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._udtfs.append(node)
@@ -251,7 +251,7 @@ class Scope:
             elif isinstance(node, exp.CTE):
                 self._ctes.append(node)
             elif _is_derived_table(node) and _is_from_or_join(node):
-                if _is_semi_or_anti_join_rhs(node):
+                if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._derived_tables.append(t.cast(exp.Subquery, node))
@@ -979,16 +979,21 @@ def _is_pattern_column(column: exp.Column) -> bool:
     return node.arg_key in ("measures", "define")
 
 
-def _is_semi_or_anti_join_rhs(node: exp.Expr) -> bool:
+def _is_semi_or_anti_join_rhs(node: exp.Expr, root: exp.Expr) -> bool:
     """
     Determine if `node` is the right-hand side source of a SEMI/ANTI join, whose columns
     are only visible within the join's own ON clause, not the rest of the enclosing scope.
     """
     parent = node.parent
-    while type(parent) is exp.Subquery:
+    while parent is not root and isinstance(
+        parent, (exp.Join, exp.Subquery, exp.Table, exp.MatchRecognize)
+    ):
+        if isinstance(parent, exp.Join) and parent.is_semi_or_anti_join:
+            return True
+
         parent = parent.parent
 
-    return isinstance(parent, exp.Join) and parent.is_semi_or_anti_join
+    return False
 
 
 def _traverse_tables(scope: Scope) -> Iterator[Scope]:

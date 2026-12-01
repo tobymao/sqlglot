@@ -311,24 +311,25 @@ class Resolver:
         match = source.expression
         keys = match.args.get("partition_by") or []
         measures = [measure.this.output_name for measure in match.args.get("measures") or []]
+        unknown = ["*", *measures]
         inputs: list[str] = []
 
         all_rows = match.text("rows").startswith("ALL ROWS")
 
         if all_rows:
             if source.pivots:
-                return []
+                return unknown
 
             resolver = Resolver(source, self.schema)
             for name in source.selected_sources:
                 columns = resolver.get_source_columns(name, only_visible)
                 if not columns or "*" in columns:
-                    return []
+                    return unknown
 
                 inputs.extend(columns)
 
             if len(set(inputs)) != len(inputs):
-                return []
+                return unknown
 
             if order := match.args.get("order"):
                 keys = [*keys, *(ordered.this for ordered in order.expressions)]
@@ -336,18 +337,18 @@ class Resolver:
         if all_rows and self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
             names = [*inputs, *measures]
         elif not all(isinstance(key, exp.Column) for key in keys):
-            return []
+            return unknown
         elif (
             not all_rows
             and self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
             and any(key.table or (key.this.quoted and key.name != key.name.upper()) for key in keys)
         ):
-            return []
+            return unknown
         else:
             leading = [key.name for key in keys]
             names = [*leading, *measures, *(name for name in inputs if name not in leading)]
 
-        return names if all(names) and len(set(names)) == len(names) else []
+        return names if all(names) and len(set(names)) == len(names) else unknown
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:
@@ -390,7 +391,11 @@ class Resolver:
         join_ancestor = column.find_ancestor(exp.Join, exp.Select)
 
         if isinstance(join_ancestor, exp.Join):
-            join_name = join_ancestor.alias_or_name
+            source = join_ancestor.this
+            while isinstance(source, exp.Subquery) and source.is_wrapper:
+                source = source.this
+
+            join_name = source.alias_or_name
             if (
                 join_name in self.scope.selected_sources
                 or join_name in self.scope.semi_or_anti_join_tables

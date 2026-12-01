@@ -1712,8 +1712,14 @@ SELECT x.a AS a, x.b AS b FROM x AS x ANTI JOIN y AS y ON x.b = y.b;
 # title: SEMI JOIN table in parentheses is excluded from the scope
 # dialect: databricks
 # execute: false
-SELECT * FROM x LEFT SEMI JOIN (y) ON x.b = y.b;
-SELECT x.a AS a, x.b AS b FROM x AS x LEFT SEMI JOIN (y AS y) ON x.b = y.b;
+SELECT * FROM x LEFT SEMI JOIN (y) ON a = c;
+SELECT x.a AS a, x.b AS b FROM x AS x LEFT SEMI JOIN (y AS y) ON x.a = y.c;
+
+# title: SEMI JOIN tables joined in parentheses are excluded from the scope
+# dialect: databricks
+# execute: false
+SELECT * FROM x LEFT SEMI JOIN (y JOIN z ON y.b = z.b) ON x.b = y.b;
+SELECT x.a AS a, x.b AS b FROM x AS x LEFT SEMI JOIN (y AS y JOIN z AS z ON y.b = z.b) ON x.b = y.b;
 
 # title: SEMI JOIN alias shadows a struct column only in its own ON clause
 # dialect: duckdb
@@ -2116,3 +2122,17 @@ SELECT * FROM T AS T PIVOT(SUM(T.AMT) FOR T.U IN (1 AS K)) AS _0 MATCH_RECOGNIZE
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
 SELECT M.U AS U, M.TS AS TS, M.AMT AS AMT, M.CL AS CL FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES CLASSIFIER() AS CL ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS AMT > 0) M;
+
+# title: MATCH_RECOGNIZE joined in parentheses on the right side of a SEMI join
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM c LEFT SEMI JOIN (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c2 ON m.u = c2.u) ON k = amt;
+SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c2 AS c2 ON m.u = c2.u) ON c.k = m.amt;
+
+# title: MATCH_RECOGNIZE measures resolve when its other output columns are unknown
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT n FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;

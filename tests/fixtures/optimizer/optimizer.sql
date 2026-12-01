@@ -1895,3 +1895,26 @@ MATCH_RECOGNIZE (
   DEFINE
     "P" AS "b" > 0
 ) "m";
+
+# title: MATCH_RECOGNIZE subquery on the right side of a join is not merged
+# dialect: databricks
+# execute: false
+SELECT q.n FROM x CROSS JOIN (SELECT m.n FROM y MATCH_RECOGNIZE (ORDER BY b MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS b > 0) AS m) AS q;
+WITH `q` AS (
+  SELECT
+    `m`.`n` AS `n`
+  FROM `y` AS `y`
+  MATCH_RECOGNIZE (
+    ORDER BY
+      `b`
+    MEASURES
+      COUNT(*) AS `n`
+    PATTERN (p+)
+    DEFINE
+      `P` AS `b` > 0
+  ) `m`
+)
+SELECT
+  `q`.`n` AS `n`
+FROM `x` AS `x`
+CROSS JOIN `q` AS `q`;

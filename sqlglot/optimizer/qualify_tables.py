@@ -50,6 +50,14 @@ def qualify_tables(
     dialect = Dialect.get_or_raise(dialect)
     next_alias_name = name_sequence("_")
 
+    # Snowflake names the output of `PARTITION BY s.u` "S.U", so renaming `s` would rename that column
+    if (
+        canonicalize_table_aliases
+        and dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
+        and expression.find(exp.MatchRecognize)
+    ):
+        canonicalize_table_aliases = False
+
     if db := db or None:
         db = exp.parse_identifier(db, dialect=dialect)
         db.meta["is_table"] = True

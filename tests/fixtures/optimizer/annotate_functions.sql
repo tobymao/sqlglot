@@ -7474,7 +7474,7 @@ APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIMESTAMP_NS), [0.5, 0.9]);
 TIMESTAMP[];
 
 # dialect: duckdb
-APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIME_NS), 0.5);
+APPROX_QUANTILE(TIME_NS '01:02:03.123456789', 0.5);
 TIME_NS;
 
 # dialect: duckdb

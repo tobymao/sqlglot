@@ -960,7 +960,8 @@ class BigQueryGenerator(generator.Generator):
         # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
         # zoneless side in the session time zone. When both sides' types are known, e.g. from
         # annotate_types, the DATETIME side is cast to TIMESTAMP, which BigQuery reads as UTC.
-        left, right = expression.left, expression.right
+        # Read from args, since some generated comparisons have a plain string operand
+        left, right = expression.args.get("this"), expression.args.get("expression")
         if (
             issubclass(type(expression), exp.Predicate)
             and isinstance(left, exp.Expr)

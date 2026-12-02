@@ -295,9 +295,8 @@ class Resolver:
             else:
                 column_aliases = []
 
-            # With unknown MATCH_RECOGNIZE output the aliases cannot be placed, e.g. m(k) names only
-            # the first of two keys in MATCH_RECOGNIZE (PARTITION BY x + 1, y + 1 ...) AS m(k)
-            if column_aliases and not (isinstance(node, exp.MatchRecognize) and "*" in columns):
+            # MATCH_RECOGNIZE places its own alias list, since its output is not always known
+            if column_aliases and not isinstance(node, exp.MatchRecognize):
                 # If the source's columns are aliased, their aliases shadow the corresponding column names.
                 # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
                 columns = [
@@ -336,24 +335,28 @@ class Resolver:
             if order := match.args.get("order"):
                 keys = [*keys, *(ordered.this for ordered in order.expressions)]
 
-        if all_rows and self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
+        if not all_rows:
+            names = [*(self._match_recognize_key_name(key) for key in keys), *measures]
+        elif self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
             names = [*inputs, *measures]
-        elif not all(isinstance(key, exp.Column) for key in keys):
-            return unknown
-        elif (
-            not all_rows
-            and self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
-            and any(
-                key.table or (key.this.quoted and self.dialect.case_sensitive(key.name))
-                for key in keys
-            )
-        ):
-            return unknown
-        else:
+        elif all(isinstance(key, exp.Column) for key in keys):
             leading = [key.name for key in keys]
             names = [*leading, *measures, *(name for name in inputs if name not in leading)]
+        else:
+            return unknown
 
-        return names
+        aliases = match.alias_column_names
+        return [alias or name for name, alias in itertools.zip_longest(names, aliases)]
+
+    def _match_recognize_key_name(self, key: exp.Expr) -> str:
+        """The output name of a ONE ROW PER MATCH key, or `*` when it is not the column's name."""
+        if not isinstance(key, exp.Column) or (
+            self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
+            and (key.table or (key.this.quoted and self.dialect.case_sensitive(key.name)))
+        ):
+            return "*"
+
+        return key.name
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:

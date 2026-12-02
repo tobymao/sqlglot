@@ -2178,7 +2178,7 @@ SELECT M.A AS A, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY T
 SELECT * FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
 SELECT m.a AS a, m.b AS b, m.n AS n, m.c AS c FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) m;
 
-# title: MATCH_RECOGNIZE column alias list is not applied to unknown output columns
+# title: MATCH_RECOGNIZE column alias list for some of the unknown output columns keeps the star
 # dialect: snowflake
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
@@ -2205,3 +2205,87 @@ SELECT s.v AS v FROM c AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOG
 # schema: {"t": {"u": "INT", "ts": "INT", "s": "STRUCT<f INT>"}}
 SELECT s.f, n FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS ts > 0);
 SELECT _0.s.f AS f, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS ts > 0) _0;
+
+# title: MATCH_RECOGNIZE column alias list names a computed partition key
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT first_key, n FROM t MATCH_RECOGNIZE (PARTITION BY u + 1, ts + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) AS m(first_key);
+SELECT M.FIRST_KEY AS FIRST_KEY, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1, TS + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a) DEFINE A AS TRUE) M(FIRST_KEY);
+
+# title: MATCH_RECOGNIZE column alias list for every output column expands the star
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS TRUE) AS m(k, renamed);
+SELECT M.K AS K, M.RENAMED AS RENAMED FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS TRUE) M(K, RENAMED);
+
+# title: MATCH_RECOGNIZE partition key keeps its name next to a computed one
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT ts, n FROM t MATCH_RECOGNIZE (PARTITION BY u + 1, ts ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) AS m;
+SELECT M.TS AS TS, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1, TS ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a) DEFINE A AS TRUE) M;
+
+# title: MATCH_RECOGNIZE without an alias: the input's name reads the clause before an outer source
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) WHERE s.u = 1);
+SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE _0.u = 1);
+
+# title: MATCH_RECOGNIZE with an alias: the input's name reads the outer source
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m WHERE s.u = 5);
+SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) m WHERE s.u = 5);
+
+# title: MATCH_RECOGNIZE without an alias: the input's name reads a column before a struct field
+# dialect: databricks
+# execute: false
+# schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
+SELECT s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
+SELECT _0.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
+
+# title: MATCH_RECOGNIZE without an alias: struct field through the input's name
+# dialect: databricks
+# execute: false
+# schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
+SELECT s.s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
+SELECT _0.s.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
+
+# title: MATCH_RECOGNIZE without an alias: Trino reads the struct field
+# dialect: trino
+# execute: false
+# schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
+SELECT s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
+SELECT _0.s.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
+
+# title: MATCH_RECOGNIZE without an alias over unknown input columns: the input's name reads the clause
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT s.u FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias over unknown input columns: an outer source's name reads the outer source
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) WHERE s.u = 1);
+SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE s.u = 1);
+
+# title: MATCH_RECOGNIZE without an alias: another outer source's column stays with the outer source
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT c2.w FROM c2 WHERE EXISTS (SELECT 1 FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) WHERE c2.u = 5);
+SELECT c2.w AS w FROM c2 AS c2 WHERE EXISTS(SELECT 1 AS `1` FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE c2.u = 5);
+
+# title: MATCH_RECOGNIZE column alias list over unknown input columns keeps the star
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a, b, c, d);
+SELECT * FROM ZZ AS ZZ MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A, B, C, D);

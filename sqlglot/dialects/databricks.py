@@ -15,6 +15,7 @@ from sqlglot.typing.databricks import EXPRESSION_METADATA
 class Databricks(Spark):
     SAFE_DIVISION = False
     COPY_PARAMS_ARE_CSV = False
+    MATCH_RECOGNIZE_EXPOSES_INPUT_NAMES = True
     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
 
     COERCES_TO = defaultdict(set, deepcopy(TypeAnnotator.COERCES_TO))

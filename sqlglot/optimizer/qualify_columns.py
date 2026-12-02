@@ -90,6 +90,7 @@ def qualify_columns(
         resolver = Resolver(scope, schema)
 
         _qualify_comprehensions(scope, resolver)
+        _qualify_match_recognize_input_names(scope, resolver)
 
         _pop_table_column_aliases(scope.ctes)
         _pop_table_column_aliases(scope.derived_tables)
@@ -1121,6 +1122,41 @@ def _get_outer_column_table(column: exp.Column, resolver: Resolver) -> exp.Ident
         shadowing_sources.update(source_columns)
 
     return None
+
+
+def _qualify_match_recognize_input_names(scope: Scope, resolver: Resolver) -> None:
+    """
+    Databricks also accepts the input's name for the output of a MATCH_RECOGNIZE without an
+    alias, and prefers it to a struct column or an outer source of that name whenever the
+    clause outputs the column, e.g. `t.u` in SELECT t.u FROM t MATCH_RECOGNIZE (PARTITION BY u ...)
+    """
+    for match_scope in scope.match_recognize_scopes:
+        match = match_scope.expression
+        input_names = match.meta_get("input_names")
+        if not input_names:
+            continue
+
+        columns = resolver.get_source_columns(match.alias)
+        for column in scope.external_columns:
+            # The qualifier is the first part, e.g. `s` in both s.u and s.s.f
+            qualifier, *rest = column.parts
+            if (
+                rest
+                and qualifier.name in input_names
+                and (
+                    rest[0].name in columns
+                    or (
+                        "*" in columns
+                        and not any(
+                            qualifier.name in outer.scope.selected_sources
+                            for outer in resolver.outer_resolvers()
+                        )
+                    )
+                )
+            ):
+                qualifier.replace(match.args["alias"].this.copy())
+
+        scope.clear_column_cache()
 
 
 def _qualify_columns(

@@ -574,6 +574,12 @@ class Dialect(metaclass=_Dialect):
     `PARTITION BY "u"`.
     """
 
+    MATCH_RECOGNIZE_EXPOSES_INPUT_NAMES = False
+    """
+    Whether the output of MATCH_RECOGNIZE without an alias can still be qualified with the name of
+    its input, e.g. Databricks accepts `SELECT t.u FROM t MATCH_RECOGNIZE (PARTITION BY u ...)`.
+    """
+
     PREFER_CTE_ALIAS_COLUMN = False
     """
     Some dialects, such as Snowflake, allow you to reference a CTE column alias in the

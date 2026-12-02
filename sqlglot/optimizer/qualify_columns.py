@@ -200,14 +200,16 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
 
 
 def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
-    if not dialect.PSEUDOCOLUMNS:
+    pseudocolumns = dialect.PSEUDOCOLUMNS
+    if not pseudocolumns:
         return
 
     has_pseudocolumns = False
     scope_expression = scope.expression
 
     for column in scope.columns:
-        if dialect.is_pseudocolumn(column, scope_expression):
+        name = column.name.upper()
+        if name in pseudocolumns and dialect.pseudocolumn_in_scope(name, column, scope_expression):
             column.replace(exp.Pseudocolumn(**column.args))
             has_pseudocolumns = True
 

@@ -64,14 +64,13 @@ class Oracle(Dialect):
 
     DEFAULT_PROJECTION_NAMES = {exp.CurrentUser: "USER", exp.CurrentUserId: "UID"}
 
-    def is_pseudocolumn(self, column: exp.Column, query: exp.Expr) -> bool:
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
         identifier = column.this
         if not isinstance(identifier, exp.Identifier):
             return False
-        name = identifier.name if identifier.quoted else identifier.name.upper()
         if name in self.CONNECT_BY_PSEUDOCOLUMNS:
             return bool(query.args.get("connect")) and not column.table and not identifier.quoted
-        return name in self.PSEUDOCOLUMNS
+        return not identifier.quoted or identifier.name == name
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # Disable quoting for pseudocolumns as it may break queries e.g

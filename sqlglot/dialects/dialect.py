@@ -1227,7 +1227,7 @@ class Dialect(metaclass=_Dialect):
         return self.COLUMN_ALIAS_PRECEDENCE.get(type(clause), AliasPrecedence.ALIAS)
 
     def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
-        """Whether a name from PSEUDOCOLUMNS can refer to a pseudocolumn in this query block."""
+        """Whether a name from PSEUDOCOLUMNS refers to a pseudocolumn in the current query scope."""
         return name != "LEVEL" or bool(query.args.get("connect"))
 
     def normalize_identifier(self, expression: E) -> E:

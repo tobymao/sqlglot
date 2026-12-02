@@ -389,6 +389,8 @@ EXPRESSION_METADATA = {
             exp.ManhattanDistance,
             exp.MonthsBetween,
             exp.Normal,
+            exp.StX,
+            exp.StY,
         }
     },
     exp.Kurtosis: {"annotator": _annotate_kurtosis},

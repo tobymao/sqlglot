@@ -59,6 +59,16 @@ FIRST_ARG_TYPED = (
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 
 
+def _is_timestamp(expression: exp.Expr) -> bool:
+    node = expression
+    while isinstance(node, FIRST_ARG_TYPED):
+        node = node.this
+    # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
+    if isinstance(node, exp.TimeStrToTime):
+        return bool(node.args.get("zone"))
+    return isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
+
+
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
     if not expression.find_ancestor(exp.From, exp.Join):
         return self.values_sql(expression)
@@ -509,7 +519,6 @@ class BigQueryGenerator(generator.Generator):
         exp.CountIf: rename_func("COUNTIF"),
         exp.Create: _create_sql,
         exp.CTE: transforms.preprocess([_pushdown_cte_column_names]),
-        exp.DateDiff: lambda self, e: self.func("DATE_DIFF", e.this, e.expression, unit_to_var(e)),
         exp.DateFromParts: rename_func("DATE"),
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
@@ -862,28 +871,38 @@ class BigQueryGenerator(generator.Generator):
     def dateadd_sql(self, expression: exp.DateAdd | exp.DateSub) -> str:
         kind = "SUB" if isinstance(expression, exp.DateSub) else "ADD"
         this = expression.this
-        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR"):
-            node = this
-            while isinstance(node, FIRST_ARG_TYPED):
-                node = node.this
-            # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
-            if (
-                node.args.get("zone")
-                if isinstance(node, exp.TimeStrToTime)
-                else isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
-            ):
-                # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
-                shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
-                    this=exp.TsOrDsToDatetime(this=this),
-                    expression=expression.expression,
-                    unit=expression.unit,
-                )
-                return self.func("TIMESTAMP", shifted)
+        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR") and _is_timestamp(this):
+            # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
+            shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
+                this=exp.TsOrDsToDatetime(this=this),
+                expression=expression.expression,
+                unit=expression.unit,
+            )
+            return self.func("TIMESTAMP", shifted)
 
         return date_add_interval_sql("DATE", kind)(self, expression)
 
     def datesub_sql(self, expression: exp.DateSub) -> str:
         return self.dateadd_sql(expression)
+
+    def datediff_sql(self, expression: exp.DateDiff) -> str:
+        this = expression.this
+        expr = expression.expression
+        if isinstance(expression.unit, exp.WeekStart) or expression.text("unit") in (
+            "WEEK",
+            "ISOWEEK",
+            "MONTH",
+            "QUARTER",
+            "YEAR",
+            "ISOYEAR",
+        ):
+            # TIMESTAMP diffs only take units up to DAY, so diff the UTC DATETIMEs instead
+            if _is_timestamp(this):
+                this = exp.TsOrDsToDatetime(this=this)
+            if _is_timestamp(expr):
+                expr = exp.TsOrDsToDatetime(this=expr)
+
+        return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
 
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
         self._warn_unsupported_arg(expression, "century_from_zero")

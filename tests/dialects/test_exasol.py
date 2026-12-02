@@ -620,11 +620,17 @@ class TestExasol(Validator):
                 )
 
             with self.subTest(f"Testing {unit}S_BETWEEN"):
+                # BigQuery diffs a TIMESTAMP as a DATETIME for units longer than DAY
+                now = (
+                    "DATETIME(CURRENT_TIMESTAMP())"
+                    if unit in ("WEEK", "MONTH", "YEAR")
+                    else "CURRENT_TIMESTAMP()"
+                )
                 self.validate_all(
                     f"SELECT {unit}S_BETWEEN(TIMESTAMP '2000-02-28 00:00:00', CURRENT_TIMESTAMP)",
                     write={
                         "exasol": f"SELECT {unit}S_BETWEEN(CAST('2000-02-28 00:00:00' AS TIMESTAMP), CURRENT_TIMESTAMP())",
-                        "bigquery": f"SELECT DATE_DIFF(CAST('2000-02-28 00:00:00' AS DATETIME), CURRENT_TIMESTAMP(), {unit})",
+                        "bigquery": f"SELECT DATE_DIFF(CAST('2000-02-28 00:00:00' AS DATETIME), {now}, {unit})",
                         "duckdb": f"SELECT DATE_DIFF('{unit}', CURRENT_TIMESTAMP, CAST('2000-02-28 00:00:00' AS TIMESTAMP))",
                         "presto": f"SELECT DATE_DIFF('{unit}', CURRENT_TIMESTAMP, CAST('2000-02-28 00:00:00' AS TIMESTAMP))",
                         "redshift": f"SELECT DATEDIFF({unit}, GETDATE(), CAST('2000-02-28 00:00:00' AS TIMESTAMP))",

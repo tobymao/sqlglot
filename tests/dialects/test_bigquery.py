@@ -320,6 +320,61 @@ class TestBigQuery(Validator):
             "SELECT DATE_ADD(TIMESTAMP_SUB(CURRENT_DATETIME(), INTERVAL '1' HOUR), INTERVAL '1' MONTH)"
         )
 
+    def test_date_diff_timestamp(self):
+        # DATE_DIFF only takes units up to DAY for TIMESTAMPs, so longer ones diff the DATETIMEs
+        for unit in ("WEEK", "MONTH", "QUARTER", "YEAR"):
+            with self.subTest(unit):
+                self.validate_all(
+                    f"SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATETIME(CAST(t AS TIMESTAMP)), {unit})",
+                    read={
+                        "trino": f"SELECT DATE_DIFF('{unit.lower()}', CAST(t AS TIMESTAMP WITH TIME ZONE), NOW())"
+                    },
+                )
+        for unit in ("WEEK(MONDAY)", "ISOWEEK", "ISOYEAR"):
+            with self.subTest(unit):
+                self.validate_identity(
+                    f"SELECT DATE_DIFF(CURRENT_TIMESTAMP(), TIMESTAMP_SECONDS(t), {unit})",
+                    f"SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATETIME(TIMESTAMP_SECONDS(t)), {unit})",
+                )
+        self.validate_identity(
+            "SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATETIME(TIMESTAMP_SECONDS(t)), MONTH)"
+        )
+
+        self.validate_all(
+            "SELECT DATE_DIFF(DATETIME((TIMESTAMP(DATETIME(CAST((TIMESTAMP_TRUNC(CAST(t AS DATETIME), MONTH)) AS TIMESTAMP), 'America/Los_Angeles')))), DATETIME((TIMESTAMP(DATETIME(CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), 'America/Los_Angeles')))), MONTH)",
+            read={
+                "trino": "SELECT DATE_DIFF('month', (NOW() AT TIME ZONE 'America/Los_Angeles'), ((DATE_TRUNC('MONTH', CAST(t AS TIMESTAMP))) AT TIME ZONE 'America/Los_Angeles'))",
+            },
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), CAST(t AS DATE), MONTH)",
+            read={"trino": "SELECT DATE_DIFF('month', CAST(t AS DATE), NOW())"},
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), t, MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, t, CURRENT_TIMESTAMP())"},
+        )
+        expression = annotate_types(
+            self.parse_one("SELECT DATE_DIFF(t.a, t.b, MONTH) FROM t"),
+            schema={"t": {"a": "TIMESTAMP", "b": "TIMESTAMP"}},
+            dialect="bigquery",
+        )
+        self.assertEqual(
+            expression.sql("bigquery"),
+            "SELECT DATE_DIFF(DATETIME(t.a), DATETIME(t.b), MONTH) FROM t",
+        )
+
+        # DATE and DATETIME arguments, units up to DAY and unknown types are left as they are
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(s AS DATETIME), CAST(t AS DATETIME), MONTH)",
+            read={"trino": "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP), CAST(s AS TIMESTAMP))"},
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(CURRENT_TIMESTAMP(), CAST(t AS TIMESTAMP), DAY)",
+            read={"trino": "SELECT DATE_DIFF('day', CAST(t AS TIMESTAMP WITH TIME ZONE), NOW())"},
+        )
+        self.validate_identity("SELECT DATE_DIFF(s, t, MONTH)")
+
     def test_bigquery(self):
         # Presto's SHA512 takes VARBINARY, so annotated string args are wrapped in TO_UTF8
         expr = self.parse_one("SELECT SHA512('foo')")

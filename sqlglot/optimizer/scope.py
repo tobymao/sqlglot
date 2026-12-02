@@ -243,7 +243,8 @@ class Scope:
 
                 self._ordered_sources.append(node)
             elif type(node) is exp.Lateral or (
-                isinstance(node, exp.UDTF) and isinstance(node.parent, (exp.From, exp.Join))
+                isinstance(node, exp.UDTF)
+                and isinstance(node.parent, (exp.From, exp.Join, exp.MatchRecognize))
             ):
                 if _is_semi_or_anti_join_rhs(node, self.expression):
                     self._semi_anti_join_tables.add(node.alias_or_name)

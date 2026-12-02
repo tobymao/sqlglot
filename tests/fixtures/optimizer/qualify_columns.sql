@@ -2171,3 +2171,9 @@ SELECT M.A AS A, M.B AS B FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY T
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a);
 SELECT M.A AS A, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A);
+
+# title: MATCH_RECOGNIZE over VALUES keeps every input column with ALL ROWS PER MATCH
+# dialect: databricks
+# execute: false
+SELECT * FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.a AS a, m.b AS b, m.n AS n, m.c AS c FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) m;

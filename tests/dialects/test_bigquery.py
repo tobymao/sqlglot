@@ -1019,13 +1019,21 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
-            "SELECT TIMESTAMP(dt, tz) FROM t",
-            write={"duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE tz FROM t"},
+            "SELECT TIMESTAMP(DATETIME '2024-01-15 12:00:00', tz) FROM (SELECT '+05:30' AS tz)",
+            write={
+                "duckdb": "SELECT CAST('2024-01-15 12:00:00' AS TIMESTAMP) AT TIME ZONE "
+                r"REGEXP_REPLACE(tz, '^(?:UTC)?([+-])', 'GMT\1') FROM (SELECT '+05:30' AS tz)"
+            },
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP(dt, '-03:30') FROM t",
+            write={"duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE 'GMT-03:30' FROM t"},
         )
         self.validate_all(
             "SELECT TIMESTAMP(dt, CONCAT('America/', city)) FROM t",
             write={
-                "duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE ('America/' || city) FROM t"
+                "duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE "
+                r"REGEXP_REPLACE('America/' || city, '^(?:UTC)?([+-])', 'GMT\1') FROM t"
             },
         )
         self.validate_all(

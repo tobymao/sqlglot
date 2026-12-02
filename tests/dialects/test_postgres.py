@@ -2253,6 +2253,20 @@ FROM json_data, field_ids""",
         ):
             self.validate_all(sql, write={"doris": UnsupportedError})
 
+    def test_struct(self):
+        self.validate_identity("WITH t AS (SELECT 7 AS struct) SELECT STRUCT(t) FROM t")
+
+        self.validate_all(
+            "SELECT ROW(1, 2)",
+            read={
+                "bigquery": "SELECT STRUCT(1 AS x, 2 AS y)",
+                "clickhouse": "SELECT tuple(1, 2)",
+                "duckdb": "SELECT {'x': 1, 'y': 2}",
+                "spark": "SELECT NAMED_STRUCT('x', 1, 'y', 2)",
+                "trino": "SELECT ROW(1, 2)",
+            },
+        )
+
     def test_array_offset(self):
         with self.assertLogs(helper_logger) as cm:
             self.validate_all(

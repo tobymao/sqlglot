@@ -676,6 +676,15 @@ class PostgresGenerator(generator.Generator):
 
         return f"{func_name}{inline_array_sql(self, expression)}"
 
+    def struct_sql(self, expression: exp.Struct) -> str:
+        return self.func(
+            "ROW",
+            *[
+                e.expression if isinstance(e, exp.PropertyEQ) else e.unalias()
+                for e in expression.expressions
+            ],
+        )
+
     def computedcolumnconstraint_sql(self, expression: exp.ComputedColumnConstraint) -> str:
         return f"GENERATED ALWAYS AS ({self.sql(expression, 'this')}) STORED"
 

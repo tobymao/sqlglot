@@ -3889,6 +3889,27 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             exp.DataType.build("DOUBLE"),
         )
 
+    def test_mysql_family_integer_overflow(self):
+        # Rejected literals have no result type. For DECIMAL results, only the base
+        # type is inferred until parameterized decimal coercion is supported.
+        for dialect, sql, expected in (
+            ("mysql", str(2**64), exp.DType.DECIMAL),
+            ("singlestore", str(2**64), exp.DType.DECIMAL),
+            ("mysql", "-9223372036854775809", exp.DType.DECIMAL),
+            ("singlestore", "-9223372036854775809", exp.DType.DECIMAL),
+            ("mysql", "-(9223372036854775809)", exp.DType.DECIMAL),
+            ("singlestore", "-(9223372036854775809)", exp.DType.BIGINT),
+            ("mysql", "-(-2147483648)", exp.DType.DECIMAL),
+            ("mysql", "-(-0)", exp.DType.BIGINT),
+            ("doris", str(2**127), exp.DType.UNKNOWN),
+            ("starrocks", str(2**127), exp.DType.UNKNOWN),
+            ("starrocks", str(2**127 + 1), exp.DType.DECIMAL),
+            ("starrocks", f"-(-{2**127})", exp.DType.UNKNOWN),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                result = annotate_types(parse_one(sql, dialect=dialect), dialect=dialect)
+                self.assertTrue(result.is_type(expected), result.type)
+
     def test_annotate_types_reuse(self):
         annotator = TypeAnnotator(MappingSchema())
         # Discard each result while retaining the annotator to exercise address reuse.

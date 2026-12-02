@@ -42,10 +42,15 @@ def annotate_signed_integer_literal(
     return self._annotate_unary(expression)
 
 
-def annotate_negated_literal(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
+def annotate_negated_literal(
+    self: TypeAnnotator, expression: exp.Neg, *promote_to_bigint: exp.DType
+) -> exp.Expr:
     if isinstance(expression.this, exp.Literal):
         return annotate_signed_integer_literal(self, expression)
-    return self._annotate_unary(expression)
+    self._annotate_unary(expression)
+    if promote_to_bigint and expression.is_type(*promote_to_bigint):
+        return self._set_type(expression, exp.DType.BIGINT)
+    return expression
 
 
 def annotate_by_numeric_arg(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:

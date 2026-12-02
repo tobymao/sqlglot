@@ -7,6 +7,7 @@ class TestSingleStore(Validator):
     dialect = "singlestore"
 
     def test_singlestore(self):
+        self.validate_identity("SELECT -+9223372036854775809, +-9223372036854775809")
         ast = parse_one(
             "SELECT id AS my_id FROM data WHERE my_id = 1 GROUP BY my_id HAVING my_id = 1",
             dialect=self.dialect,

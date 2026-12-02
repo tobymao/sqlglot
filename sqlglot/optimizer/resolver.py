@@ -295,7 +295,9 @@ class Resolver:
             else:
                 column_aliases = []
 
-            if column_aliases:
+            # With unknown MATCH_RECOGNIZE output the aliases cannot be placed, e.g. m(k) names only
+            # the first of two keys in MATCH_RECOGNIZE (PARTITION BY x + 1, y + 1 ...) AS m(k)
+            if column_aliases and not (isinstance(node, exp.MatchRecognize) and "*" in columns):
                 # If the source's columns are aliased, their aliases shadow the corresponding column names.
                 # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
                 columns = [

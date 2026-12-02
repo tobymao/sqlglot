@@ -570,7 +570,8 @@ class Dialect(metaclass=_Dialect):
     MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT = False
     """
     Whether MATCH_RECOGNIZE with ONE ROW PER MATCH names a PARTITION BY column after the key as
-    written, e.g. Snowflake outputs `S.U` for `PARTITION BY s.u` and `"U"` for `PARTITION BY "u"`.
+    written, e.g. Snowflake outputs `S.U` for `PARTITION BY s.u` and `"u"`, quotes included, for
+    `PARTITION BY "u"`.
     """
 
     PREFER_CTE_ALIAS_COLUMN = False

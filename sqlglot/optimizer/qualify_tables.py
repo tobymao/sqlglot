@@ -161,7 +161,17 @@ def qualify_tables(
                 _set_alias(pivot, canonical_aliases)
 
         for match_scope in scope.match_recognize_scopes:
-            _set_alias(match_scope.expression, canonical_aliases, scope=scope)
+            match = match_scope.expression
+            has_alias = bool(match.alias)
+            _set_alias(match, canonical_aliases, scope=scope)
+
+            # Databricks also accepts the input's name for the output of a clause without an
+            # alias, e.g. SELECT t.u FROM t MATCH_RECOGNIZE (...)
+            if not has_alias:
+                for column in scope.external_columns:
+                    name = column.table
+                    if name in match_scope.selected_sources and not _is_outer_source(scope, name):
+                        column.set("table", match.args["alias"].this.copy())
 
         table_aliases = {}
 
@@ -272,6 +282,16 @@ def qualify_tables(
                 column.set("table", exp.to_identifier(canonical_table))
 
     return expression
+
+
+def _is_outer_source(scope: Scope, name: str) -> bool:
+    """Whether `name` is a source of one of the outer scopes a correlated subquery can reference."""
+    while scope.can_be_correlated and scope.parent:
+        scope = scope.parent
+        if name in scope.selected_sources:
+            return True
+
+    return False
 
 
 def _expand_join_construct(derived_table: exp.Subquery) -> bool:

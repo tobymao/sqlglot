@@ -1165,22 +1165,17 @@ def walk_in_scope(
 
         yield node
 
-        # Only Selectables (CTEs, Queries and MATCH_RECOGNIZE) can start child scopes; checking that
-        # first lets all other nodes (the vast majority) skip the rest of the boundary checks.
+        # Only CTEs, Queries and MATCH_RECOGNIZE can start child scopes; checking that first lets
+        # all other nodes (the vast majority) skip the rest of the boundary checks.
         if (
             node is not expression
-            and isinstance(node, exp.Selectable)
+            and isinstance(node, (exp.CTE, exp.Query, exp.MatchRecognize))
             and (
                 isinstance(node, (exp.CTE, exp.MatchRecognize))
                 or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
-                or (
-                    isinstance(node, exp.Query)
-                    and (
-                        isinstance(node.parent, exp.Lateral)
-                        or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
-                    )
-                )
+                or isinstance(node.parent, exp.Lateral)
+                or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
                 or isinstance(node, exp.UNWRAPPED_QUERIES)
             )
         ):

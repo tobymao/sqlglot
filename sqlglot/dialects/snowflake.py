@@ -116,6 +116,9 @@ class Snowflake(Dialect):
 
     PSEUDOCOLUMNS = {"LEVEL"}
 
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+        return name != "LEVEL" or bool(query.args.get("connect"))
+
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # This disables quoting DUAL in SELECT ... FROM DUAL, because Snowflake treats an
         # unquoted DUAL keyword in a special way and does not map it to a user-defined table

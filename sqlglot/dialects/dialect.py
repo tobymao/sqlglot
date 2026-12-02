@@ -1228,7 +1228,7 @@ class Dialect(metaclass=_Dialect):
 
     def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
         """Whether a name from PSEUDOCOLUMNS refers to a pseudocolumn in the current query scope."""
-        return name != "LEVEL" or bool(query.args.get("connect"))
+        return True
 
     def normalize_identifier(self, expression: E) -> E:
         """

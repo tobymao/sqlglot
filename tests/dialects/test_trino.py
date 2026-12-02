@@ -287,6 +287,13 @@ class TestTrino(Validator):
 
     def test_format_datetime(self):
         self.validate_all(
+            "FORMAT_DATETIME(t, 'y-MM-dd HH:mm:ss.SSS Z')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y-%m-%d %H:%M:%E3S %z', t)",
+                "trino": "FORMAT_DATETIME(t, 'y-MM-dd HH:mm:ss.SSS Z')",
+            },
+        )
+        self.validate_all(
             "FORMAT_DATETIME(t, 'yyyy-MM-dd HH:mm:ss.SSS')",
             write={
                 "bigquery": "FORMAT_DATE('%F %H:%M:%E3S', t)",
@@ -360,11 +367,12 @@ class TestTrino(Validator):
             "SSS",
             "ss.SSSSSS",
             "HH:mm z",
-            "HH:mm Z",
-            "y-MM-dd HH:mm:ss.SSS Z",
+            "HH:mm ZZ",
+            "HH:mm ZZZ",
         ):
             with self.subTest(fmt=fmt):
-                self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")
+                expression = self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")
+                self.assertIsInstance(expression, exp.Anonymous)
 
     def test_decimal_beyond_numeric_range(self):
         # BigQuery's NUMERIC holds at most 29 integer digits and 9 fractional digits

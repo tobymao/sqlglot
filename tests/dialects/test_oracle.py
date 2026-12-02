@@ -1392,6 +1392,45 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
             'WITH "T" AS (SELECT 1 AS "COL") SELECT "T"."COL" AS "COL", ROWID AS "ROWID" FROM "T" "T" WHERE ROWNUM = 1',
         )
 
+        schema = {"dual": {"dummy": "VARCHAR"}}
+        ast = self.validate_identity("SELECT dummy, ORA_ROWSCN FROM dual WHERE ORA_ROWSCN > 0")
+        self.assertEqual(
+            qualify(ast, schema=schema, dialect="oracle").sql("oracle"),
+            'SELECT "DUAL"."DUMMY" AS "DUMMY", ORA_ROWSCN AS "ORA_ROWSCN" '
+            'FROM "DUAL" "DUAL" WHERE ORA_ROWSCN > 0',
+        )
+
+        for connect in ("", " CONNECT BY LEVEL <= 1"):
+            with self.subTest(connect=connect):
+                ast = self.validate_identity(
+                    'SELECT h.CONNECT_BY_ISLEAF, "CONNECT_BY_ISCYCLE" FROM ('
+                    "SELECT CONNECT_BY_ISLEAF, CONNECT_BY_ISCYCLE FROM dual "
+                    f"CONNECT BY NOCYCLE PRIOR dummy = dummy) h{connect}"
+                )
+                self.assertEqual(
+                    qualify(ast, schema=schema, dialect="oracle").sql("oracle"),
+                    'SELECT "H"."CONNECT_BY_ISLEAF" AS "CONNECT_BY_ISLEAF", '
+                    '"H"."CONNECT_BY_ISCYCLE" AS "CONNECT_BY_ISCYCLE" FROM ('
+                    'SELECT CONNECT_BY_ISLEAF AS "CONNECT_BY_ISLEAF", '
+                    'CONNECT_BY_ISCYCLE AS "CONNECT_BY_ISCYCLE" FROM "DUAL" "DUAL" '
+                    f'CONNECT BY NOCYCLE PRIOR "DUAL"."DUMMY" = "DUAL"."DUMMY") "H"{connect}',
+                )
+
+    def test_user_and_uid(self):
+        self.validate_all(
+            "SELECT USER, UID",
+            read={"redshift": "SELECT CURRENT_USER, CURRENT_USER_ID"},
+            write={"redshift": "SELECT CURRENT_USER, CURRENT_USER_ID"},
+        )
+        ast = self.validate_identity(
+            'SELECT "USER", "UID", current_user FROM (SELECT USER, UID, 1 AS current_user FROM dual) t'
+        )
+        self.assertEqual(
+            qualify(ast, dialect="oracle").sql("oracle"),
+            'SELECT "T"."USER" AS "USER", "T"."UID" AS "UID", "T"."CURRENT_USER" AS "CURRENT_USER" '
+            'FROM (SELECT USER AS "USER", UID AS "UID", 1 AS "CURRENT_USER" FROM "DUAL" "DUAL") "T"',
+        )
+
     def test_chr(self):
         self.validate_identity("SELECT CHR(187 USING NCHAR_CS)")
         self.validate_identity("SELECT CHR(187)")

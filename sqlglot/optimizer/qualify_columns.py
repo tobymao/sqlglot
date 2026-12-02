@@ -85,7 +85,7 @@ def qualify_columns(
         scope_expression = scope.expression
         is_select = isinstance(scope_expression, exp.Select)
 
-        _separate_pseudocolumns(scope, pseudocolumns)
+        _separate_pseudocolumns(scope, dialect)
 
         resolver = Resolver(scope, schema)
 
@@ -199,21 +199,15 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     return expression
 
 
-def _separate_pseudocolumns(scope: Scope, pseudocolumns: set[str]) -> None:
-    if not pseudocolumns:
+def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
+    if not dialect.PSEUDOCOLUMNS:
         return
 
     has_pseudocolumns = False
     scope_expression = scope.expression
 
     for column in scope.columns:
-        name = column.name.upper()
-        if name not in pseudocolumns:
-            continue
-
-        if name != "LEVEL" or (
-            isinstance(scope_expression, exp.Select) and scope_expression.args.get("connect")
-        ):
+        if dialect.is_pseudocolumn(column, scope_expression):
             column.replace(exp.Pseudocolumn(**column.args))
             has_pseudocolumns = True
 
@@ -1638,7 +1632,8 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
 
             selection = alias(
                 selection,
-                alias=selection.output_name or f"_col_{i}",
+                alias=selection.output_name
+                or dialect.DEFAULT_PROJECTION_NAMES.get(type(selection), f"_col_{i}"),
                 copy=False,
             )
             if isinstance(source_identifier, exp.Identifier):

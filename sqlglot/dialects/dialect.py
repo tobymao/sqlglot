@@ -933,6 +933,9 @@ class Dialect(metaclass=_Dialect):
     Whether JSON_EXTRACT_SCALAR returns null if a non-scalar value is selected.
     """
 
+    DEFAULT_PROJECTION_NAMES: dict[Type[exp.Expr], str] = {}
+    """Default names for unaliased SELECT expressions in this dialect."""
+
     DEFAULT_FUNCTIONS_COLUMN_NAMES: dict[Type[exp.Func], str | tuple[str, ...]] = {}
     """
     Maps function expressions to their default output column name(s).
@@ -1222,6 +1225,11 @@ class Dialect(metaclass=_Dialect):
         ):
             return AliasPrecedence.ALIAS
         return self.COLUMN_ALIAS_PRECEDENCE.get(type(clause), AliasPrecedence.ALIAS)
+
+    def is_pseudocolumn(self, column: exp.Column, query: exp.Expr) -> bool:
+        """Whether the column refers to a pseudocolumn in this query block."""
+        name = column.name.upper()
+        return name in self.PSEUDOCOLUMNS and (name != "LEVEL" or bool(query.args.get("connect")))
 
     def normalize_identifier(self, expression: E) -> E:
         """

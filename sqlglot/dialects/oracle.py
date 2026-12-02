@@ -52,7 +52,26 @@ class Oracle(Dialect):
         "FF6": "%f",  # only 6 digits are supported in python formats
     }
 
-    PSEUDOCOLUMNS = {"ROWNUM", "ROWID", "OBJECT_ID", "OBJECT_VALUE", "LEVEL"}
+    CONNECT_BY_PSEUDOCOLUMNS = {"LEVEL", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE"}
+    PSEUDOCOLUMNS = {
+        "ROWNUM",
+        "ROWID",
+        "OBJECT_ID",
+        "OBJECT_VALUE",
+        "ORA_ROWSCN",
+        *CONNECT_BY_PSEUDOCOLUMNS,
+    }
+
+    DEFAULT_PROJECTION_NAMES = {exp.CurrentUser: "USER", exp.CurrentUserId: "UID"}
+
+    def is_pseudocolumn(self, column: exp.Column, query: exp.Expr) -> bool:
+        identifier = column.this
+        if not isinstance(identifier, exp.Identifier):
+            return False
+        name = identifier.name if identifier.quoted else identifier.name.upper()
+        if name in self.CONNECT_BY_PSEUDOCOLUMNS:
+            return bool(query.args.get("connect")) and not column.table and not identifier.quoted
+        return name in self.PSEUDOCOLUMNS
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # Disable quoting for pseudocolumns as it may break queries e.g
@@ -116,6 +135,7 @@ class Oracle(Dialect):
             "VARCHAR2": TokenType.VARCHAR,
             "SYSTIMESTAMP": TokenType.SYSTIMESTAMP,
         }
+        KEYWORDS.pop("CURRENT_USER")
 
     Parser = OracleParser
 

@@ -2289,3 +2289,31 @@ SELECT c2.w AS w FROM c2 AS c2 WHERE EXISTS(SELECT 1 AS `1` FROM t AS t MATCH_RE
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a, b, c, d);
 SELECT * FROM ZZ AS ZZ MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A, B, C, D);
+
+# title: MATCH_RECOGNIZE without an alias: a star on the input's name leaves the measures out
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u, _0.ts AS ts, _0.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a star on the input's name keeps its own exclusions
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT t.* EXCEPT (amt) FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u, _0.ts AS ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias over unknown input columns: a star on the input's name excludes the measures
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT zz.* FROM zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.* EXCEPT (n) FROM zz AS zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a star on another source stays with that source
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT c.*, s.u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) JOIN c ON c.k = s.u;
+SELECT c.k AS k, c.v AS v, _0.u AS u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 JOIN c AS c ON c.k = _0.u;

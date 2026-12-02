@@ -1156,6 +1156,18 @@ def _qualify_match_recognize_input_names(scope: Scope, resolver: Resolver) -> No
             ):
                 qualifier.replace(match.args["alias"].this.copy())
 
+        for star in scope.stars:
+            # The input's name covers the input's columns only, so `t.*` leaves the measures out
+            if isinstance(star, exp.Column) and star.table in input_names:
+                star.set("table", match.args["alias"].this.copy())
+                star.this.set(
+                    "except_",
+                    [
+                        *(star.this.args.get("except_") or []),
+                        *(m.this.args["alias"].copy() for m in match.args.get("measures") or []),
+                    ],
+                )
+
         scope.clear_column_cache()
 
 

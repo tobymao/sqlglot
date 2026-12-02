@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
-from sqlglot.helper import name_sequence, seq_get, ensure_list
+from sqlglot.helper import find_new_name, name_sequence, seq_get, ensure_list
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
@@ -51,11 +51,6 @@ def qualify_tables(
     dialect = Dialect.get_or_raise(dialect)
     next_alias_name = name_sequence("_")
 
-    # Queries with MATCH_RECOGNIZE keep their aliases: the clause exposes names of its own, and
-    # Snowflake names the output of `PARTITION BY s.u` "S.U", so renaming `s` would rename it
-    if canonicalize_table_aliases and expression.find(exp.MatchRecognize):
-        canonicalize_table_aliases = False
-
     if db := db or None:
         db = exp.parse_identifier(db, dialect=dialect)
         db.meta["is_table"] = True
@@ -80,21 +75,6 @@ def qualify_tables(
             if isinstance(node, exp.Table) and node.name not in cte_names:
                 _qualify(node)
 
-    used_names: set[str] | None = None
-
-    def _unused_alias_name() -> str:
-        # A generated alias must not capture a reference to a name that is already in use, e.g.
-        # SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) WHERE _0.n < 2) FROM t AS _0
-        nonlocal used_names
-        if used_names is None:
-            used_names = {node.name for node in expression.find_all(exp.Table, exp.TableAlias)}
-
-        name = next_alias_name()
-        while name in used_names:
-            name = next_alias_name()
-
-        return name
-
     def _set_alias(
         expression: exp.Expr,
         canonical_aliases: dict[str, str],
@@ -109,7 +89,7 @@ def qualify_tables(
             new_alias_name = next_alias_name()
             canonical_aliases[alias.name or target_alias or ""] = new_alias_name
         elif not alias.name:
-            new_alias_name = target_alias or _unused_alias_name()
+            new_alias_name = target_alias or find_new_name(taken, next_alias_name())
             if normalize and target_alias:
                 new_alias_name = normalize_identifiers(new_alias_name, dialect=dialect).name
         else:
@@ -134,6 +114,17 @@ def qualify_tables(
     scopes = traverse_scope(expression)
     while any([_expand_join_construct(d) for scope in scopes for d in scope.derived_tables]):
         scopes = traverse_scope(expression)
+
+    # Queries with MATCH_RECOGNIZE keep their aliases: the clause exposes names of its own, and
+    # Snowflake names the output of `PARTITION BY s.u` "S.U", so renaming `s` would rename it
+    if canonicalize_table_aliases and any(
+        isinstance(scope.expression, exp.MatchRecognize) for scope in scopes
+    ):
+        canonicalize_table_aliases = False
+
+    # A generated alias must not capture a reference to a name that is already in use, e.g.
+    # SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) WHERE _0.n < 2) FROM t AS _0
+    taken = {name for scope in scopes for name in scope.sources}
 
     for scope in scopes:
         parent = scope.parent

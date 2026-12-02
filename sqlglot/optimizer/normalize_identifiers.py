@@ -75,9 +75,6 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
         if node.meta_get("case_sensitive"):
             continue
 
-        if isinstance(node, exp.MatchRecognize):
-            pattern_variables.update(id(variable) for variable in _pattern_variables(node, dialect))
-
         # A dot chain is recorded once, at its outermost Dot. Ancestors are visited before
         # their descendants, so none of the names it wraps have been normalized yet
         if (
@@ -102,10 +99,13 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
                 root.meta["dot_parts"] = dot_parts
 
         if isinstance(node, exp.Identifier):
-            if id(node) not in pattern_variables:
+            if pattern_variables and id(node) in pattern_variables:
+                if not node.quoted:
+                    node.set("this", node.name.upper())
+            else:
                 dialect.normalize_identifier(node)
-            elif not node.quoted:
-                node.set("this", node.name.upper())
+        elif type(node) is exp.MatchRecognize:
+            pattern_variables.update(id(variable) for variable in _pattern_variables(node, dialect))
 
     return expression
 

@@ -376,17 +376,17 @@ SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER B
 SELECT m."S.U" FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
 SELECT m."S.U" FROM C.DB.t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) m;
 
-# title: generated alias skips a name that is already in use
+# title: generated alias avoids a name that is already in use
 SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) WHERE _0.n < 2) AS seen FROM lookup AS _0;
-SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) AS _1 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
+SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) AS _0_2 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
 
-# title: MATCH_RECOGNIZE without an alias skips a name that is already in use
+# title: MATCH_RECOGNIZE without an alias avoids a name that is already in use
 # dialect: trino
 SELECT (SELECT COUNT(*) FROM src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) WHERE _0.n < 2) AS seen FROM lookup AS _0;
-SELECT (SELECT COUNT(*) FROM c.db.src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _1 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
+SELECT (SELECT COUNT(*) FROM c.db.src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _0_2 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
 
-# title: MATCH_RECOGNIZE without an alias skips a name that is already in use, canonical aliases
+# title: MATCH_RECOGNIZE without an alias avoids a name that is already in use, canonical aliases
 # dialect: trino
 # canonicalize_table_aliases: true
 WITH src AS (SELECT 1 AS v), lookup AS (SELECT 17 AS n) SELECT (SELECT COUNT(*) FROM src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) WHERE _0.n < 2) AS seen FROM lookup AS _0;
-WITH src AS (SELECT 1 AS v), lookup AS (SELECT 17 AS n) SELECT (SELECT COUNT(*) FROM src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _1 WHERE _0.n < 2) AS seen FROM lookup AS _0;
+WITH src AS (SELECT 1 AS v), lookup AS (SELECT 17 AS n) SELECT (SELECT COUNT(*) FROM src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _0_2 WHERE _0.n < 2) AS seen FROM lookup AS _0;

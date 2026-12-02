@@ -30,9 +30,14 @@ def canonicalize_internal_names(expression: E) -> E:
         >>> canonicalize_internal_names(qualify(sqlglot.parse_one("WITH t AS (SELECT c1, c2 FROM c.db.src) SELECT * FROM t"), schema=schema)).sql()
         'WITH "_t1" AS (SELECT "_t0"."c1" AS "_c0", "_t0"."c2" AS "_c1" FROM "c"."db"."src" AS "_t0") SELECT "_t1"."_c0" AS "c1", "_t1"."_c1" AS "c2" FROM "_t1" AS "_t1"'
     """
-    # Skip non-queries for now (e.g., UPDATE ... SET x = s.x FROM (SELECT ...) AS s), as well as
-    # MATCH_RECOGNIZE, whose output columns are named by its input and its measures
-    if not isinstance(expression, exp.Query) or expression.find(exp.MatchRecognize):
+    # Skip non-queries for now (e.g., UPDATE ... SET x = s.x FROM (SELECT ...) AS s)
+    if not isinstance(expression, exp.Query):
+        return expression
+
+    scopes = traverse_scope(expression)
+
+    # MATCH_RECOGNIZE names its output columns after its input and its measures
+    if any(isinstance(scope.expression, exp.MatchRecognize) for scope in scopes):
         return expression
 
     # Top-level output scopes: their aliases are the query's data contract. Regular UNION takes names
@@ -67,7 +72,7 @@ def canonicalize_internal_names(expression: E) -> E:
     # Shared across UDTF sources so chained correlated UNNESTs get consistent names for their alias columns
     udtf_columns: dict[int, dict[str, str]] = {}
 
-    for scope in traverse_scope(expression):
+    for scope in scopes:
         scope_expr = scope.expression
         is_output_scope = id(scope_expr) in output_scope_exprs
 

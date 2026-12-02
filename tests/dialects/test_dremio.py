@@ -51,7 +51,7 @@ class TestDremio(Validator):
             return tree.find(exp.Div).type.this
 
         assert _div_result_type("SELECT 5 / 2", "dremio") == exp.DataType.Type.BIGINT
-        assert _div_result_type("SELECT 5 / 2", "oracle") == exp.DataType.Type.DOUBLE
+        assert _div_result_type("SELECT 5 / 2", "oracle") == exp.DataType.Type.DECIMAL
 
     def test_user_defined_types_unsupported(self):
         with self.assertRaises(ParseError):

@@ -2157,3 +2157,17 @@ SELECT M.U AS U, M.N AS N, M.LA AS LA FROM T T MATCH_RECOGNIZE (PARTITION BY U O
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 WITH t AS (SELECT 1 AS "u", 1 AS ts, 10 AS amt) SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY "u" ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
 WITH T AS (SELECT 1 AS "u", 1 AS TS, 10 AS AMT) SELECT * FROM T AS T MATCH_RECOGNIZE (PARTITION BY "u" ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M;
+
+# title: MATCH_RECOGNIZE column alias list renames the output columns
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a, b);
+SELECT M.A AS A, M.B AS B FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A, B);
+
+# title: MATCH_RECOGNIZE column alias list shorter than the output keeps the remaining names
+# dialect: snowflake
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a);
+SELECT M.A AS A, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A);

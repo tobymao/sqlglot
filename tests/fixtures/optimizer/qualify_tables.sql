@@ -370,6 +370,16 @@ SELECT * FROM c.db.t AS t JOIN c.db.c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITI
 SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON m.u = c.k) AS j;
 SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m JOIN c.db.c AS c ON m.u = c.k) AS j;
 
+# title: MATCH_RECOGNIZE without an alias in aliased parentheses
+# dialect: databricks
+SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt))) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) _0) AS j;
+
+# title: MATCH_RECOGNIZE in aliased double parentheses
+# dialect: databricks
+SELECT * FROM ((t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m)) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m) AS j;
+
 # title: canonical aliases are not applied to a query with MATCH_RECOGNIZE
 # dialect: snowflake
 # canonicalize_table_aliases: true

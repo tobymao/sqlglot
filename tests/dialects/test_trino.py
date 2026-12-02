@@ -1,5 +1,6 @@
 from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one, transpile
 from sqlglot.generator import logger as generator_logger
+from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from tests.dialects.test_dialect import Validator
 
@@ -33,6 +34,49 @@ class TestTrino(Validator):
         query.expressions[0].this.assert_is(exp.CurrentPath)
         query.expressions[1].this.assert_is(exp.Column)
 
+    def test_interval_signed_string_amount(self):
+        self.validate_all(
+            "SELECT ts + INTERVAL -'6' DAY FROM t",
+            write={
+                "bigquery": "SELECT ts + INTERVAL '-6' DAY FROM t",
+                "duckdb": "SELECT ts + INTERVAL '-6' DAY FROM t",
+                "postgres": "SELECT ts + INTERVAL '-6 DAY' FROM t",
+                "snowflake": "SELECT ts + INTERVAL '-6 DAY' FROM t",
+                "trino": "SELECT ts + INTERVAL '-6' DAY FROM t",
+            },
+        )
+        self.validate_all(
+            "INTERVAL -'-6' DAY",
+            write={
+                "bigquery": "INTERVAL '6' DAY",
+                "postgres": "INTERVAL '6 DAY'",
+                "trino": "INTERVAL '6' DAY",
+            },
+        )
+        self.validate_all(
+            "INTERVAL -'1.5' SECOND",
+            write={"trino": "INTERVAL '-1.5' SECOND"},
+        )
+        self.validate_all(
+            "INTERVAL -'+6' DAY",
+            write={"trino": "INTERVAL '-6' DAY"},
+        )
+        # A sign before a non-decimal or padded amount is left as a negation
+        for sql in (
+            "INTERVAL -'NaN' DAY",
+            "INTERVAL -'1_0' DAY",
+            "INTERVAL -'1e3' DAY",
+            "INTERVAL -'abc' DAY",
+            "INTERVAL -' 6 ' DAY",
+        ):
+            with self.subTest(sql):
+                self.validate_identity(sql)
+        # A multi-part amount keeps its leading sign as a negation rather than folding it into the string
+        self.validate_identity("SELECT ts + INTERVAL -'1 02:03:04' DAY TO SECOND FROM t")
+        self.validate_identity("INTERVAL -'1-2' YEAR TO MONTH")
+        self.validate_identity("INTERVAL '-6' DAY")
+        self.validate_identity("INTERVAL '6' DAY")
+
     def test_group_by_auto(self):
         self.validate_identity(
             "SELECT x, SUM(y) FROM (VALUES (1, 2), (1, 3)) AS t(x, y) GROUP BY AUTO"
@@ -58,6 +102,12 @@ class TestTrino(Validator):
                 "duckdb": 'SELECT CURRENT_SCHEMA(), "current_schema" FROM (VALUES (42)) AS t("current_schema")'
             },
         )
+
+    def test_show(self):
+        self.validate_identity('SHOW SCHEMAS FROM "prod"').assert_is(exp.Show)
+        self.validate_identity('SHOW TABLES FROM "prod"."public"').assert_is(exp.Show)
+        self.validate_identity("SHOW COLUMNS FROM t LIKE 'c%'").assert_is(exp.Show)
+        self.validate_identity('SHOW STATS FOR "prod"."public"."t"').assert_is(exp.Show)
 
     def test_execute_command_comments(self):
         statements = [
@@ -264,13 +314,45 @@ class TestTrino(Validator):
             },
         )
 
+        # Joda's y is the year without padding, so it differs from yyyy before year 1000
+        self.validate_all(
+            "FORMAT_DATETIME(t, 'y-MM')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y-%m', t)",
+                "trino": "FORMAT_DATETIME(t, 'y-MM')",
+            },
+        )
+        self.validate_all(
+            "FORMAT_DATETIME(t, 'y/yyyy/yy')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y/%Y/%y', t)",
+                "trino": "FORMAT_DATETIME(t, 'y/yyyy/yy')",
+            },
+        )
+        self.assertNotEqual(
+            parse_one("FORMAT_DATETIME(t, 'y')", read="trino"),
+            parse_one("FORMAT_DATETIME(t, 'yyyy')", read="trino"),
+        )
+        optimized = optimize(
+            parse_one(
+                "SELECT COUNT(*) FROM (VALUES (TIMESTAMP '0005-01-02 12:34:00')) AS a(t) "
+                "WHERE FORMAT_DATETIME(t, 'y') = '0005' OR FORMAT_DATETIME(t, 'yyyy') = '0005'",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertIn(
+            """WHERE FORMAT_DATETIME("a"."t", 'y') = '0005' OR FORMAT_DATETIME("a"."t", 'yyyy') = '0005'""",
+            optimized.sql("trino"),
+        )
+
         # Empty formats, and formats with quoted text, a literal % or a field without a mapping,
         # are left as is
         for fmt in (
             "",
             "yyyy-MM-dd''T''HH",
             "%Y",
-            "y",
+            "yyy",
             "DD",
             "yyyyy",
             "G",
@@ -278,6 +360,8 @@ class TestTrino(Validator):
             "SSS",
             "ss.SSSSSS",
             "HH:mm z",
+            "HH:mm Z",
+            "y-MM-dd HH:mm:ss.SSS Z",
         ):
             with self.subTest(fmt=fmt):
                 self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")

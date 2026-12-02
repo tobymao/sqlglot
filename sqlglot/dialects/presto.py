@@ -50,6 +50,7 @@ class Presto(Dialect):
     JODA_TIME_MAPPING = {
         "yyyy": "%Y",
         "yy": "%y",
+        "y": "%-Y",
         "MMMM": "%B",
         "MMM": "%b",
         "MM": "%m",
@@ -95,6 +96,8 @@ class Presto(Dialect):
         ]
 
         NESTED_COMMENTS = False
+
+        COMMANDS = tokens.Tokenizer.COMMANDS - {TokenType.SHOW}
 
         KEYWORDS = {
             **tokens.Tokenizer.KEYWORDS,

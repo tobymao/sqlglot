@@ -2724,6 +2724,26 @@ class TestDuckDB(Validator):
             },
         )
 
+    def test_current_datetime(self):
+        for source in ("SELECT CURRENT_DATETIME", "SELECT CURRENT_DATETIME()"):
+            self.validate_all(
+                "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC'", read={"bigquery": source}
+            )
+        self.validate_all(
+            "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'America/Chicago'",
+            read={"bigquery": "SELECT CURRENT_DATETIME('America/Chicago')"},
+        )
+        for zone in ("+05:30", "UTC+05:30"):
+            self.validate_all(
+                "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'GMT+05:30'",
+                read={"bigquery": f"SELECT CURRENT_DATETIME('{zone}')"},
+            )
+        self.validate_all(
+            r"SELECT CURRENT_TIMESTAMP AT TIME ZONE REGEXP_REPLACE(tz, '^(?:UTC)?([+-])', 'GMT\1') "
+            "FROM (SELECT 'UTC-03:30' AS tz)",
+            read={"bigquery": "SELECT CURRENT_DATETIME(tz) FROM (SELECT 'UTC-03:30' AS tz)"},
+        )
+
     def test_time(self):
         self.validate_identity(
             "SELECT DATE_ADD(TIMESTAMP '2024-01-01', INTERVAL 1 DAY) - DATE_ADD(TIMESTAMP '2024-01-01', INTERVAL 1 DAY)",
@@ -3842,6 +3862,14 @@ class TestDuckDB(Validator):
             expr.sql(dialect="duckdb"),
             "SELECT CAST(APPROX_QUANTILE(CAST(a AS DOUBLE), 0.5) AS DOUBLE) FROM t",
         )
+        for sql in (
+            "SELECT APPROX_QUANTILE(CAST(a AS DECIMAL(10, 2)), 0.5) FROM t",
+            "SELECT APPROX_QUANTILE(a, 0.5) FROM t",
+            "SELECT APPROX_QUANTILE(CAST(a AS DOUBLE), $1) FROM t",
+        ):
+            with self.subTest(sql):
+                expression = annotate_types(parse_one(sql, read="duckdb"), dialect="duckdb")
+                self.assertEqual(expression.sql("duckdb"), sql)
 
     def test_current_database(self):
         self.validate_all(

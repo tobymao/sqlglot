@@ -697,6 +697,15 @@ class PrestoGenerator(generator.Generator):
                 return f"({this.name} * INTERVAL '7' DAY)"
         return super().interval_sql(expression)
 
+    def show_sql(self, expression: exp.Show) -> str:
+        target = self.sql(expression, "target")
+        target = f" FOR {target}" if target else ""
+        from_ = self.sql(expression, "from_")
+        from_ = f" FROM {from_}" if from_ else ""
+        like = self.sql(expression, "like")
+        like = f" LIKE {like}" if like else ""
+        return f"SHOW {expression.name}{target}{from_}{like}"
+
     def transaction_sql(self, expression: exp.Transaction) -> str:
         modes = expression.args.get("modes")
         modes = f" {', '.join(modes)}" if modes else ""

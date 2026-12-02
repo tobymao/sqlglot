@@ -721,7 +721,7 @@ class MySQLGenerator(generator.Generator):
 
         if to:
             expression.to.set("this", to)
-        return super().cast_sql(expression)
+        return super().cast_sql(expression, safe_prefix=safe_prefix)
 
     def show_sql(self, expression: exp.Show) -> str:
         this = f" {expression.name}"

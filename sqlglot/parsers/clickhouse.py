@@ -44,6 +44,28 @@ def _build_count_if(args: list) -> exp.CountIf | exp.CombinedAggFunc:
     return exp.CombinedAggFunc(this="countIf", expressions=args)
 
 
+def _build_date_diff(args: list) -> exp.DateDiff:
+    if len(args) < 3:
+        return exp.DateDiff.from_arg_list(args)
+
+    unit = args[0]
+    name = unit.name.upper()
+    # U and US are microsecond aliases only in strings. Quoted identifiers are always columns.
+    if unit.is_string or (
+        isinstance(unit, exp.Column)
+        and not unit.table
+        and not unit.this.quoted
+        and name not in ("U", "US")
+    ):
+        if mapped := DATE_DIFF_UNIT_MAPPING.get(name):
+            unit = exp.var(mapped)
+
+    diff = exp.DateDiff(this=args[2], expression=args[1], zone=seq_get(args, 3))
+    # TimeUnit would otherwise turn an unqualified column into a Var.
+    diff.set("unit", unit)
+    return diff
+
+
 def _build_str_to_date(args: list) -> exp.Cast | exp.Anonymous:
     if len(args) == 3:
         return exp.Anonymous(this="STR_TO_DATE", expressions=args)
@@ -67,10 +89,14 @@ def _build_array_sort(name: str, asc: bool) -> t.Callable[[list], exp.Func]:
     )
 
 
-def _build_without_extra_args(expr_type: type[exp.Func], name: str) -> t.Callable[[list], exp.Func]:
-    # The optional mode / timezone arguments have no counterpart in expr_type
+def _build_without_extra_args(
+    expr_type: type[exp.Func], name: str, *, allow_empty: bool = True
+) -> t.Callable[[list], exp.Func]:
+    # The shared expression only represents the single-argument form.
     return lambda args: (
-        expr_type(this=args[0]) if len(args) == 1 else exp.Anonymous(this=name, expressions=args)
+        exp.Anonymous(this=name, expressions=args)
+        if len(args) > 1 or (allow_empty and not args)
+        else expr_type.from_arg_list(args)
     )
 
 
@@ -102,6 +128,25 @@ TIMESTAMP_TRUNC_UNITS = {
     "MONTH",
     "QUARTER",
     "YEAR",
+}
+
+# https://clickhouse.com/docs/sql-reference/functions/date-time-functions#dateDiff
+DATE_DIFF_UNIT_MAPPING = {
+    alias: unit
+    for unit, abbreviations in {
+        "NANOSECOND": ("NS",),
+        "MICROSECOND": ("US", "U"),
+        "MILLISECOND": ("MS",),
+        "SECOND": ("SS", "S"),
+        "MINUTE": ("MI", "N"),
+        "HOUR": ("HH", "H"),
+        "DAY": ("DD", "D"),
+        "WEEK": ("WK", "WW"),
+        "MONTH": ("MM", "M"),
+        "QUARTER": ("QQ", "Q"),
+        "YEAR": ("YYYY", "YY"),
+    }.items()
+    for alias in (unit, f"{unit}S", *abbreviations)
 }
 
 
@@ -284,8 +329,8 @@ class ClickHouseParser(parser.Parser):
         "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
         "ARRAYEXCEPT": exp.ArrayExcept.from_arg_list,
         "ARRAYSUM": exp.ArraySum.from_arg_list,
-        "ARRAYMAX": exp.ArrayMax.from_arg_list,
-        "ARRAYMIN": exp.ArrayMin.from_arg_list,
+        "ARRAYMAX": _build_without_extra_args(exp.ArrayMax, "arrayMax", allow_empty=False),
+        "ARRAYMIN": _build_without_extra_args(exp.ArrayMin, "arrayMin", allow_empty=False),
         "ARRAYREVERSE": exp.ArrayReverse.from_arg_list,
         "ARRAYREVERSESORT": _build_array_sort("arrayReverseSort", asc=False),
         "ARRAYSLICE": exp.ArraySlice.from_arg_list,
@@ -301,8 +346,9 @@ class ClickHouseParser(parser.Parser):
         "VERSION": exp.CurrentVersion.from_arg_list,
         "DATE_ADD": build_date_delta(exp.DateAdd, default_unit=None),
         "DATEADD": build_date_delta(exp.DateAdd, default_unit=None),
-        "DATE_DIFF": build_date_delta(exp.DateDiff, default_unit=None, supports_timezone=True),
-        "DATEDIFF": build_date_delta(exp.DateDiff, default_unit=None, supports_timezone=True),
+        **dict.fromkeys(
+            ("DATE_DIFF", "DATEDIFF", "TIMESTAMP_DIFF", "TIMESTAMPDIFF"), _build_date_diff
+        ),
         "DATE_FORMAT": _build_datetime_format(exp.TimeToStr),
         "DATE_SUB": build_date_delta(exp.DateSub, default_unit=None),
         "DATESUB": build_date_delta(exp.DateSub, default_unit=None),

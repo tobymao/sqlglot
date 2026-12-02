@@ -38,6 +38,19 @@ class TestDoris(Validator):
             with self.subTest(sql=sql), self.assertRaises(UnsupportedError):
                 parse_one(sql, read="postgres").sql("doris", unsupported_level=ErrorLevel.RAISE)
 
+    def test_count_if(self):
+        self.validate_all(
+            "SELECT COUNT(IF(x > 0, 1, NULL)), COUNT(DISTINCT IF(x > 0, 1, NULL)) FROM t",
+            read={"bigquery": "SELECT COUNTIF(x > 0), COUNTIF(DISTINCT x > 0) FROM t"},
+        )
+
+    def test_quantile(self):
+        self.validate_all(
+            "SELECT PERCENTILE(x, 0.25) FROM t",
+            read={"spark": "SELECT PERCENTILE(x, 0.25) FROM t"},
+            write={"": "SELECT QUANTILE(x, 0.25) FROM t"},
+        )
+
     def test_aggregate_filter(self):
         for func in ("COUNT", "SUM", "AVG", "MIN", "MAX", "ANY_VALUE"):
             with self.subTest(func=func):
@@ -103,6 +116,23 @@ class TestDoris(Validator):
         with self.assertRaises(ParseError):
             self.parse_one("SELECT MAP('k1', 1, 'k2')")
 
+    def test_struct(self):
+        self.validate_identity("CREATE TABLE t (id INT, s STRUCT<a: INT, b: STRUCT<c: STRING>>)")
+        self.validate_identity("SELECT STRUCT(1, 'x')")
+        self.validate_all(
+            "SELECT NAMED_STRUCT('a', 1, 'spaced key', 'x')",
+            read={"spark": "SELECT STRUCT(1 AS a, 'x' AS `spaced key`)"},
+            write={"duckdb": "SELECT {'a': 1, 'spaced key': 'x'}"},
+        )
+        self.validate_all(
+            "SELECT NAMED_STRUCT('a', 7)",
+            read={"spark": "SELECT NAMED_STRUCT(CAST('a' AS STRING), 7)"},
+        )
+        self.validate_all(
+            "SELECT NAMED_STRUCT('col1', 1, 'b', 'x')",
+            read={"bigquery": "SELECT STRUCT(1, 'x' AS b)"},
+        )
+
     def test_doris(self):
         self.validate_all(
             "SELECT TO_DATE('2020-02-02 00:00:00')",
@@ -138,14 +168,17 @@ class TestDoris(Validator):
             },
         )
         self.validate_all(
-            """SELECT JSON_EXTRACT(CAST('{"key": 1}' AS JSONB), '$.key')""",
+            """SELECT GET_JSON_STRING(CAST('{"key": "value"}' AS JSONB), '$.key')""",
             read={
-                "postgres": """SELECT '{"key": 1}'::jsonb ->> 'key'""",
+                "postgres": """SELECT '{"key": "value"}'::jsonb ->> 'key'""",
             },
             write={
-                "doris": """SELECT JSON_EXTRACT(CAST('{"key": 1}' AS JSONB), '$.key')""",
-                "postgres": """SELECT JSON_EXTRACT_PATH(CAST('{"key": 1}' AS JSONB), 'key')""",
+                "postgres": """SELECT JSON_EXTRACT_PATH_TEXT(CAST('{"key": "value"}' AS JSONB), 'key')""",
             },
+        )
+        self.validate_all(
+            "SELECT IF(JSON_TYPE(j, '$.a') IN ('array', 'object'), NULL, GET_JSON_STRING(j, '$.a')) FROM t",
+            read={"bigquery": "SELECT JSON_VALUE(j, '$.a') FROM t"},
         )
         self.validate_all(
             "SELECT GROUP_CONCAT('aa', ',')",
@@ -199,7 +232,17 @@ class TestDoris(Validator):
         self.validate_identity("ARRAY_FILTER((a, b) -> a > b, arr1, arr2)")
         self.validate_identity("ARRAY_FILTER(arr, mask)")
 
+    def test_array_first_last(self):
+        for func in (exp.ArrayFirst, exp.ArrayLast):
+            name = func.sql_name()
+            with self.subTest(name=name):
+                expr = self.validate_identity(f"{name}(x -> x > 1, ARRAY(1, 2, 3))")
+                self.assertIsInstance(expr, func)
+                self.assertIsInstance(expr.this, exp.Array)
+                self.validate_identity(f"{name}((a, b) -> a > b, ARRAY(1, 5, 3), ARRAY(2, 2, 2))")
+
     def test_identity(self):
+        self.validate_identity("SELECT ARRAY_SIZE(ARRAY(1, 2, 3))")
         self.validate_identity("CREATE TABLE t (c INT) PROPERTIES ('x'='y')")
         self.validate_identity("CREATE TABLE t (c INT) COMMENT 'c'")
         self.validate_identity("COALECSE(a, b, c, d)")
@@ -209,8 +252,13 @@ class TestDoris(Validator):
         self.validate_identity("SELECT CAST(`a`.`b` AS INT) FROM foo")
         self.validate_identity("SELECT CAST('170141183460469231731687303715884105727' AS LARGEINT)")
         self.validate_identity("SELECT CAST('10.0.0.1' AS IPV4), CAST('::1' AS IPV6)")
+        self.validate_identity("SELECT TRY_CAST('12' AS INT), TRY_CAST('x' AS INT)")
         self.validate_identity("SELECT x FROM t ORDER BY x ASC NULLS LAST")
         self.validate_identity("SELECT x FROM t ORDER BY x DESC NULLS FIRST")
+        self.validate_identity(
+            "SELECT a FROM (SELECT 1 AS a UNION ALL SELECT 2) AS t "
+            "QUALIFY ROW_NUMBER() OVER (ORDER BY a) = 1"
+        )
 
         # Doris 4.1 reserves these (grammar: DorisLexer.g4 keywords minus
         # DorisParser.g4 nonReserved; each verified against a live 4.1 FE —
@@ -281,6 +329,38 @@ class TestDoris(Validator):
                 self.validate_identity(
                     f"SELECT CAST({value} AS {alias})", f"SELECT CAST({value} AS {canonical})"
                 )
+
+    def test_date_diff(self):
+        self.validate_identity("SELECT DATEDIFF('2024-02-01 01:00:00', '2024-01-31 22:00:00')")
+        for unit in ("MONTH", "DAY", "HOUR", "MICROSECOND"):
+            with self.subTest(unit=unit):
+                self.validate_all(
+                    f"SELECT TIMESTAMPDIFF({unit}, a, b) FROM t",
+                    read={"": f"SELECT DATEDIFF(b, a, {unit}) FROM t"},
+                )
+        self.validate_all(
+            "SELECT TIMESTAMPDIFF(MONTH, DATE_TRUNC(a, 'MONTH'), DATE_TRUNC(b, 'MONTH')) FROM t",
+            read={"duckdb": "SELECT DATE_DIFF('MONTH', a, b) FROM t"},
+        )
+        self.validate_all(
+            "SELECT DATEDIFF(b, a) FROM t",
+            read={"duckdb": "SELECT DATE_DIFF('DAY', a, b) FROM t"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMPDIFF(WEEK, DATE_TRUNC(a + INTERVAL 1 DAY, 'WEEK'), "
+            "DATE_TRUNC(b + INTERVAL 1 DAY, 'WEEK')) FROM t",
+            read={"bigquery": "SELECT DATE_DIFF(b, a, WEEK) FROM t"},
+        )
+        self.validate_all(
+            "SELECT MILLISECONDS_DIFF(b, a) FROM t",
+            read={"presto": "SELECT DATE_DIFF('millisecond', a, b) FROM t"},
+        )
+        self.validate_all(
+            "SELECT (MILLISECONDS_DIFF(b, '0000-01-01') - MILLISECONDS_DIFF(a, '0000-01-01')) FROM t",
+            read={"duckdb": "SELECT DATE_DIFF('MILLISECOND', a, b) FROM t"},
+        )
+        with self.assertRaisesRegex(UnsupportedError, "NANOSECOND"):
+            parse_one("DATEDIFF(b, a, NANOSECOND)").sql("doris", unsupported_level=ErrorLevel.RAISE)
 
     def test_date_add_sub(self):
         # Standard INTERVAL form

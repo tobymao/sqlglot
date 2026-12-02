@@ -104,6 +104,15 @@ def _coerce_date(l: exp.Expr, unit: exp.Expr | None) -> exp.DataType | exp.DType
     return l.type or exp.DType.UNKNOWN
 
 
+def _is_div_literal_operand(expression: exp.Expr) -> bool:
+    # BigQuery only treats a single Neg directly over a Literal as literal-like;
+    # don't recurse further, e.g. `-(0.5)` and `- -0.5` are not
+    unnested = expression.unnest()
+    if isinstance(unnested, exp.Neg):
+        return isinstance(unnested.this, exp.Literal)
+    return isinstance(unnested, exp.Literal)
+
+
 def swap_args(func: BinaryCoercionFunc) -> BinaryCoercionFunc:
     @functools.wraps(func)
     def _swapped(l: exp.Expr, r: exp.Expr) -> exp.DataType | exp.DType | None:
@@ -1022,6 +1031,13 @@ class TypeAnnotator:
                 if coerce_integer_operands
                 else exp.DType.BIGINT,
             )
+        elif (
+            self.dialect.PRIORITIZE_NON_LITERAL_TYPES
+            and left_type in exp.DataType.REAL_TYPES
+            and right_type in exp.DataType.REAL_TYPES
+            and _is_div_literal_operand(left) != _is_div_literal_operand(right)
+        ):
+            self._set_type(expression, right_type if _is_div_literal_operand(left) else left_type)
         else:
             self._set_type(expression, self._maybe_coerce(left_type, right_type))
             if expression.type and expression.type.this not in exp.DataType.REAL_TYPES:

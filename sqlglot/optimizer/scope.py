@@ -1129,7 +1129,9 @@ def walk_in_scope(
             and (
                 isinstance(node, exp.CTE)
                 or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
-                or isinstance(node.parent, exp.UDTF)
+                # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
+                or isinstance(node.parent, exp.Lateral)
+                or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
                 or isinstance(node, exp.UNWRAPPED_QUERIES)
             )
         ):

@@ -24,6 +24,19 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
     return exp.TimestampTrunc(this=this, unit=unit)
 
 
+def _build_named_struct(args: list[exp.Expr]) -> exp.Struct | exp.Anonymous:
+    keys, values = args[::2], args[1::2]
+    if len(keys) != len(values) or any(not key.is_string for key in keys):
+        return exp.Anonymous(this="NAMED_STRUCT", expressions=args)
+
+    return exp.Struct(
+        expressions=[
+            exp.PropertyEQ(this=exp.to_identifier(key.name), expression=value)
+            for key, value in zip(keys, values)
+        ]
+    )
+
+
 class DorisParser(MySQLParser):
     # Unlike MySQL, dropping a column requires the COLUMN keyword
     ALTER_DROP_REQUIRES_COLUMN = True
@@ -49,6 +62,8 @@ class DorisParser(MySQLParser):
         "ARRAY_FILTER": build_array_lambda_func(
             exp.ArrayFilter, "ARRAY_FILTER", supports_mask=True
         ),
+        "ARRAY_FIRST": build_array_lambda_func(exp.ArrayFirst, "ARRAY_FIRST"),
+        "ARRAY_LAST": build_array_lambda_func(exp.ArrayLast, "ARRAY_LAST"),
         # ArrayUniqueAgg has no equivalent for Doris's max_size argument.
         "COLLECT_SET": lambda args: (
             exp.AnonymousAggFunc(this="COLLECT_SET", expressions=args)
@@ -58,9 +73,12 @@ class DorisParser(MySQLParser):
         "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
         "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "DATE_TRUNC": _build_date_trunc,
+        "GET_JSON_STRING": parser.build_extract_json_with_path(exp.JSONExtractScalar),
         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
         "MAP": parser.build_var_map,
         "MONTHS_ADD": exp.AddMonths.from_arg_list,
+        "NAMED_STRUCT": _build_named_struct,
+        "PERCENTILE": exp.Quantile.from_arg_list,
         "REGEXP": exp.RegexpLike.from_arg_list,
         "SUBDATE": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "TO_DATE": exp.TsOrDsToDate.from_arg_list,

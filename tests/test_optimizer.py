@@ -3583,6 +3583,14 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         ast = parse_one("SELECT IF(a IN UNNEST(b), 1, 0) AS c FROM t", dialect="bigquery")
         self.assertEqual(build_scope(ast).columns, [exp.column("a"), exp.column("b")])
 
+        ast = parse_one(
+            "SELECT a FROM x WHERE a IN UNNEST((SELECT ARRAY_AGG(b) FROM y))", dialect="bigquery"
+        )
+        self.assertEqual(
+            [[table.name for table in scope.tables] for scope in traverse_scope(ast)],
+            [["y"], ["x"]],
+        )
+
         many_unions = parse_one(" UNION ALL ".join(["SELECT x FROM t"] * 10000))
         scopes_using_traverse = list(build_scope(many_unions).traverse())
         scopes_using_traverse_scope = traverse_scope(many_unions)

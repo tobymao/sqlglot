@@ -7401,6 +7401,102 @@ VARCHAR;
 Mode(tbl.date_col);
 DATE;
 
+# dialect: duckdb
+APPROX_QUANTILE(tbl.int_col, 0.5);
+INT;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.int_col, [0.5, 0.9]);
+INT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.double_col AS DECIMAL(10, 2)), 0.5);
+DECIMAL(10, 2);
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.date_col, 0.5);
+DATE;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.timestamp_col, [0.5, 0.9]);
+TIMESTAMP[];
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.float_col, 0.5);
+DOUBLE;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.float_col, [0.5, 0.9]);
+FLOAT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS TINYINT), 0.5);
+BIGINT;
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS TINYINT), [0.5, 0.9]);
+TINYINT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS UBIGINT), 0.5);
+HUGEINT;
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS UTINYINT), [0.5, 0.9]);
+BIGINT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS USMALLINT), [0.5, 0.9]);
+BIGINT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS UINTEGER), [0.5, 0.9]);
+BIGINT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS UHUGEINT), [0.5, 0.9]);
+DOUBLE[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.int_col AS BIGNUM), [0.5, 0.9]);
+DOUBLE[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIMESTAMP_S), 0.5);
+TIMESTAMP_NS;
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIMESTAMP_MS), [0.5, 0.9]);
+TIMESTAMP[];
+
+# dialect: duckdb
+APPROX_QUANTILE(CAST(tbl.timestamp_col AS TIMESTAMP_NS), [0.5, 0.9]);
+TIMESTAMP[];
+
+# dialect: duckdb
+APPROX_QUANTILE(TIME_NS '01:02:03.123456789', 0.5);
+TIME_NS;
+
+# dialect: duckdb
+APPROX_QUANTILE(NULL, 0.5);
+BIGINT;
+
+# dialect: duckdb
+APPROX_QUANTILE(NULL, [0.5, 0.9]);
+BIGINT[];
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.unknown_col, 0.5);
+UNKNOWN;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.unknown_col, [0.5, 0.9]);
+UNKNOWN;
+
+# dialect: duckdb
+APPROX_QUANTILE(tbl.int_col, tbl.unknown_col);
+UNKNOWN;
+
 --------------------------------------
 -- Postgres
 --------------------------------------

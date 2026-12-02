@@ -680,7 +680,7 @@ class PostgresGenerator(generator.Generator):
         fields = expression.expressions
 
         if any(isinstance(e, (exp.PropertyEQ, exp.Alias)) for e in fields):
-            self.unsupported("Field names are not supported in row constructors")
+            self.unsupported("PostgreSQL does not support named structs")
 
         return self.func(
             "ROW",

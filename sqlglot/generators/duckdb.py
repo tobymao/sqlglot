@@ -295,6 +295,22 @@ def _to_boolean_sql(self: DuckDBGenerator, expression: exp.ToBoolean) -> str:
     return self.sql(case_expr)
 
 
+def _normalize_timezone_offset(zone: exp.Expr) -> exp.Expr:
+    # DuckDB needs the GMT prefix to preserve minutes in offsets like UTC+05:30.
+    offset_prefix = r"^(?:UTC)?([+-])"
+    replacement = r"GMT\1"
+    if zone.is_string:
+        name = re.sub(offset_prefix, replacement, zone.name)
+        return exp.Literal.string(name) if name != zone.name else zone
+
+    return exp.RegexpReplace(
+        this=zone,
+        expression=exp.Literal.string(offset_prefix),
+        replacement=exp.Literal.string(replacement),
+        single_replace=True,
+    )
+
+
 # BigQuery -> DuckDB conversion for the DATE function
 def _date_sql(self: DuckDBGenerator, expression: exp.Date) -> str:
     this = expression.this
@@ -1820,7 +1836,6 @@ class DuckDBGenerator(generator.Generator):
         exp.TimeSub: _date_delta_to_binary_interval_op(),
         exp.Time: no_time_sql,
         exp.TimeDiff: _timediff_sql,
-        exp.Timestamp: no_timestamp_sql,
         exp.TimestampAdd: _date_delta_to_binary_interval_op(),
         exp.TimestampSub: _date_delta_to_binary_interval_op(),
         exp.TimeStrToDate: lambda self, e: self.sql(exp.cast(e.this, exp.DType.DATE)),
@@ -2981,21 +2996,9 @@ class DuckDBGenerator(generator.Generator):
 
     def currentdatetime_sql(self, expression: exp.CurrentDatetime) -> str:
         zone = expression.this or exp.Literal.string("UTC")
-        # DuckDB needs the GMT prefix to preserve minutes in offsets like UTC+05:30.
-        offset_prefix = r"^(?:UTC)?([+-])"
-        replacement = r"GMT\1"
-        if zone.is_string:
-            if (name := re.sub(offset_prefix, replacement, zone.name)) != zone.name:
-                zone = exp.Literal.string(name)
-        else:
-            zone = exp.RegexpReplace(
-                this=zone,
-                expression=exp.Literal.string(offset_prefix),
-                replacement=exp.Literal.string(replacement),
-                single_replace=True,
-            )
-
-        return self.sql(exp.AtTimeZone(this=exp.CurrentTimestamp(), zone=zone))
+        return self.sql(
+            exp.AtTimeZone(this=exp.CurrentTimestamp(), zone=_normalize_timezone_offset(zone))
+        )
 
     def checkjson_sql(self, expression: exp.CheckJson) -> str:
         arg = expression.this
@@ -3229,6 +3232,17 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def timestamp_sql(self, expression: exp.Timestamp) -> str:
+        zone = expression.args.get("zone")
+        if expression.args.get("with_tz") and zone:
+            return self.sql(
+                exp.AtTimeZone(
+                    this=exp.cast(expression.this, exp.DType.TIMESTAMP),
+                    zone=_normalize_timezone_offset(zone),
+                )
+            )
+        return no_timestamp_sql(self, expression)
 
     def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
         # Check if this is the date/time expression form: TIMESTAMP_FROM_PARTS(date_expr, time_expr)

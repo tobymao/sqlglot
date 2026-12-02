@@ -395,6 +395,10 @@ class RedshiftGenerator(PostgresGenerator):
 
         return rename_func("ARRAY")(self, expression)
 
+    def struct_sql(self, expression: exp.Struct) -> str:
+        self.unsupported("Redshift does not support row constructors")
+        return super().struct_sql(expression)
+
     def ignorenulls_sql(self, expression: exp.IgnoreNulls) -> str:
         return Generator.ignorenulls_sql(self, expression)
 

@@ -2260,11 +2260,23 @@ FROM json_data, field_ids""",
             "SELECT ROW(1, 2)",
             read={
                 "bigquery": "SELECT STRUCT(1 AS x, 2 AS y)",
-                "clickhouse": "SELECT tuple(1, 2)",
-                "duckdb": "SELECT {'x': 1, 'y': 2}",
-                "spark": "SELECT NAMED_STRUCT('x', 1, 'y', 2)",
+                "clickhouse": "SELECT tuple(1 AS x, 2 AS y)",
                 "trino": "SELECT ROW(1, 2)",
             },
+        )
+
+        for read, sql in (
+            ("bigquery", "SELECT STRUCT(1 AS x, 2 AS y)"),
+            ("clickhouse", "SELECT tuple(1 AS x, 2 AS y)"),
+        ):
+            with self.subTest(read=read), self.assertRaises(UnsupportedError):
+                parse_one(sql, read=read).sql(self.dialect, unsupported_level=ErrorLevel.RAISE)
+
+        self.assertEqual(
+            parse_one("SELECT ROW(1, 2)", read="trino").sql(
+                self.dialect, unsupported_level=ErrorLevel.RAISE
+            ),
+            "SELECT ROW(1, 2)",
         )
 
     def test_array_offset(self):

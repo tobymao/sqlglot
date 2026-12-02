@@ -13,13 +13,6 @@ from sqlglot.typing.tsql import EXPRESSION_METADATA
 
 
 class TSQL(Dialect):
-    # Keep the INT fallback for integer literals that SQL Server types as NUMERIC(p, 0).
-    INT_LITERAL_TYPES = (
-        (-(10**38), exp.DType.UNKNOWN),
-        (10**38 - 1, exp.DType.INT),
-        (None, exp.DType.UNKNOWN),
-    )
-
     # Week truncation follows @@DATEFIRST, which defaults to 7 (Sunday)
     WEEK_OFFSET = -1
 
@@ -206,14 +199,3 @@ class TSQL(Dialect):
     Parser = TSQLParser
 
     Generator = TSQLGenerator
-
-    def int_literal_type(self, expression: exp.Literal) -> exp.DataType | exp.DType:
-        if len(expression.this) > 128:
-            return exp.DType.UNKNOWN
-        return super().int_literal_type(expression)
-
-    def decimal_literal_type(self, text: str) -> exp.DataType | exp.DType:
-        # Literals beyond Python's int conversion limit reach this hook as decimals.
-        if len(text) > 128 and text.isdecimal():
-            return exp.DType.UNKNOWN
-        return super().decimal_literal_type(text)

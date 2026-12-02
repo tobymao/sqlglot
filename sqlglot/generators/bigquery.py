@@ -58,6 +58,10 @@ FIRST_ARG_TYPED = (
 # Expressions BigQuery writes as a TIMESTAMP, e.g. AT TIME ZONE as TIMESTAMP(DATETIME(x, zone))
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 
+# Types BigQuery writes as DATETIME and as TIMESTAMP
+ZONELESS_TYPES = (exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ)
+ZONED_TYPES = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
+
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
     if not expression.find_ancestor(exp.From, exp.Join):
@@ -951,6 +955,29 @@ class BigQueryGenerator(generator.Generator):
                 return "NULL"
 
         return self.binary(expression, "=")
+
+    def binary(self, expression: exp.Binary, op: str) -> str:
+        # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
+        # zoneless side in the session time zone. When both sides' types are known, e.g. from
+        # annotate_types, the DATETIME side is cast to TIMESTAMP, which BigQuery reads as UTC.
+        left, right = expression.left, expression.right
+        if (
+            issubclass(type(expression), exp.Predicate)
+            and isinstance(left, exp.Expr)
+            and isinstance(right, exp.Expr)
+        ):
+            side = None
+            if left.is_type(*ZONELESS_TYPES) and right.is_type(*ZONED_TYPES):
+                side = "this"
+            elif left.is_type(*ZONED_TYPES) and right.is_type(*ZONELESS_TYPES):
+                side = "expression"
+            if side:
+                expression = expression.copy()
+                expression.set(
+                    side, exp.cast(expression.args[side], exp.DType.TIMESTAMPTZ, copy=False)
+                )
+
+        return super().binary(expression, op)
 
     def escape_sql(self, expression: exp.Escape) -> str:
         # BigQuery's LIKE has no ESCAPE clause and always escapes with a backslash, so a literal

@@ -27,8 +27,6 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
         expression = add_text_to_concat(expression)
         expression = replace_date_funcs(expression, dialect=_dialect)
         expression = coerce_type(expression, _dialect.PROMOTE_TO_INFERRED_DATETIME_TYPE)
-        if _dialect.CAST_ZONELESS_TIMESTAMPS:
-            expression = coerce_zones(expression)
         expression = remove_redundant_casts(expression)
         expression = ensure_bools(expression, _replace_int_predicate)
         expression = remove_ascending_order(expression)
@@ -50,19 +48,6 @@ COERCIBLE_DATE_OPS = (
     exp.NullSafeNEQ,
 )
 
-# Expressions whose values must share one type, see coerce_zones
-ZONE_COERCIBLE = (
-    *COERCIBLE_DATE_OPS,
-    exp.Between,
-    exp.In,
-    exp.DateDiff,
-    exp.Coalesce,
-    exp.Greatest,
-    exp.Least,
-    exp.If,
-    exp.Case,
-)
-
 
 # All expression types that any of the canonicalize functions can act on
 _CANONICALIZE_TYPES = tuple(
@@ -81,8 +66,6 @@ _CANONICALIZE_TYPES = tuple(
         exp.DateSub,
         exp.DateTrunc,
         exp.DateDiff,
-        # coerce_zones
-        *ZONE_COERCIBLE,
         # remove_redundant_casts
         exp.Cast,
         # ensure_bools (Connector, Not, If, Where, Having)
@@ -142,49 +125,6 @@ def coerce_type(node: exp.Expr, promote_to_inferred_datetime_type: bool) -> exp.
         _coerce_datediff_args(node)
 
     return node
-
-
-# Engines that mix the two read a zoneless timestamp in the session's time zone. The cast spells out that reading,
-# which BigQuery runs in its default time zone, UTC.
-ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
-ZONELESS_TYPES = {
-    exp.DType.DATETIME,
-    exp.DType.DATETIME2,
-    exp.DType.SMALLDATETIME,
-    exp.DType.TIMESTAMP,
-    exp.DType.TIMESTAMPNTZ,
-    exp.DType.TIMESTAMP_S,
-    exp.DType.TIMESTAMP_MS,
-    exp.DType.TIMESTAMP_NS,
-}
-
-
-def coerce_zones(node: exp.Expr) -> exp.Expr:
-    if isinstance(node, exp.Case):
-        # The branches' values, not their conditions
-        _cast_zoneless(
-            *(branch.args["true"] for branch in node.args["ifs"]), node.args.get("default")
-        )
-    elif isinstance(node, exp.In):
-        # A subquery or UNNEST can't take a cast, but the value it's compared with can
-        _cast_zoneless(
-            node.this, *node.expressions, fixed=node.args.get("query") or node.args.get("unnest")
-        )
-    elif isinstance(node, ZONE_COERCIBLE):
-        _cast_zoneless(*node.iter_expressions())
-
-    return node
-
-
-def _cast_zoneless(*nodes: exp.Expr | None, fixed: exp.Expr | None = None) -> None:
-    zoned = next(
-        (node.type for node in (*nodes, fixed) if node is not None and node.is_type(*ZONED_TYPES)),
-        None,
-    )
-    if zoned:
-        for node in nodes:
-            if node is not None and node.is_type(*ZONELESS_TYPES):
-                _replace_cast(node, zoned.this)
 
 
 def remove_redundant_casts(expression: exp.Expr) -> exp.Expr:

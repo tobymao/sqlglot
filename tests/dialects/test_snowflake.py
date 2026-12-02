@@ -920,6 +920,7 @@ class TestSnowflake(Validator):
         self.validate_all(
             "SELECT DAYOFWEEKISO('2024-01-15'::DATE)",
             write={
+                "databricks": "SELECT ((DAYOFWEEK(CAST('2024-01-15' AS DATE)) + 5) % 7 + 1)",
                 "snowflake": "SELECT DAYOFWEEKISO(CAST('2024-01-15' AS DATE))",
                 "duckdb": "SELECT ISODOW(CAST('2024-01-15' AS DATE))",
             },

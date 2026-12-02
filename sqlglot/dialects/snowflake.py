@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import typing as t
 from itertools import product
 
 from sqlglot import exp, jsonpath, tokens
@@ -15,9 +14,6 @@ from sqlglot.parsers.snowflake import (
 )
 from sqlglot.tokens import TokenType
 from sqlglot.typing.snowflake import EXPRESSION_METADATA
-
-if t.TYPE_CHECKING:
-    from sqlglot.optimizer.resolver import Resolver
 
 
 class Snowflake(Dialect):
@@ -120,8 +116,8 @@ class Snowflake(Dialect):
 
     PSEUDOCOLUMNS = {"LEVEL"}
 
-    def pseudocolumn_in_scope(self, name: str, column: exp.Column, resolver: Resolver) -> bool:
-        return name != "LEVEL" or bool(resolver.scope.expression.args.get("connect"))
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+        return name != "LEVEL" or bool(query.args.get("connect"))
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # This disables quoting DUAL in SELECT ... FROM DUAL, because Snowflake treats an

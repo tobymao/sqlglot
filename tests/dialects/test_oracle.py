@@ -1,5 +1,6 @@
 from sqlglot import exp, ErrorLevel, UnsupportedError, ParseError, parse, parse_one
 from tests.dialects.test_dialect import Validator
+from sqlglot.errors import OptimizeError
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.qualify import qualify
 
@@ -1433,7 +1434,7 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
             'SELECT d."ORA_ROWSCN", h."ORA_ROWSCN" FROM dual d '
             'CROSS JOIN (SELECT 1 AS "ORA_ROWSCN" FROM dual) h'
         )
-        qualified = qualify(ast, schema=schema, dialect="oracle")
+        qualified = qualify(ast, schema=schema, dialect="oracle", isolate_tables=True)
         self.assertIsInstance(qualified.selects[0].this, exp.Pseudocolumn)
         self.assertIs(type(qualified.selects[1].this), exp.Column)
 
@@ -1445,6 +1446,18 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
             optimize(ast, schema=schema, dialect="oracle").sql("oracle"),
             'SELECT (SELECT 7 AS "ORA_ROWSCN" FROM "DUAL" "DUAL") AS "SCN" FROM "DUAL" "DUAL_2"',
         )
+
+        sql = "SELECT (SELECT ORA_ROWSCN FROM (SELECT dummy FROM dual) v) AS scn FROM dual h"
+        optimized = optimize(sql, schema=schema, dialect="oracle")
+        self.assertEqual(optimized.find(exp.Pseudocolumn).table, "H")
+
+        for sql in (
+            "SELECT h.ORA_ROWSCN FROM (SELECT dummy FROM dual) h",
+            "SELECT ORA_ROWSCN FROM (SELECT 1 AS ORA_ROWSCN FROM dual) a "
+            "CROSS JOIN (SELECT 2 AS ORA_ROWSCN FROM dual) b CROSS JOIN dual d",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(OptimizeError):
+                optimize(sql, schema=schema, dialect="oracle")
 
     def test_user_and_uid(self):
         self.validate_all(

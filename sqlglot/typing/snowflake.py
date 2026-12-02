@@ -41,10 +41,10 @@ def _annotate_timestamp_from_parts(
 
 
 def _annotate_date_or_time_add(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
-    if (
-        expression.this.is_type(exp.DType.DATE)
-        and expression.text("unit").upper() not in DATE_PARTS
-    ):
+    this = expression.this
+    if this.is_string or this.is_type(*exp.DataType.TEXT_TYPES):
+        self._set_type(expression, exp.DType.TIMESTAMPNTZ)
+    elif this.is_type(exp.DType.DATE) and expression.text("unit").upper() not in DATE_PARTS:
         self._set_type(expression, exp.DType.TIMESTAMPNTZ)
     else:
         self._annotate_by_args(expression, "this")

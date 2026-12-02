@@ -1,5 +1,6 @@
 from sqlglot import exp, ErrorLevel, UnsupportedError, ParseError, parse, parse_one
 from tests.dialects.test_dialect import Validator
+from sqlglot.optimizer import optimize
 from sqlglot.optimizer.qualify import qualify
 
 
@@ -1415,6 +1416,35 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
                     'CONNECT_BY_ISCYCLE AS "CONNECT_BY_ISCYCLE" FROM "DUAL" "DUAL" '
                     f'CONNECT BY NOCYCLE PRIOR "DUAL"."DUMMY" = "DUAL"."DUMMY") "H"{connect}',
                 )
+
+    def test_ora_rowscn_source(self):
+        schema = {"dual": {"dummy": "VARCHAR"}}
+        for sql in (
+            'SELECT h."ORA_ROWSCN" FROM (SELECT 1 AS "ORA_ROWSCN" FROM dual) h',
+            'WITH h("ORA_ROWSCN") AS (SELECT 1 FROM dual) SELECT "ORA_ROWSCN" FROM h',
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    optimize(sql, schema=schema, dialect="oracle").sql("oracle"),
+                    'SELECT 1 AS "ORA_ROWSCN" FROM "DUAL" "DUAL"',
+                )
+
+        ast = self.validate_identity(
+            'SELECT d."ORA_ROWSCN", h."ORA_ROWSCN" FROM dual d '
+            'CROSS JOIN (SELECT 1 AS "ORA_ROWSCN" FROM dual) h'
+        )
+        qualified = qualify(ast, schema=schema, dialect="oracle")
+        self.assertIsInstance(qualified.selects[0].this, exp.Pseudocolumn)
+        self.assertIs(type(qualified.selects[1].this), exp.Column)
+
+        ast = self.validate_identity(
+            'SELECT (SELECT h."ORA_ROWSCN" FROM dual) AS scn '
+            'FROM (SELECT 7 AS "ORA_ROWSCN" FROM dual) h'
+        )
+        self.assertEqual(
+            optimize(ast, schema=schema, dialect="oracle").sql("oracle"),
+            'SELECT (SELECT 7 AS "ORA_ROWSCN" FROM "DUAL" "DUAL") AS "SCN" FROM "DUAL" "DUAL_2"',
+        )
 
     def test_user_and_uid(self):
         self.validate_all(

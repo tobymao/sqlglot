@@ -75,6 +75,7 @@ DATETIME_ADD = (exp.DateAdd, exp.TimeAdd, exp.DatetimeAdd, exp.TsOrDsAdd, exp.Ti
 WRAPPED_JSON_PATH_EXPRESSIONS = (exp.Binary, exp.Predicate, exp.Not, exp.Concat)
 
 if t.TYPE_CHECKING:
+    from sqlglot.optimizer.resolver import Resolver
     from sqlglot._typing import B, E, F, GeneratorArgs, ParserArgs, BuilderArgs
     from typing_extensions import Unpack
 
@@ -1226,7 +1227,7 @@ class Dialect(metaclass=_Dialect):
             return AliasPrecedence.ALIAS
         return self.COLUMN_ALIAS_PRECEDENCE.get(type(clause), AliasPrecedence.ALIAS)
 
-    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, resolver: Resolver) -> bool:
         """Whether a name from PSEUDOCOLUMNS refers to a pseudocolumn in the current query scope."""
         return True
 

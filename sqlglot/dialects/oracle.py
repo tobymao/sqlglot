@@ -12,6 +12,9 @@ from sqlglot.generators.oracle import OracleGenerator
 from sqlglot.parsers.oracle import OracleParser
 from sqlglot.tokens import TokenType
 
+if t.TYPE_CHECKING:
+    from sqlglot.optimizer.resolver import Resolver
+
 
 class Oracle(Dialect):
     # Assume NLS_TERRITORY = 'AMERICA' for the DAY, DY and D truncation formats.
@@ -64,13 +67,39 @@ class Oracle(Dialect):
 
     DEFAULT_PROJECTION_NAMES = {exp.CurrentUser: "USER", exp.CurrentUserId: "UID"}
 
-    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, resolver: Resolver) -> bool:
         identifier = column.this
-        if not isinstance(identifier, exp.Identifier):
+        if not isinstance(identifier, exp.Identifier) or (
+            identifier.quoted and identifier.name != name
+        ):
             return False
         if name in self.CONNECT_BY_PSEUDOCOLUMNS:
-            return bool(query.args.get("connect")) and not column.table and not identifier.quoted
-        return not identifier.quoted or identifier.name == name
+            return (
+                bool(resolver.scope.expression.args.get("connect"))
+                and not column.table
+                and not identifier.quoted
+            )
+        if name != "ORA_ROWSCN":
+            return True
+
+        # Within each scope, a projected ORA_ROWSCN takes precedence over the base-table pseudocolumn.
+        table = column.table
+        for current in (resolver, *resolver.outer_resolvers()):
+            has_base_table = False
+            for alias, (_, source) in current.scope.selected_sources.items():
+                if table and table != alias:
+                    continue
+                if isinstance(source, exp.Table):
+                    has_base_table = True
+                else:
+                    outputs = current.get_source_columns(alias)
+                    if name in outputs or "*" in outputs:
+                        return False
+                if table:
+                    return True
+            if has_base_table:
+                break
+        return True
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # Disable quoting for pseudocolumns as it may break queries e.g

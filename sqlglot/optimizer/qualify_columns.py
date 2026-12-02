@@ -85,10 +85,9 @@ def qualify_columns(
         scope_expression = scope.expression
         is_select = isinstance(scope_expression, exp.Select)
 
-        _separate_pseudocolumns(scope, dialect)
-
         resolver = Resolver(scope, schema)
 
+        _separate_pseudocolumns(resolver)
         _qualify_comprehensions(scope, resolver)
 
         _pop_table_column_aliases(scope.ctes)
@@ -199,17 +198,18 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     return expression
 
 
-def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
+def _separate_pseudocolumns(resolver: Resolver) -> None:
+    dialect = resolver.dialect
     pseudocolumns = dialect.PSEUDOCOLUMNS
     if not pseudocolumns:
         return
 
+    scope = resolver.scope
     has_pseudocolumns = False
-    scope_expression = scope.expression
 
     for column in scope.columns:
         name = column.name.upper()
-        if name in pseudocolumns and dialect.pseudocolumn_in_scope(name, column, scope_expression):
+        if name in pseudocolumns and dialect.pseudocolumn_in_scope(name, column, resolver):
             column.replace(exp.Pseudocolumn(**column.args))
             has_pseudocolumns = True
 

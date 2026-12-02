@@ -2427,6 +2427,20 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             sql,
         )
 
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one(
+                    "SELECT *, x.a AS ia FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0)",
+                    read="databricks",
+                ),
+                schema=self.schema,
+                dialect="databricks",
+                expand_stars=False,
+                identify=False,
+            ).sql("databricks"),
+            "SELECT *, _0.a AS ia FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) _0",
+        )
+
     def test_unnest_trino_group_by_auto(self):
         for query in (
             "SELECT x.a, (SELECT COUNT(*) AS n FROM y WHERE y.b = x.a GROUP BY AUTO) FROM x",

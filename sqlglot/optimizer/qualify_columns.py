@@ -8,7 +8,7 @@ from collections import Counter
 from sqlglot import alias, exp
 from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, UsingColumnOrder
 from sqlglot.errors import OptimizeError, highlight_sql
-from sqlglot.helper import tsort
+from sqlglot.helper import find_new_name, tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all
 from sqlglot.optimizer.resolver import Resolver
@@ -90,7 +90,7 @@ def qualify_columns(
         resolver = Resolver(scope, schema)
 
         _qualify_comprehensions(scope, resolver)
-        _qualify_match_recognize_input_names(scope, resolver)
+        _qualify_match_recognize_input_names(scope, resolver, expand_stars)
 
         _pop_table_column_aliases(scope.ctes)
         _pop_table_column_aliases(scope.derived_tables)
@@ -1124,7 +1124,9 @@ def _get_outer_column_table(column: exp.Column, resolver: Resolver) -> exp.Ident
     return None
 
 
-def _qualify_match_recognize_input_names(scope: Scope, resolver: Resolver) -> None:
+def _qualify_match_recognize_input_names(
+    scope: Scope, resolver: Resolver, expand_stars: bool
+) -> None:
     """
     Databricks also accepts the input's name for the output of a MATCH_RECOGNIZE without an
     alias, and prefers it to a struct column or an outer source of that name whenever the
@@ -1135,6 +1137,29 @@ def _qualify_match_recognize_input_names(scope: Scope, resolver: Resolver) -> No
         input_names = match.meta_get("input_names")
         if not input_names:
             continue
+
+        measures = [measure.this.args["alias"] for measure in match.args.get("measures") or []]
+        bare_stars = [
+            bare_star
+            for bare_star in scope.find_all(exp.Star)
+            if not isinstance(bare_star.parent, (exp.Column, exp.Count))
+        ]
+
+        # With an alias on the clause, a measure named like an input column cannot be told apart
+        # from it, so it gets a new name. A star in the projections takes the old name back when
+        # it is expanded, while a star anywhere else, e.g. STRUCT(*), would expose the new one
+        if not bare_stars or (
+            expand_stars
+            and len(scope.selected_sources) == 1
+            and all(bare_star.parent is scope.expression for bare_star in bare_stars)
+        ):
+            names = Resolver(scope, resolver.schema).get_source_columns(match.alias)
+            for measure in measures:
+                if names.count(measure.name) > 1:
+                    old = measure.copy()
+                    measure.set("this", find_new_name(names, measure.name))
+                    for bare_star in bare_stars:
+                        bare_star.append("rename", exp.alias_(measure.copy(), old))
 
         columns = resolver.get_source_columns(match.alias)
         for column in scope.external_columns:
@@ -1164,7 +1189,7 @@ def _qualify_match_recognize_input_names(scope: Scope, resolver: Resolver) -> No
                     "except_",
                     [
                         *(star.this.args.get("except_") or []),
-                        *(m.this.args["alias"].copy() for m in match.args.get("measures") or []),
+                        *(measure.copy() for measure in measures),
                     ],
                 )
 

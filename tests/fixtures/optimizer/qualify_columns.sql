@@ -2317,3 +2317,38 @@ SELECT _0.* EXCEPT (n) FROM zz AS zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT c.*, s.u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) JOIN c ON c.k = s.u;
 SELECT c.k AS k, c.v AS v, _0.u AS u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 JOIN c AS c ON c.k = _0.u;
+
+# title: MATCH_RECOGNIZE without an alias: a measure named like an input column gets a new name
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u, _0.ts AS ts, _0.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a star in the projections gives a renamed measure its name back
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT *, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under STRUCT(*)
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT TO_JSON(STRUCT(*)) AS j FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT TO_JSON(STRUCT(*)) AS j FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star over two sources
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) JOIN c ON c.k = u;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 JOIN c AS c ON c.k = _0.u;
+
+# title: MATCH_RECOGNIZE without an alias: COUNT(*) does not keep a measure from being renamed
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT t.ts, COUNT(*) AS cnt FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) GROUP BY t.ts;
+SELECT _0.ts AS ts, COUNT(*) AS cnt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 GROUP BY _0.ts;

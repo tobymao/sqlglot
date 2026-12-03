@@ -305,7 +305,7 @@ class DuckDBParser(parser.Parser):
     }
 
     PLACEHOLDER_PARSERS = {
-        **parser.Parser.PLACEHOLDER_PARSERS,
+        **{k: v for k, v in parser.Parser.PLACEHOLDER_PARSERS.items() if k != TokenType.COLON},
         TokenType.PARAMETER: lambda self: (
             self.expression(
                 exp.Placeholder(

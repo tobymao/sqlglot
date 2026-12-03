@@ -2491,6 +2491,29 @@ class TestDuckDB(Validator):
                 ],
             )
 
+    def test_array_slice(self):
+        for sql in (
+            "SELECT arr[:n] FROM t",
+            "SELECT arr[:n - 1] FROM t",
+            'SELECT arr[:"n"] FROM t',
+            "SELECT arr[:t.n] FROM t",
+            "SELECT arr[:n:2] FROM t",
+            "SELECT arr[$n], arr[:$n] FROM t",
+            "SELECT arr[$1], arr[:$1] FROM t",
+            "SELECT arr[?], arr[:?] FROM t",
+        ):
+            with self.subTest(sql=sql):
+                self.validate_identity(sql)
+
+        self.validate_identity(
+            "SELECT arr[:len(arr) - 1] FROM t",
+            "SELECT arr[:LENGTH(arr) - 1] FROM t",
+        )
+        self.validate_identity(
+            "SELECT list_transform(arr, lambda v, i: arr[:i]) FROM t",
+            "SELECT LIST_TRANSFORM(arr, LAMBDA v, i : arr[:i]) FROM t",
+        )
+
     def test_spark_array_slice(self):
         source = "SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars"
         target = "SELECT ARRAY_SLICE(STR_SPLIT_REGEX('abcdef', ''), 2, 5) AS chars"

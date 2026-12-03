@@ -451,6 +451,9 @@ def extract_date(cast: exp.Expr, *, for_comparison: bool = False) -> date | None
     if isinstance(cast.this, exp.Literal):
         value: t.Any = cast.this.name
     elif isinstance(cast.this, (exp.Cast, exp.TsOrDsToDate)):
+        # Casting a zoned timestamp to a civil type needs the session time zone.
+        if cast.this.is_type(exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ):
+            return None
         value = extract_date(cast.this, for_comparison=for_comparison)
     else:
         return None

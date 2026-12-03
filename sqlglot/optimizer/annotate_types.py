@@ -107,11 +107,16 @@ def _coerce_date(l: exp.Expr, unit: exp.Expr | None) -> exp.DataType | exp.DType
 
 
 def _date_interval_type(interval: exp.Expr, dialect: Dialect) -> exp.DType:
-    unit = interval.args.get("unit")
+    if not dialect.DATE_INTERVAL_DATE_UNITS or dialect.DATE_INTERVAL_TYPE == exp.DType.DATE:
+        return dialect.DATE_INTERVAL_TYPE
+
+    unit = interval.unnest().args.get("unit")
     if isinstance(unit, exp.IntervalSpan):
         unit = unit.expression
 
-    if unit and unit.name.lower().removesuffix("s") in dialect.DATE_INTERVAL_DATE_UNITS:
+    if unit is None:
+        return exp.DType.UNKNOWN
+    if unit.name.lower().removesuffix("s") in dialect.DATE_INTERVAL_DATE_UNITS:
         return exp.DType.DATE
     return dialect.DATE_INTERVAL_TYPE
 
@@ -862,9 +867,7 @@ class TypeAnnotator:
             self._set_type(expression, exp.DType.BOOLEAN)
         elif (coercion := self.binary_coercions.get(operand_types)) is not None:
             self._set_type(expression, coercion(left, right))
-        elif (
-            operand_types in DATE_INTERVAL_PAIRS and self.binary_coercions is self.BINARY_COERCIONS
-        ):
+        elif operand_types in DATE_INTERVAL_PAIRS:
             interval = right if right_type == exp.DType.INTERVAL else left
             self._set_type(expression, _date_interval_type(interval, self.dialect))
         else:

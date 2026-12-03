@@ -2390,7 +2390,10 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
 
     def test_date_interval_dialects(self):
         day = "DATE '2024-01-31'"
+        local_date = "CAST(TIMESTAMPTZ '2024-01-31 23:00:00-05:00' AS DATE)"
         for dialect, sql, expected in (
+            ("duckdb", f"{local_date} + INTERVAL '0' DAY", None),
+            ("postgres", f"INTERVAL '1' DAY + {local_date}", None),
             ("presto", f"{day} + INTERVAL '24' HOUR", "DATE '2024-02-01'"),
             ("trino", f"INTERVAL '-48' HOUR + {day}", "DATE '2024-01-29'"),
             ("presto", f"{day} - INTERVAL '1440' MINUTE", "DATE '2024-01-30'"),
@@ -2425,6 +2428,24 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
                 optimized = optimizer.optimize(exp.select(expr.copy()), dialect=dialect)
                 self.assertEqual(simplified.sql(dialect), want.sql(dialect))
                 self.assertEqual(optimized.selects[0].unalias().sql(dialect), want.sql(dialect))
+
+    def test_date_interval_column(self):
+        sql = "SELECT DATE '2024-01-31' + t.i FROM t"
+        for dialect, expected in (
+            ("spark", exp.DType.UNKNOWN),
+            ("presto", exp.DType.DATE),
+            ("bigquery", exp.DType.TIMESTAMP),
+        ):
+            with self.subTest(dialect=dialect):
+                result = optimizer.optimize(sql, dialect=dialect, schema={"t": {"i": "INTERVAL"}})
+                self.assertTrue(result.find(exp.Add).is_type(expected))
+
+        sql = (
+            "WITH t AS (SELECT INTERVAL 1 MONTH AS i) "
+            "SELECT CAST(DATE '2024-01-31' + i AS TIMESTAMP) FROM t"
+        )
+        result = optimizer.optimize(sql, dialect="spark")
+        self.assertIsInstance(result.selects[0].unalias(), exp.Cast)
 
     def test_presto_date_interval_predicate(self):
         sql = "SELECT d FROM t WHERE d + INTERVAL '1' HOUR = TIMESTAMP '2024-01-31 01:00:00'"
@@ -4002,6 +4023,17 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             with self.subTest(dialect=dialect, sql=sql):
                 result = annotate_types(parse_one(sql, dialect=dialect), dialect=dialect)
                 self.assertTrue(result.is_type(expected), result.type)
+
+    def test_date_interval_custom_coercions(self):
+        coercions = TypeAnnotator.BINARY_COERCIONS.copy()
+        schema = MappingSchema(dialect="mysql")
+        expr = parse_one("DATE '2024-01-31' + INTERVAL 1 HOUR", dialect="mysql")
+        annotator = TypeAnnotator(schema, binary_coercions=coercions)
+        self.assertTrue(annotator.annotate(expr.copy()).is_type(exp.DType.DATETIME))
+
+        coercions[(exp.DType.DATE, exp.DType.INTERVAL)] = lambda l, r: exp.DType.TIMESTAMP
+        annotator = TypeAnnotator(schema, binary_coercions=coercions)
+        self.assertTrue(annotator.annotate(expr).is_type(exp.DType.TIMESTAMP))
 
     def test_annotate_types_reuse(self):
         annotator = TypeAnnotator(MappingSchema())

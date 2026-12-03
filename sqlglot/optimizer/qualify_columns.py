@@ -1169,10 +1169,15 @@ def _qualify_match_recognize_input_names(
         if renamed:
             for bare_star in bare_stars:
                 if isinstance(bare_star.parent, exp.Struct):
+                    excluded = {e.name for e in bare_star.args.get("except_") or []}
+                    fields = (
+                        (name, renamed.get(name) or exp.to_identifier(name)) for name in columns
+                    )
                     bare_star.replace(
                         [
-                            exp.alias_(exp.column(name, table=match.alias), renamed.get(name, name))
-                            for name in columns
+                            exp.alias_(exp.column(name, table=match.alias), field)
+                            for name, field in fields
+                            if field.name not in excluded
                         ]
                     )
                 else:

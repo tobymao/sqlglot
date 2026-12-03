@@ -1395,28 +1395,39 @@ class Simplifier:
 
             if boolean:
                 return boolean
-        elif isinstance(b, exp.Interval) and _is_date_literal(a):
-            date, b = extract_date(a), extract_interval(b)
-            if date and b:
-                target_type = (
-                    expression.type
-                    if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
-                    else extract_type(a)
-                )
-                if isinstance(expression, (exp.Add, exp.DateAdd, exp.DatetimeAdd)):
-                    return date_literal(date + b, target_type)
-                if isinstance(expression, (exp.Sub, exp.DateSub, exp.DatetimeSub)):
-                    return date_literal(date - b, target_type)
-        elif isinstance(a, exp.Interval) and _is_date_literal(b):
-            a, date = extract_interval(a), extract_date(b)
-            # you cannot subtract a date from an interval
-            if a and b and isinstance(expression, exp.Add):
-                target_type = (
-                    expression.type
-                    if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
-                    else extract_type(b)
-                )
-                return date_literal(a + date, target_type)
+        elif isinstance(b, exp.Interval) or (
+            isinstance(a, exp.Interval) and isinstance(expression, exp.Add)
+        ):
+            if isinstance(a, exp.Interval):
+                a, b = b, a
+
+            if (date := extract_date(a)) is None or not (delta := extract_interval(b)):
+                return None
+
+            if isinstance(expression, (exp.Add, exp.DateAdd, exp.DatetimeAdd)):
+                result = date + delta
+            elif isinstance(expression, (exp.Sub, exp.DateSub, exp.DatetimeSub)):
+                result = date - delta
+            else:
+                return None
+
+            # DATE arithmetic can return a timestamp even when the result falls at midnight.
+            if not isinstance(date, datetime):
+                self._annotator.annotate_expression(expression)
+            target_type = (
+                expression.type
+                if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
+                else extract_type(a)
+            )
+            # A plain DATETIME cast can lose the interval's fractional precision, e.g. in MySQL.
+            if (
+                b.text("unit").upper() in ("MILLISECOND", "MICROSECOND")
+                and target_type
+                and target_type.is_type(exp.DType.DATETIME)
+                and not target_type.expressions
+            ):
+                return None
+            return date_literal(result, target_type)
         elif isinstance(expression, self.COMPARISONS) and (
             datetimes := _comparable_datetimes(a, b, self.dialect)
         ):

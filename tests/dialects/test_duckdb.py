@@ -171,6 +171,11 @@ class TestDuckDB(Validator):
                     "COALESCE(OCTET_LENGTH(t.haystack), 0) + 1) - 1), 0) END FROM t",
                 )
 
+    def test_arg_min_max(self):
+        for name in ("MIN", "MAX"):
+            self.validate_identity(f"ARG_{name}_NULL(DISTINCT v, ts)")
+            self.validate_identity(f"{name}_BY(v, ts)", f"ARG_{name}(v, ts)")
+
     def test_min_max(self):
         for name, func in (("MIN", exp.Min), ("MAX", exp.Max)):
             with self.subTest(name=name):

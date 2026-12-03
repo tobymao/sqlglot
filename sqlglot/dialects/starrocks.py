@@ -4,11 +4,48 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import AliasPrecedence, UsingColumnOrder
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.starrocks import StarRocksGenerator
+from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.parsers.starrocks import StarRocksParser
 from sqlglot.tokens import TokenType
+from sqlglot.typing import annotate_signed_integer_literal
+from sqlglot.typing.doris import EXPRESSION_METADATA, LARGEINT_COERCES_TO, WIDER_INTEGERS
+
+
+def _annotate_neg(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
+    operand = expression.this.unnest()
+    while isinstance(operand, exp.Neg):
+        operand = operand.this.unnest()
+    if isinstance(operand, exp.Literal):
+        return annotate_signed_integer_literal(self, expression)
+
+    # Each minus widens its immediate computed operand by one integer width, up to BIGINT.
+    self._annotate_unary(expression)
+    if expression.type and (wider := WIDER_INTEGERS.get(expression.type.this)):
+        return self._set_type(expression, wider)
+    return expression
 
 
 class StarRocks(MySQL):
+    # The magnitude determines the width at the signed minima below LARGEINT.
+    INT_LITERAL_TYPES = (
+        (-(2**127) - 1, exp.DType.DECIMAL),
+        (-(2**63), exp.DType.INT128),
+        (-(2**31), exp.DType.BIGINT),
+        (-(2**15), exp.DType.INT),
+        (-(2**7), exp.DType.SMALLINT),
+        (2**7 - 1, exp.DType.TINYINT),
+        (2**15 - 1, exp.DType.SMALLINT),
+        (2**31 - 1, exp.DType.INT),
+        (2**63 - 1, exp.DType.BIGINT),
+        (2**127 - 1, exp.DType.INT128),
+        (2**127, exp.DType.UNKNOWN),  # Reserved for the negated LARGEINT minimum.
+        (None, exp.DType.DECIMAL),
+    )
+    COERCES_TO = LARGEINT_COERCES_TO
+    EXPRESSION_METADATA = {
+        **EXPRESSION_METADATA,
+        exp.Neg: {"annotator": _annotate_neg},
+    }
     STRICT_JSON_PATH_SYNTAX = False
     INDEX_OFFSET = 1
     COLUMN_ALIAS_PRECEDENCE = {

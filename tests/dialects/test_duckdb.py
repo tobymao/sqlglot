@@ -171,6 +171,11 @@ class TestDuckDB(Validator):
                     "COALESCE(OCTET_LENGTH(t.haystack), 0) + 1) - 1), 0) END FROM t",
                 )
 
+    def test_arg_min_max(self):
+        for name in ("MIN", "MAX"):
+            self.validate_identity(f"ARG_{name}_NULL(DISTINCT v, ts)")
+            self.validate_identity(f"{name}_BY(v, ts)", f"ARG_{name}(v, ts)")
+
     def test_min_max(self):
         for name, func in (("MIN", exp.Min), ("MAX", exp.Max)):
             with self.subTest(name=name):
@@ -2722,6 +2727,26 @@ class TestDuckDB(Validator):
             read={
                 "snowflake": "ARRAY_REMOVE_AT([1, 2, 3], pos)",
             },
+        )
+
+    def test_current_datetime(self):
+        for source in ("SELECT CURRENT_DATETIME", "SELECT CURRENT_DATETIME()"):
+            self.validate_all(
+                "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC'", read={"bigquery": source}
+            )
+        self.validate_all(
+            "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'America/Chicago'",
+            read={"bigquery": "SELECT CURRENT_DATETIME('America/Chicago')"},
+        )
+        for zone in ("+05:30", "UTC+05:30"):
+            self.validate_all(
+                "SELECT CURRENT_TIMESTAMP AT TIME ZONE 'GMT+05:30'",
+                read={"bigquery": f"SELECT CURRENT_DATETIME('{zone}')"},
+            )
+        self.validate_all(
+            r"SELECT CURRENT_TIMESTAMP AT TIME ZONE REGEXP_REPLACE(tz, '^(?:UTC)?([+-])', 'GMT\1') "
+            "FROM (SELECT 'UTC-03:30' AS tz)",
+            read={"bigquery": "SELECT CURRENT_DATETIME(tz) FROM (SELECT 'UTC-03:30' AS tz)"},
         )
 
     def test_time(self):

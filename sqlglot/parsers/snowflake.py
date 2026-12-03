@@ -585,6 +585,8 @@ class SnowflakeParser(parser.Parser):
             case_insensitive=True,
             integer_scale=True,
         ),
+        "MAX_BY": parser.build_arg_max_or_min_with_nulls(exp.ArgMax),
+        "MIN_BY": parser.build_arg_max_or_min_with_nulls(exp.ArgMin),
         "MD5_HEX": exp.MD5.from_arg_list,
         "MD5_BINARY": exp.MD5Digest.from_arg_list,
         "MD5_NUMBER_LOWER64": exp.MD5NumberLower64.from_arg_list,

@@ -134,6 +134,7 @@ class TestDoris(Validator):
         )
 
     def test_doris(self):
+        self.validate_identity("SELECT -+128, +-128")
         self.validate_all(
             "SELECT TO_DATE('2020-02-02 00:00:00')",
             write={
@@ -219,6 +220,21 @@ class TestDoris(Validator):
         self.validate_identity("""JSON_TYPE('{"foo": "1" }', '$.foo')""")
 
         self.validate_identity("L2_DISTANCE(x, y)")
+
+    def test_group_concat(self):
+        self.validate_identity("SELECT GROUP_CONCAT(DISTINCT x, '|') FROM t")
+        self.validate_all(
+            "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+            write={
+                "doris": "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+                "mysql": "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x DESC SEPARATOR '|') FROM t",
+            },
+        )
+        self.validate_identity(
+            "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x) FROM t",
+            "SELECT GROUP_CONCAT(DISTINCT x, ',' ORDER BY x) FROM t",
+        )
+        self.validate_identity("SELECT GROUP_CONCAT((SELECT 'x' ORDER BY 1 LIMIT 1), '|')")
 
     def test_array_filter(self):
         self.validate_all(

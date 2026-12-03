@@ -3,9 +3,16 @@ from sqlglot.dialects.dialect import AliasPrecedence
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.singlestore import SingleStoreGenerator
 from sqlglot.parsers.singlestore import SingleStoreParser, cast_to_time6
+from sqlglot.typing import annotate_negated_literal
 
 
 class SingleStore(MySQL):
+    EXPRESSION_METADATA = {
+        **MySQL.EXPRESSION_METADATA,
+        exp.Neg: {
+            "annotator": lambda self, e: annotate_negated_literal(self, e, exp.DType.UBIGINT)
+        },
+    }
     COLUMN_ALIAS_PRECEDENCE = {
         **MySQL.COLUMN_ALIAS_PRECEDENCE,
         exp.Having: AliasPrecedence.ALIAS,

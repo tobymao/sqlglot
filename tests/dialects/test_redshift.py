@@ -1,4 +1,4 @@
-from sqlglot import ErrorLevel, exp, ParseError, parse_one, transpile
+from sqlglot import ErrorLevel, exp, ParseError, UnsupportedError, parse_one, transpile
 from sqlglot.optimizer.annotate_types import annotate_types, TypeAnnotator
 from sqlglot.schema import MappingSchema
 from tests.dialects.test_dialect import Validator
@@ -41,6 +41,12 @@ class TestRedshift(Validator):
                     expression.sql(self.dialect, unsupported_level=unsupported_level),
                     "SELECT * EXCLUDE (a) FROM t",
                 )
+
+    def test_struct(self):
+        with self.assertRaises(UnsupportedError):
+            parse_one("SELECT STRUCT(1, 2)", read="bigquery").sql(
+                self.dialect, unsupported_level=ErrorLevel.RAISE
+            )
 
     def test_sha2_type(self):
         for bits, expected in (

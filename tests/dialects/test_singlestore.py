@@ -7,6 +7,7 @@ class TestSingleStore(Validator):
     dialect = "singlestore"
 
     def test_singlestore(self):
+        self.validate_identity("SELECT -+9223372036854775809, +-9223372036854775809")
         ast = parse_one(
             "SELECT id AS my_id FROM data WHERE my_id = 1 GROUP BY my_id HAVING my_id = 1",
             dialect=self.dialect,
@@ -320,9 +321,9 @@ class TestSingleStore(Validator):
             "SELECT DATE_FORMAT('2009-02-13 23:31:30.123456' :> TIME(6), '%i') :> INT",
         )
         self.validate_all(
-            "SELECT ((DAYOFWEEK('2014-04-18') % 7) + 1)",
+            "SELECT ((DAYOFWEEK('2014-04-18') + 5) % 7 + 1)",
             read={
-                "singlestore": "SELECT ((DAYOFWEEK('2014-04-18') % 7) + 1)",
+                "singlestore": "SELECT ((DAYOFWEEK('2014-04-18') + 5) % 7 + 1)",
                 "": "SELECT DAYOFWEEK_ISO('2014-04-18')",
             },
         )

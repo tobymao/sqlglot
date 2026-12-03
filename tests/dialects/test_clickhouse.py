@@ -224,6 +224,9 @@ class TestClickhouse(Validator):
         self.validate_identity("DAYOFWEEK(x, 0)", "toDayOfWeek(x, 0)")
         self.validate_identity("DAYOFWEEK(x, 1, 'UTC')", "toDayOfWeek(x, 1, 'UTC')")
         self.validate_transpile("DAYOFWEEK(x)", "ISODOW(x)", "duckdb")
+        self.validate_identity("DAY_OF_WEEK(x)", "toDayOfWeek(x)")
+        self.validate_identity("DAY_OF_WEEK(x, 2)", "toDayOfWeek(x, 2)")
+        self.validate_identity("DAY_OF_WEEK(x, 1, 'UTC')", "toDayOfWeek(x, 1, 'UTC')")
         self.validate_identity("toISOWeek(x, 'UTC')")
         self.validate_identity("toISOYear(x, 'UTC')")
         self.validate_identity("SELECT * FROM foo WHERE x GLOBAL IN (SELECT * FROM bar)")
@@ -651,7 +654,7 @@ class TestClickhouse(Validator):
             },
             write={
                 "clickhouse": "DATE_DIFF(DAY, a, b)",
-                "presto": "DATE_DIFF('DAY', a, b)",
+                "presto": "DATE_DIFF('DAY', DATE_TRUNC('DAY', a), DATE_TRUNC('DAY', b))",
                 "": "DATEDIFF(b, a, DAY)",
             },
         )
@@ -772,26 +775,6 @@ class TestClickhouse(Validator):
                 "clickhouse": "SELECT loyalty, count() FROM hits LEFT SEMI JOIN users USING (UserID)"
                 " GROUP BY loyalty ORDER BY loyalty ASC"
             },
-        )
-        self.validate_all(
-            "SELECT quantile(0.5)(a)",
-            read={
-                "duckdb": "SELECT quantile(a, 0.5)",
-                "clickhouse": "SELECT median(a)",
-            },
-            write={
-                "clickhouse": "SELECT quantile(0.5)(a)",
-            },
-        )
-        self.validate_all(
-            "SELECT quantiles(0.5, 0.4)(a)",
-            read={"duckdb": "SELECT quantile(a, [0.5, 0.4])"},
-            write={"clickhouse": "SELECT quantiles(0.5, 0.4)(a)"},
-        )
-        self.validate_all(
-            "SELECT quantiles(0.5)(a)",
-            read={"duckdb": "SELECT quantile(a, [0.5])"},
-            write={"clickhouse": "SELECT quantiles(0.5)(a)"},
         )
 
         self.validate_all(
@@ -1933,6 +1916,31 @@ LIFETIME(MIN 0 MAX 0)""",
         self.validate_identity("DROP TABLE t SYNC")
         self.validate_identity("DROP DATABASE IF EXISTS d SYNC")
 
+    def test_quantile(self):
+        for name, median, kind, duckdb in (
+            ("quantile", "median", exp.ApproxQuantile, "APPROX_QUANTILE"),
+            ("quantileExact", "medianExact", exp.Quantile, "QUANTILE"),
+        ):
+            with self.subTest(name=name):
+                query = f"SELECT {name}(0.9)(1)"
+                self.assertIs(type(self.validate_identity(query).selects[0]), kind)
+                self.validate_all(
+                    query,
+                    read={"duckdb": f"SELECT {duckdb}(1, 0.9)"},
+                    write={"duckdb": f"SELECT {duckdb}(1, 0.9)"},
+                )
+                for call in (f"{name}(1)", f"{name}()(1)", f"{median}(1)"):
+                    self.validate_identity(f"SELECT {call}", f"SELECT {name}(0.5)(1)")
+
+        for name, duckdb in (("quantiles", "APPROX_QUANTILE"), ("quantilesExact", "QUANTILE")):
+            for levels in ("0.5", "0.5, 0.4"):
+                query = f"SELECT {name}({levels})(1)"
+                self.validate_all(
+                    query,
+                    read={"duckdb": f"SELECT {duckdb}(1, [{levels}])"},
+                    write={"clickhouse": query},
+                )
+
     def test_agg_functions(self):
         def extract_agg_func(query):
             return parse_one(query, read="clickhouse").selects[0].this
@@ -2092,7 +2100,9 @@ LIFETIME(MIN 0 MAX 0)""",
                     )
 
     def test_date_diff_units(self):
-        dates = "CAST('2024-01-31' AS DATE), CAST('2024-02-29' AS DATE)"
+        start = "CAST('2021-12-29' AS DATE)"
+        end = "CAST('2022-01-01' AS DATE)"
+        dates = f"{start}, {end}"
         for alias, unit in (
             ("ns", "NANOSECOND"),
             ("u", "MICROSECOND"),
@@ -2114,11 +2124,12 @@ LIFETIME(MIN 0 MAX 0)""",
                     f"SELECT dateDiff('{alias}', {dates})", f"SELECT DATE_DIFF({unit}, {dates})"
                 )
 
-        for name in ("date_diff", "timestampDiff", "TIMESTAMP_DIFF"):
+        for name in ("dateDiff", "date_diff", "timestampDiff", "TIMESTAMP_DIFF"):
             self.validate_all(
                 f"SELECT {name}(m, {dates})",
                 write={
                     "clickhouse": f"SELECT DATE_DIFF(MONTH, {dates})",
+                    "doris": f"SELECT TIMESTAMPDIFF(MONTH, DATE_TRUNC({start}, 'MONTH'), DATE_TRUNC({end}, 'MONTH'))",
                     "duckdb": f"SELECT DATE_DIFF('MONTH', {dates})",
                 },
             )

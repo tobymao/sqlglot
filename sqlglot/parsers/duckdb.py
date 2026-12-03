@@ -186,6 +186,8 @@ class DuckDBParser(parser.Parser):
             lambda args: exp.ArrayDistinct(this=seq_get(args, 0), check_null=False),
         ),
         "ANY_VALUE": lambda args: exp.IgnoreNulls(this=exp.AnyValue.from_arg_list(args)),
+        "ARG_MAX_NULL": parser.build_arg_max_or_min_with_nulls(exp.ArgMax),
+        "ARG_MIN_NULL": parser.build_arg_max_or_min_with_nulls(exp.ArgMin),
         "ARRAY_PREPEND": _build_array_prepend,
         "ARRAY_REVERSE_SORT": _build_list_sort("ARRAY_REVERSE_SORT", desc=True),
         "ARRAY_SORT": _build_list_sort("ARRAY_SORT"),
@@ -287,6 +289,7 @@ class DuckDBParser(parser.Parser):
         **dict.fromkeys(
             ("GROUP_CONCAT", "LISTAGG", "STRINGAGG"), lambda self: self._parse_string_agg()
         ),
+        **parser.parse_distinct_arg_functions("ARG_MAX_NULL", "ARG_MIN_NULL"),
         "APPROX_QUANTILE": lambda self: self._parse_distinct_arg_function(exp.ApproxQuantile),
         "MAX": lambda self: self._parse_min_max(exp.Max),
         "MIN": lambda self: self._parse_min_max(exp.Min),

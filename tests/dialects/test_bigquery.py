@@ -4939,3 +4939,36 @@ OPTIONS (
                         "duckdb": "SELECT CAST(1 AS DECIMAL(38, 5))",
                     },
                 )
+
+    def test_compare_zoned_with_zoneless(self):
+        zoned = "CAST('2026-11-14 00:00:00 America/Los_Angeles' AS TIMESTAMP)"
+        zoneless = "CAST(CAST('2026-11-14 05:00:00' AS DATETIME) AS TIMESTAMP)"
+        for op in ("=", "<>", "<", "<=", ">", ">=", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+            with self.subTest(op):
+                self.validate_all(
+                    f"SELECT {zoneless} {op} {zoned}",
+                    read={
+                        "trino": f"SELECT TIMESTAMP '2026-11-14 05:00:00' {op} TIMESTAMP '2026-11-14 00:00:00 America/Los_Angeles'",
+                    },
+                )
+                self.validate_all(
+                    f"SELECT {zoned} {op} {zoneless}",
+                    read={
+                        "trino": f"SELECT TIMESTAMP '2026-11-14 00:00:00 America/Los_Angeles' {op} TIMESTAMP '2026-11-14 05:00:00'",
+                    },
+                )
+
+        # Columns need annotate_types for their types, and two DATETIMEs compare as they are
+        expression = parse_one(
+            "SELECT t.created_at < CURRENT_TIMESTAMP, t.created_at < t.updated_at FROM t",
+            read="trino",
+        )
+        self.assertEqual(
+            expression.sql("bigquery"),
+            "SELECT t.created_at < CURRENT_TIMESTAMP(), t.created_at < t.updated_at FROM t",
+        )
+        schema = {"t": {"created_at": "TIMESTAMP", "updated_at": "TIMESTAMP"}}
+        self.assertEqual(
+            annotate_types(expression, schema=schema, dialect="trino").sql("bigquery"),
+            "SELECT CAST(t.created_at AS TIMESTAMP) < CURRENT_TIMESTAMP(), t.created_at < t.updated_at FROM t",
+        )

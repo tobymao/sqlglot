@@ -18,6 +18,7 @@ from sqlglot.errors import ParseError, TokenError
 from sqlglot.generator import Generator, unsupported_args
 from sqlglot.expressions import apply_index_offset
 from sqlglot.helper import (
+    DATE_UNITS,
     AutoName,
     find_new_name,
     flatten,
@@ -807,6 +808,15 @@ class Dialect(metaclass=_Dialect):
     In standard SQL and most dialects, these expressions are equivalent, but Redshift treats
     table NULLs differently in this context.
     """
+
+    DATE_INTERVAL_DATE_UNITS: t.ClassVar[set[str]] = DATE_UNITS
+    """Units for which DATE +/- INTERVAL returns DATE."""
+
+    DATE_INTERVAL_TYPE = exp.DType.DATETIME
+    """Result type of DATE +/- INTERVAL for other units."""
+
+    FOLD_SUBDAY_DATE_INTERVALS: t.ClassVar[tuple[type[exp.Expr], ...]] = ()
+    """Operators for which civil arithmetic can fold a DATE with a sub-day interval."""
 
     FOLD_MIXED_TEMPORAL_COMPARISONS = True
     """Whether to compare literals of different temporal types as datetimes during simplification."""

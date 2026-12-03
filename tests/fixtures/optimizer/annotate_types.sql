@@ -44,6 +44,14 @@ null;
 UNKNOWN;
 
 # dialect: spark
+DATE '2024-01-31' + INTERVAL '1 01' DAY TO HOUR;
+TIMESTAMP;
+
+# dialect: spark
+DATE '2024-01-31' + INTERVAL '1-1' YEAR TO MONTH;
+DATE;
+
+# dialect: spark
 null;
 NULL;
 

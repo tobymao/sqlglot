@@ -18,6 +18,7 @@ from sqlglot.typing.duckdb import EXPRESSION_METADATA
 
 
 class DuckDB(Dialect):
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     NULL_ORDERING = "nulls_are_last"
     SUPPORTS_USER_DEFINED_TYPES = True
     INDEX_OFFSET = 1

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 
-from sqlglot import tokens
+from sqlglot import exp, tokens
 from sqlglot.dialects.dialect import Dialect
 from sqlglot.generators.drill import DrillGenerator
 from sqlglot.parsers.drill import DrillParser
 
 
 class Drill(Dialect):
+    DATE_INTERVAL_DATE_UNITS = set()
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMP
     NORMALIZE_FUNCTIONS: bool | str = False
     ORIGINAL_NAME_META_KEY = "drill_name"
     NULL_ORDERING = "nulls_are_last"

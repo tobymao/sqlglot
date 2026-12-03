@@ -20,6 +20,9 @@ if t.TYPE_CHECKING:
 
 
 class BigQuery(Dialect):
+    DATE_INTERVAL_DATE_UNITS = set()
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMP
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     WEEK_OFFSET = -1
     UNNEST_COLUMN_ONLY = True
     SUPPORTS_USER_DEFINED_TYPES = False

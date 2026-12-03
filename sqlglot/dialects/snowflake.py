@@ -17,6 +17,8 @@ from sqlglot.typing.snowflake import EXPRESSION_METADATA
 
 
 class Snowflake(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMPNTZ
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub, exp.DateAdd, exp.DateSub)
     # https://docs.snowflake.com/en/sql-reference/identifiers-syntax
     NORMALIZATION_STRATEGY = NormalizationStrategy.UPPERCASE
     # https://docs.snowflake.com/en/sql-reference/data-types-text#escape-sequences

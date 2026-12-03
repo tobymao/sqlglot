@@ -2388,6 +2388,56 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
         self.assertEqual(self.conn.execute(optimized).fetchall(), self.conn.execute(sql).fetchall())
 
+    def test_date_interval_dialects(self):
+        day = "DATE '2024-01-31'"
+        for dialect, sql, expected in (
+            ("presto", f"{day} + INTERVAL '24' HOUR", "DATE '2024-02-01'"),
+            ("trino", f"INTERVAL '-48' HOUR + {day}", "DATE '2024-01-29'"),
+            ("presto", f"{day} - INTERVAL '1440' MINUTE", "DATE '2024-01-30'"),
+            ("trino", f"{day} + INTERVAL '86400' SECOND", "DATE '2024-02-01'"),
+            ("presto", f"{day} + INTERVAL '0' HOUR", day),
+            ("presto", f"{day} + INTERVAL '25' HOUR", None),
+            ("trino", f"{day} - INTERVAL '1439' MINUTE", None),
+            ("presto", f"DATE_ADD('hour', 24, {day})", None),
+            ("tsql", "DATEADD(HOUR, 24, CAST('2024-01-31' AS DATE))", None),
+            ("spark2", f"{day} + INTERVAL 25 HOUR", None),
+            ("dremio", f"{day} + INTERVAL '1' HOUR", None),
+            ("spark", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("databricks", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("clickhouse", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("bigquery", f"{day} + INTERVAL 1 DAY", "DATETIME '2024-02-01'"),
+            ("bigquery", f"DATE_ADD({day}, INTERVAL 1 DAY)", "DATE '2024-02-01'"),
+            ("bigquery", f"DATE_ADD({day}, INTERVAL 24 HOUR)", None),
+            ("hive", f"{day} + INTERVAL '1' DAY", "TIMESTAMP '2024-02-01'"),
+            ("drill", f"{day} + INTERVAL '1' DAY", "TIMESTAMP '2024-02-01'"),
+            ("starrocks", f"{day} + INTERVAL 1 DAY", "CAST('2024-02-01' AS DATETIME)"),
+            ("starrocks", f"DATE_SUB({day}, INTERVAL 1 DAY)", "CAST('2024-01-30' AS DATETIME)"),
+            (
+                "mysql",
+                "DATE_ADD(CAST('2024-01-31 00:00:00.123' AS DATETIME(3)), INTERVAL 1 MICROSECOND)",
+                None,
+            ),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                expr = parse_one(sql, read=dialect)
+                want = parse_one(expected, read=dialect) if expected is not None else expr
+                simplified = optimizer.simplify.simplify(expr.copy(), dialect=dialect)
+                optimized = optimizer.optimize(exp.select(expr.copy()), dialect=dialect)
+                self.assertEqual(simplified.sql(dialect), want.sql(dialect))
+                self.assertEqual(optimized.selects[0].unalias().sql(dialect), want.sql(dialect))
+
+    def test_presto_date_interval_predicate(self):
+        sql = "SELECT d FROM t WHERE d + INTERVAL '1' HOUR = TIMESTAMP '2024-01-31 01:00:00'"
+        optimized = optimizer.optimize(sql, schema={"t": {"d": "DATE"}}, dialect="presto")
+        self.assertIsInstance(optimized.find(exp.Where).this.left, exp.Add)
+
+        sql = "SELECT d FROM t WHERE d + INTERVAL '1440' MINUTE = DATE '2024-02-01'"
+        optimized = optimizer.optimize(sql, schema={"t": {"d": "DATE"}}, dialect="presto")
+        self.assertEqual(
+            optimized.find(exp.Where).sql("presto"),
+            """WHERE "t"."d" = CAST('2024-01-31' AS DATE)""",
+        )
+
     def test_simplify_temporal_comparison_without_types(self):
         expr = parse_one("TO_DATE('2024-02-01') < TO_DATE('2024-02-02')", read="databricks")
         self.assertEqual(optimizer.simplify.simplify(expr.copy(), dialect="databricks"), expr)

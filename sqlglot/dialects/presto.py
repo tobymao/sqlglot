@@ -17,6 +17,8 @@ from sqlglot.typing.presto import EXPRESSION_METADATA
 
 
 class Presto(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.DATE
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     INDEX_OFFSET = 1
     NULL_ORDERING = "nulls_are_last"
     TIME_FORMAT = MySQL.TIME_FORMAT

@@ -380,7 +380,8 @@ class ClickHouseParser(parser.Parser):
         "TIMESTAMP_ADD": build_date_delta(exp.TimestampAdd, default_unit=None),
         "TIMESTAMPADD": build_date_delta(exp.TimestampAdd, default_unit=None),
         **dict.fromkeys(
-            ("TODAYOFWEEK", "DAYOFWEEK"), _build_without_extra_args(exp.DayOfWeekIso, "toDayOfWeek")
+            ("TODAYOFWEEK", "DAYOFWEEK", "DAY_OF_WEEK"),
+            _build_without_extra_args(exp.DayOfWeekIso, "toDayOfWeek"),
         ),
         "TOISOWEEK": _build_without_extra_args(exp.WeekOfYear, "toISOWeek"),
         "TOISOYEAR": _build_without_extra_args(exp.YearOfWeekIso, "toISOYear"),

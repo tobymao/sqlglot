@@ -33,6 +33,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.errors import ErrorLevel
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import seq_get
+from sqlglot.optimizer.scope import walk_in_scope
 from sqlglot.typing import TIMESTAMP_EXPRESSIONS
 
 if t.TYPE_CHECKING:
@@ -236,6 +237,49 @@ def _unnest_explode_generate_series(expression: exp.Expr) -> exp.Expr:
                     expression.join(table, copy=False, join_type="CROSS")
                 else:
                     expression.set("from_", exp.From(this=table))
+
+    return expression
+
+
+def _add_single_row_source(expression: exp.Expr) -> exp.Expr:
+    """
+    BigQuery rejects a query without a FROM clause when it has a WHERE, GROUP BY, HAVING, QUALIFY
+    or ORDER BY clause, SELECT DISTINCT, or an aggregate or analytic function, so we add a
+    single-row source, e.g. `SELECT COUNT(*)` becomes `SELECT COUNT(*) FROM (SELECT 1)`. The
+    source must stay unaliased, otherwise it captures correlated references meant for the outer
+    query.
+    """
+    if not isinstance(expression, exp.Select) or expression.args.get("from_"):
+        return expression
+
+    nodes = list(walk_in_scope(expression))
+
+    for node in nodes:
+        # These expand over the source, which would change the query's result
+        if isinstance(node, exp.Columns):
+            return expression
+        if isinstance(node, exp.Star) and not isinstance(node.parent, (exp.Column, exp.Count)):
+            return expression
+
+    # Without an outer query, a column in the projections or WHERE has nothing to bind to, while
+    # this query's GROUP BY, ORDER BY, HAVING and QUALIFY may name projection aliases
+    if expression.find_ancestor(exp.Select) is None:
+        for node in nodes:
+            if not isinstance(node, exp.Column):
+                continue
+
+            child: exp.Expr | None = node
+            while child is not None and child.parent is not expression:
+                child = child.parent
+
+            if child is None or child.arg_key not in ("group", "order", "having", "qualify"):
+                return expression
+
+    if any(
+        expression.args.get(arg)
+        for arg in ("where", "group", "having", "qualify", "order", "distinct")
+    ) or any(isinstance(node, (exp.AggFunc, exp.Window)) for node in nodes):
+        expression.set("from_", exp.From(this=exp.select("1").subquery()))
 
     return expression
 
@@ -615,6 +659,7 @@ class BigQueryGenerator(generator.Generator):
                 _alias_ordered_group,
                 lambda e: transforms.eliminate_window_clause(e, _inline_value_window_order),
                 transforms.eliminate_semi_and_anti_joins,
+                _add_single_row_source,
             ]
         ),
         exp.SHA: rename_func("SHA1"),

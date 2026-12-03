@@ -597,7 +597,10 @@ class TestBigQuery(Validator):
         )
         self.validate_identity("SELECT b'abc'")
         self.validate_identity("SELECT AS STRUCT 1 AS a, 2 AS b")
-        self.validate_identity("SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b")
+        self.validate_identity(
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b",
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b FROM (SELECT 1)",
+        )
         self.validate_identity("SELECT AS VALUE STRUCT(1 AS a, 2 AS b)")
         self.validate_identity("SELECT * FROM q UNPIVOT(values FOR quarter IN (b, c))")
         self.validate_identity("""CREATE TABLE x (a STRUCT<values ARRAY<INT64>>)""")
@@ -4085,6 +4088,91 @@ OPTIONS (
                 "bigquery": "WITH t1 AS (SELECT ARRAY(SELECT AS STRUCT x1 AS alias_x1, x2 /* test */ FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
                 "snowflake": "WITH t1 AS (SELECT (SELECT ARRAY_AGG(OBJECT_CONSTRUCT('alias_x1', x1, 'x2', x2 /* test */)) FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
             },
+        )
+
+    def test_select_without_from(self):
+        jdbc_key_query = "SELECT CAST(NULL AS VARCHAR) AS TABLE_CAT WHERE FALSE"
+
+        self.validate_all(
+            "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+            read={
+                "postgres": jdbc_key_query,
+                "trino": jdbc_key_query,
+            },
+        )
+
+        self.validate_all(
+            jdbc_key_query,
+            write={
+                "bigquery": "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+                "duckdb": "SELECT CAST(NULL AS TEXT) AS TABLE_CAT WHERE FALSE",
+                "postgres": jdbc_key_query,
+            },
+        )
+
+        for source, target in (
+            ("SELECT 1 WHERE TRUE", "SELECT 1 FROM (SELECT 1) WHERE TRUE"),
+            ("SELECT 1 GROUP BY 1", "SELECT 1 FROM (SELECT 1) GROUP BY 1"),
+            ("SELECT 1 HAVING TRUE", "SELECT 1 FROM (SELECT 1) HAVING TRUE"),
+            (
+                "SELECT 1 QUALIFY ROW_NUMBER() OVER () = 1",
+                "SELECT 1 FROM (SELECT 1) QUALIFY ROW_NUMBER() OVER () = 1",
+            ),
+            ("SELECT 1 ORDER BY 1", "SELECT 1 FROM (SELECT 1) ORDER BY 1"),
+            ("SELECT DISTINCT 1", "SELECT DISTINCT 1 FROM (SELECT 1)"),
+            ("SELECT COUNT(*)", "SELECT COUNT(*) FROM (SELECT 1)"),
+            ("SELECT ROW_NUMBER() OVER ()", "SELECT ROW_NUMBER() OVER () FROM (SELECT 1)"),
+            ("SELECT 1 AS x ORDER BY x", "SELECT 1 AS x FROM (SELECT 1) ORDER BY x"),
+            ("SELECT 1 AS x ORDER BY X", "SELECT 1 AS x FROM (SELECT 1) ORDER BY X"),
+            ("SELECT 1 AS x GROUP BY x", "SELECT 1 AS x FROM (SELECT 1) GROUP BY x"),
+            (
+                "SELECT COUNT(1) AS c ORDER BY c",
+                "SELECT COUNT(1) AS c FROM (SELECT 1) ORDER BY c",
+            ),
+            (
+                "SELECT ROW_NUMBER() OVER () AS rn QUALIFY rn = 1",
+                "SELECT ROW_NUMBER() OVER () AS rn FROM (SELECT 1) QUALIFY rn = 1",
+            ),
+            (
+                "SELECT 1 AS x GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+                "SELECT 1 AS x FROM (SELECT 1) GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+            ),
+            (
+                "WITH cte AS (SELECT COUNT(*) AS c) SELECT * FROM cte",
+                "WITH cte AS (SELECT COUNT(*) AS c FROM (SELECT 1)) SELECT * FROM cte",
+            ),
+            (
+                "SELECT COUNT(*) UNION ALL SELECT 1",
+                "SELECT COUNT(*) FROM (SELECT 1) UNION ALL SELECT 1",
+            ),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(target, read={"bigquery": source})
+
+        for sql in (
+            "SELECT 1",
+            "SELECT 1 LIMIT 1",
+            "SELECT * WHERE TRUE",
+            "SELECT COLUMNS('x') WHERE TRUE",
+            "SELECT 1 FROM t WHERE TRUE",
+            "SELECT 1 AS x WHERE x = 1",
+            "SELECT SUM(x) AS x",
+            "SELECT ROW_NUMBER() OVER (ORDER BY x)",
+        ):
+            with self.subTest(sql=sql):
+                self.validate_identity(sql)
+
+        self.validate_all(
+            "SELECT 1 AS x FROM (SELECT 1) ORDER BY x NULLS LAST",
+            read={"trino": "SELECT 1 AS x ORDER BY x"},
+        )
+        self.validate_all(
+            "SELECT (SELECT t.x FROM (SELECT 1) WHERE t.x > 0) FROM t",
+            read={"trino": "SELECT (SELECT t.x WHERE t.x > 0) FROM t"},
+        )
+        self.validate_all(
+            "SELECT (SELECT SUM(t.x) FROM (SELECT 1)) FROM t",
+            read={"trino": "SELECT (SELECT SUM(t.x)) FROM t"},
         )
 
     def test_avoid_generating_nested_comment(self):

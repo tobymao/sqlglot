@@ -10,6 +10,64 @@ from tests.dialects.test_dialect import Validator
 class TestDuckDB(Validator):
     dialect = "duckdb"
 
+    def test_json_path_bare_keys(self):
+        for key, path in (
+            ("a.b", '$."a.b"'),
+            ("[0]", '$."[0]"'),
+            ("a[0]", '$."a[0]"'),
+            ("a[#-1]", '$."a[#-1]"'),
+            (".a", '$.".a"'),
+            ('"a.b"', r'$."\"a.b\""'),
+            ("*", '$."*"'),
+        ):
+            for template, operator in (
+                ("j -> '{key}'", "->"),
+                ("j ->> '{key}'", "->>"),
+                ("JSON_EXTRACT(j, '{key}')", "->"),
+                ("JSON_EXTRACT_PATH(j, '{key}')", "->"),
+                ("JSON_EXTRACT_STRING(j, '{key}')", "->>"),
+                ("JSON_EXTRACT_PATH_TEXT(j, '{key}')", "->>"),
+            ):
+                with self.subTest(key=key, template=template):
+                    postgres_func = (
+                        "JSON_EXTRACT_PATH_TEXT" if operator == "->>" else "JSON_EXTRACT_PATH"
+                    )
+                    self.validate_all(
+                        f"SELECT {template.format(key=key)} FROM t",
+                        write={
+                            "duckdb": f"SELECT j {operator} '{path}' FROM t",
+                            "postgres": f"SELECT {postgres_func}(j, '{key}') FROM t",
+                        },
+                    )
+
+            self.validate_identity(
+                f"SELECT JSON_KEYS(j, '{key}') FROM t",
+                f"SELECT JSON_KEYS(j, '{path}') FROM t",
+            )
+
+        for path in ("$.a.b", "$[0]", "/a.b", "/a/b", "$[#-1]", ""):
+            self.validate_identity(
+                f"SELECT j ->> '{path}' FROM t",
+                f"SELECT j ->> '{path or '$'}' FROM t",
+            )
+
+    def test_json_path_numeric_keys(self):
+        for key in ("0", "-1", "01", "+0", " 0 "):
+            for operator in ("->", "->>"):
+                sql = f"SELECT j {operator} '{key}' FROM t"
+                self.validate_all(sql, write={"duckdb": sql, "postgres": sql})
+
+    def test_json_path_wildcard_version(self):
+        for operator in ("->", "->>"):
+            self.validate_all(
+                f"SELECT j {operator} '$.*' FROM t",
+                read={"duckdb, version=2.0.0": f"SELECT j {operator} '*' FROM t"},
+            )
+            self.validate_all(
+                f"SELECT j {operator} '$.\"*\"' FROM t",
+                read={"duckdb, version=2.0.1": f"SELECT j {operator} '*' FROM t"},
+            )
+
     def test_order_by_all(self):
         self.validate_identity("SELECT ARRAY_AGG(x ORDER BY ALL) FROM t")
         self.validate_all(
@@ -1170,8 +1228,8 @@ class TestDuckDB(Validator):
             "SELECT * FROM t1 WHERE NOT EXISTS(SELECT * FROM t2 WHERE t2.id = t1.id)",
         )
         self.validate_identity("x -> '$.family'")
-        self.validate_identity("SELECT a -> 'it''s' FROM t")
-        self.validate_identity("SELECT a ->> 'it''s' FROM t")
+        self.validate_identity("SELECT a -> 'it''s' FROM t", """SELECT a -> '$."it''s"' FROM t""")
+        self.validate_identity("SELECT a ->> 'it''s' FROM t", """SELECT a ->> '$."it''s"' FROM t""")
         self.validate_identity("CREATE TABLE color (name ENUM('RED', 'GREEN', 'BLUE'))")
         self.validate_identity("SELECT * FROM foo WHERE bar > $baz AND bla = $bob")
         self.validate_identity("SUMMARIZE tbl").assert_is(exp.Summarize)

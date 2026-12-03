@@ -25,6 +25,20 @@ def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Rever
     return expression
 
 
+def _annotate_concat_ws(self: TypeAnnotator, expression: exp.ConcatWs) -> exp.ConcatWs:
+    args = expression.expressions[1:]
+
+    is_binary = bool(args)
+    for arg in args:
+        if arg.type is None or arg.is_type(exp.DType.UNKNOWN):
+            self._set_type(expression, exp.DType.UNKNOWN)
+            return expression
+        is_binary = is_binary and arg.is_type(*exp.DataType.BINARY_TYPES)
+
+    self._set_type(expression, exp.DType.BINARY if is_binary else exp.DType.VARCHAR)
+    return expression
+
+
 def _annotate_timestamp_from_parts(
     self: TypeAnnotator, expression: exp.TimestampFromParts
 ) -> exp.TimestampFromParts:
@@ -566,7 +580,7 @@ EXPRESSION_METADATA = {
     },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},
     exp.ArgMin: {"annotator": _annotate_arg_max_min},
-    exp.ConcatWs: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+    exp.ConcatWs: {"annotator": _annotate_concat_ws},
     exp.ConvertTimezone: {
         "annotator": lambda self, e: self._set_type(
             e,

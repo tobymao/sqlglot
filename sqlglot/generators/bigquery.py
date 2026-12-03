@@ -59,8 +59,31 @@ FIRST_ARG_TYPED = (
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 
 # Types BigQuery writes as DATETIME and as TIMESTAMP
-ZONELESS_TYPES = (exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ)
-ZONED_TYPES = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
+ZONELESS_TYPES = {exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ}
+ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
+
+
+def _cast_zoneless_operand(expression: exp.Binary) -> None:
+    # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
+    # zoneless side in the session time zone. When both sides' types are known, e.g. from
+    # annotate_types, the DATETIME side is cast to TIMESTAMP, which BigQuery reads as UTC
+    left, right = expression.this, expression.expression
+    left_type, right_type = left.type, right.type
+    if left_type is None or right_type is None:
+        return
+
+    if left_type.this in ZONELESS_TYPES and right_type.this in ZONED_TYPES:
+        expression.set("this", exp.cast(left, exp.DType.TIMESTAMPTZ, copy=False))
+    elif left_type.this in ZONED_TYPES and right_type.this in ZONELESS_TYPES:
+        expression.set("expression", exp.cast(right, exp.DType.TIMESTAMPTZ, copy=False))
+
+
+def _comparison_sql(op: str) -> t.Callable[[BigQueryGenerator, exp.Binary], str]:
+    def _sql(self: BigQueryGenerator, expression: exp.Binary) -> str:
+        _cast_zoneless_operand(expression)
+        return self.binary(expression, op)
+
+    return _sql
 
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
@@ -531,6 +554,8 @@ class BigQueryGenerator(generator.Generator):
         exp.GroupConcat: lambda self, e: groupconcat_sql(
             self, e, func_name="STRING_AGG", within_group=False, sep=None
         ),
+        exp.GT: _comparison_sql(">"),
+        exp.GTE: _comparison_sql(">="),
         exp.Hex: lambda self, e: self.func("UPPER", self.func("TO_HEX", self.sql(e, "this"))),
         exp.HexString: lambda self, e: self.hexstring_sql(e, binary_function_repr="FROM_HEX"),
         exp.Hour: _extract_part("HOUR"),
@@ -550,16 +575,21 @@ class BigQueryGenerator(generator.Generator):
         exp.JSONKeysAtDepth: rename_func("JSON_KEYS"),
         exp.JSONValueArray: rename_func("JSON_VALUE_ARRAY"),
         exp.Levenshtein: _levenshtein_sql,
+        exp.LT: _comparison_sql("<"),
+        exp.LTE: _comparison_sql("<="),
         exp.Max: max_or_greatest,
         exp.MD5: lambda self, e: self.func("TO_HEX", self.func("MD5", e.this)),
         exp.MD5Digest: rename_func("MD5"),
         exp.Min: min_or_least,
         exp.Month: _extract_part("MONTH"),
+        exp.NEQ: _comparison_sql("<>"),
         exp.Normalize: lambda self, e: self.func(
             "NORMALIZE_AND_CASEFOLD" if e.args.get("is_casefold") else "NORMALIZE",
             e.this,
             e.args.get("form"),
         ),
+        exp.NullSafeEQ: _comparison_sql("IS NOT DISTINCT FROM"),
+        exp.NullSafeNEQ: _comparison_sql("IS DISTINCT FROM"),
         exp.PartitionedByProperty: lambda self, e: f"PARTITION BY {self.sql(e, 'this')}",
         exp.Quarter: _extract_part("QUARTER"),
         exp.RegexpExtract: lambda self, e: self.func(
@@ -954,31 +984,8 @@ class BigQueryGenerator(generator.Generator):
             if not isinstance(expression.parent, exp.Update):
                 return "NULL"
 
+        _cast_zoneless_operand(expression)
         return self.binary(expression, "=")
-
-    def binary(self, expression: exp.Binary, op: str) -> str:
-        # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
-        # zoneless side in the session time zone. When both sides' types are known, e.g. from
-        # annotate_types, the DATETIME side is cast to TIMESTAMP, which BigQuery reads as UTC.
-        # Read from args, since some generated comparisons have a plain string operand
-        left, right = expression.args.get("this"), expression.args.get("expression")
-        if (
-            issubclass(type(expression), exp.Predicate)
-            and isinstance(left, exp.Expr)
-            and isinstance(right, exp.Expr)
-        ):
-            side = None
-            if left.is_type(*ZONELESS_TYPES) and right.is_type(*ZONED_TYPES):
-                side = "this"
-            elif left.is_type(*ZONED_TYPES) and right.is_type(*ZONELESS_TYPES):
-                side = "expression"
-            if side:
-                expression = expression.copy()
-                expression.set(
-                    side, exp.cast(expression.args[side], exp.DType.TIMESTAMPTZ, copy=False)
-                )
-
-        return super().binary(expression, op)
 
     def escape_sql(self, expression: exp.Escape) -> str:
         # BigQuery's LIKE has no ESCAPE clause and always escapes with a backslash, so a literal

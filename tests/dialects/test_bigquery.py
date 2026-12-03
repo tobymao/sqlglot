@@ -4922,7 +4922,7 @@ OPTIONS (
     def test_compare_zoned_with_zoneless(self):
         zoned = "CAST('2026-11-14 00:00:00 America/Los_Angeles' AS TIMESTAMP)"
         zoneless = "CAST(CAST('2026-11-14 05:00:00' AS DATETIME) AS TIMESTAMP)"
-        for op in ("=", "<>", "<", "<=", ">", ">="):
+        for op in ("=", "<>", "<", "<=", ">", ">=", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
             with self.subTest(op):
                 self.validate_all(
                     f"SELECT {zoneless} {op} {zoned}",

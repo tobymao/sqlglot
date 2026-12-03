@@ -2781,7 +2781,7 @@ def filter_array_using_unnest(
         alias = "_u"
     elif isinstance(expression, exp.ArrayRemove):
         alias = "_u"
-        cond = exp.NEQ(this=alias, expression=expression.expression)
+        cond = exp.NEQ(this=exp.column(alias), expression=expression.expression)
     else:
         self.unsupported("Unsupported filter condition")
         return ""

@@ -165,6 +165,7 @@ def _has_aggregate_projection(select: exp.Select) -> bool:
 
 
 class SQLiteGenerator(generator.Generator):
+    DECIMAL_DIVISION_CAST_TYPE = exp.DType.DOUBLE
     SELECT_KINDS = ()
     TRY_SUPPORTED = False
     SUPPORTS_UESCAPE = False

@@ -294,6 +294,7 @@ def _left_right_sql(self: PostgresGenerator, expression: exp.Left | exp.Right) -
 
 
 class PostgresGenerator(generator.Generator):
+    DECIMAL_DIVISION_CAST_TYPE: t.ClassVar[exp.DType | None] = exp.DType.DECIMAL
     BARE_OPERATORS = {"<=>"}
     DAYOFWEEK_ZERO_BASED = True
     SELECT_KINDS = ()

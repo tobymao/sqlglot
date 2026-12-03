@@ -1119,6 +1119,12 @@ def _get_outer_column_table(column: exp.Column, resolver: Resolver) -> exp.Ident
     return None
 
 
+def _replace_table_pseudocolumn(scope: Scope, column: exp.Column) -> None:
+    pseudocolumn = exp.Pseudocolumn(**column.args)
+    pseudocolumn.meta["table_pseudocolumn"] = True
+    scope.replace(column, pseudocolumn)
+
+
 def _qualify_columns(
     scope: Scope,
     resolver: Resolver,
@@ -1159,7 +1165,7 @@ def _qualify_columns(
                 if isinstance(column_source, exp.Table) and is_table_pseudocolumn(
                     column, table_pseudocolumns
                 ):
-                    scope.replace(column, exp.Pseudocolumn(**column.args))
+                    _replace_table_pseudocolumn(scope, column)
                 elif source_columns and not allow_partial_qualification:
                     raise OptimizeError(f"Unknown column: {column_name}")
 
@@ -1198,10 +1204,14 @@ def _qualify_columns(
                 for _, source in scope.selected_sources.values():
                     if isinstance(source, exp.Table):
                         # Keep the binding if joins or subqueries are later merged or reordered.
-                        if len(scope.selected_sources) > 1 or id(column) not in scope.column_index:
+                        if (
+                            not scope.is_root
+                            or len(scope.selected_sources) > 1
+                            or id(column) not in scope.column_index
+                        ):
                             alias = source.args.get("alias")
                             column.set("table", (alias.this if alias else source.this).copy())
-                        scope.replace(column, exp.Pseudocolumn(**column.args))
+                        _replace_table_pseudocolumn(scope, column)
                         break
             elif scope.can_be_correlated and resolver.has_unknown_sources:
                 raise OptimizeError(f"Cannot resolve '{column_name}' due to missing source schemas")

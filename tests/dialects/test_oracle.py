@@ -1459,6 +1459,23 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
             with self.subTest(sql=sql), self.assertRaises(OptimizeError):
                 optimize(sql, schema=schema, dialect="oracle")
 
+    def test_merge_ora_rowscn(self):
+        schema = {"x": {"k": "INT"}, "y": {"k": "INT"}}
+        for sql, expected in (
+            (
+                "SELECT h.scn FROM x d CROSS JOIN (SELECT d.ORA_ROWSCN AS scn FROM y d) h",
+                'SELECT D_2.ORA_ROWSCN AS "SCN" FROM "X" "D" CROSS JOIN "Y" "D_2"',
+            ),
+            (
+                "SELECT h.scn FROM x a CROSS JOIN (SELECT ORA_ROWSCN AS scn FROM y b) h",
+                'SELECT B.ORA_ROWSCN AS "SCN" FROM "X" "A" CROSS JOIN "Y" "B"',
+            ),
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    optimize(sql, schema=schema, dialect="oracle").sql("oracle"), expected
+                )
+
     def test_user_and_uid(self):
         self.validate_all(
             "SELECT USER, UID",

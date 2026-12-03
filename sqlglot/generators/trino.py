@@ -89,7 +89,6 @@ class TrinoGenerator(PrestoGenerator):
         exp.JSONPathSubscript,
     }
 
-    # mypyc cannot compile a decorated override of an undecorated base method.
     def execute_sql(self, expression: exp.Execute) -> str:
         self._warn_unsupported_arg(expression, "return_status")
         using = self.expressions(expression, flat=True)

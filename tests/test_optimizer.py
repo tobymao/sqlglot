@@ -2388,6 +2388,22 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
         self.assertEqual(self.conn.execute(optimized).fetchall(), self.conn.execute(sql).fetchall())
 
+    def test_duckdb_timestamp_precision_in_interval_arithmetic(self):
+        sql = """
+            SELECT
+                TIMESTAMP_MS '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                TIMESTAMP_S '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                TIMESTAMP_NS '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                INTERVAL '1' MILLISECOND + TIMESTAMP_S '2024-01-31 00:00:00.123456'
+        """
+        expected = self.conn.sql(sql)
+        for rewrite in (optimizer.simplify.simplify, optimizer.optimize):
+            with self.subTest(rewrite=rewrite.__name__):
+                result = rewrite(parse_one(sql, dialect="duckdb"), dialect="duckdb")
+                actual = self.conn.sql(result.sql("duckdb"))
+                self.assertEqual(actual.types, expected.types)
+                self.assertEqual(actual.fetchall(), expected.fetchall())
+
     def test_date_interval_dialects(self):
         day = "DATE '2024-01-31'"
         local_date = "CAST(TIMESTAMPTZ '2024-01-31 23:00:00-05:00' AS DATE)"

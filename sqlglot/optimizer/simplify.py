@@ -444,7 +444,12 @@ def extract_date(cast: exp.Expr, *, for_comparison: bool = False) -> date | None
         return None
 
     # Let the database round the timestamp before taking the date.
-    if to.expressions or (for_comparison and not cast.is_type(*COMPARABLE_TEMPORAL_TYPES)):
+    if to.expressions:
+        return None
+    if for_comparison:
+        if not cast.is_type(*COMPARABLE_TEMPORAL_TYPES):
+            return None
+    elif to.is_type(exp.DType.TIMESTAMP_S, exp.DType.TIMESTAMP_MS, exp.DType.TIMESTAMP_NS):
         return None
 
     if isinstance(cast.this, exp.Literal):

@@ -4847,8 +4847,7 @@ class Generator:
         if not self.INT_DIV_OPERATOR:
             return self._truncated_div_sql(expression.this, expression.expression)
 
-        # Group the operands along the left-deep chain. Integer division binds like %, so the
-        # same operators chain on its left without parentheses
+        # Integer division binds like %, so those operators chain on its left without parentheses
         node: exp.Expr = expression
         while isinstance(node, exp.IntDiv):
             this = node.this

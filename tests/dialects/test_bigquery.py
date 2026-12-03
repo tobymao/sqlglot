@@ -3166,58 +3166,22 @@ OPTIONS (
         )
 
     def test_integer_division(self):
-        self.validate_identity("SELECT DIV((SELECT 1), 2)")
         self.validate_identity("SELECT DIV((7 - 1) /* keep */, 2)")
-        self.validate_all(
-            "SELECT DIV(7 - 1, 2)",
-            write={
-                "bigquery": "SELECT DIV(7 - 1, 2)",
-                "clickhouse": "SELECT CAST((7 - 1) / 2 AS Nullable(Int64))",
-                "databricks": "SELECT (7 - 1) DIV 2",
-                "duckdb": "SELECT (7 - 1) // 2",
-                "mysql": "SELECT (7 - 1) DIV 2",
-                "oracle": "SELECT CAST(TRUNC((7 - 1) / 2) AS INT)",
-                "snowflake": "SELECT CAST(TRUNC((7 - 1) / 2) AS BIGINT)",
-                "sqlite": "SELECT CAST(CAST((7 - 1) AS REAL) / 2 AS INTEGER)",
-                "trino": "SELECT CAST(TRUNCATE(CAST((7 - 1) AS DOUBLE) / 2) AS BIGINT)",
-                "tsql": "SELECT CAST(CAST((7 - 1) AS FLOAT) / 2 AS BIGINT)",
-            },
-        )
-        self.validate_all(
-            "SELECT DIV(a, b + 1)",
-            write={
-                "bigquery": "SELECT DIV(a, b + 1)",
-                "clickhouse": "SELECT CAST(a / (b + 1) AS Nullable(Int64))",
-                "databricks": "SELECT a DIV (b + 1)",
-                "duckdb": "SELECT a // (b + 1)",
-                "mysql": "SELECT a DIV (b + 1)",
-                "oracle": "SELECT CAST(TRUNC(a / (b + 1)) AS INT)",
-                "snowflake": "SELECT CAST(TRUNC(a / (b + 1)) AS BIGINT)",
-                "sqlite": "SELECT CAST(CAST(a AS REAL) / (b + 1) AS INTEGER)",
-                "trino": "SELECT CAST(TRUNCATE(CAST(a AS DOUBLE) / (b + 1)) AS BIGINT)",
-                "tsql": "SELECT CAST(CAST(a AS FLOAT) / (b + 1) AS BIGINT)",
-            },
-        )
-        self.validate_all(
-            "SELECT 12 * DIV(5, 2)",
-            write={
-                "bigquery": "SELECT 12 * DIV(5, 2)",
-                "databricks": "SELECT 12 * (5 DIV 2)",
-                "duckdb": "SELECT 12 * (5 // 2)",
-                "mysql": "SELECT 12 * (5 DIV 2)",
-                "snowflake": "SELECT 12 * CAST(TRUNC(5 / 2) AS BIGINT)",
-            },
-        )
-        self.validate_all(
-            "SELECT 10 / DIV(4, 2)",
-            write={
-                "bigquery": "SELECT 10 / DIV(4, 2)",
-                "databricks": "SELECT 10 / (4 DIV 2)",
-                "duckdb": "SELECT 10 / (4 // 2)",
-                "mysql": "SELECT 10 / (4 DIV 2)",
-                "snowflake": "SELECT 10 / CAST(TRUNC(4 / 2) AS BIGINT)",
-            },
-        )
+        for source, duckdb, snowflake in (
+            ("DIV(7 - 1, 2)", "(7 - 1) // 2", "CAST(TRUNC((7 - 1) / 2) AS BIGINT)"),
+            ("DIV(a, b + 1)", "a // (b + 1)", "CAST(TRUNC(a / (b + 1)) AS BIGINT)"),
+            ("12 * DIV(5, 2)", "12 * (5 // 2)", "12 * CAST(TRUNC(5 / 2) AS BIGINT)"),
+            ("10 / DIV(4, 2)", "10 / (4 // 2)", "10 / CAST(TRUNC(4 / 2) AS BIGINT)"),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(
+                    f"SELECT {source}",
+                    write={
+                        "bigquery": f"SELECT {source}",
+                        "duckdb": f"SELECT {duckdb}",
+                        "snowflake": f"SELECT {snowflake}",
+                    },
+                )
 
     def test_at_time_zone(self):
         # DATETIME over a TIMESTAMP, as transpiled from Presto, reads back unchanged

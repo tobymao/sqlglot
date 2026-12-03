@@ -1539,6 +1539,14 @@ FROM json_data, field_ids""",
                 "postgres": "CAST(DIV(4, 2) AS DECIMAL(5, 3))",
             },
         )
+        self.validate_all(
+            "DIV(7 - 1, 2)",
+            write={
+                "duckdb": "CAST((7 - 1) // 2 AS DECIMAL)",
+                "mysql": "CAST((7 - 1) DIV 2 AS DECIMAL)",
+                "postgres": "DIV(7 - 1, 2)",
+            },
+        )
 
         self.validate_all(
             "SELECT TO_DATE('01/01/2000', 'MM/DD/YYYY')",

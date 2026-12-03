@@ -238,6 +238,7 @@ class HiveGenerator(generator.Generator):
     TABLE_HINTS = False
     QUERY_HINTS = False
     INDEX_ON = "ON TABLE"
+    INT_DIV_OPERATOR = "DIV"
     EXTRACT_ALLOWS_QUOTES = False
     NVL2_SUPPORTED = False
     LAST_DAY_SUPPORTS_DATE_PART = False
@@ -306,7 +307,6 @@ class HiveGenerator(generator.Generator):
         exp.GenerateDateArray: sequence_sql,
         exp.If: if_sql(),
         exp.ILike: no_ilike_sql,
-        exp.IntDiv: lambda self, e: self.binary(e, "DIV"),
         exp.IsNan: rename_func("ISNAN"),
         exp.JSONExtract: lambda self, e: self.func("GET_JSON_OBJECT", e.this, e.expression),
         exp.JSONExtractScalar: lambda self, e: self.func("GET_JSON_OBJECT", e.this, e.expression),

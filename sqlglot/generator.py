@@ -402,6 +402,9 @@ class Generator:
     # Whether the native integer division operator returns NULL for a zero divisor instead of raising
     SAFE_INT_DIVISION = False
 
+    # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
+    INT_DIV_OPERATOR: str | None = None
+
     # Whether to include the "SET" keyword in the "INSERT ... ON DUPLICATE KEY UPDATE" statement
     DUPLICATE_KEY_UPDATE_WITH_SET = True
 
@@ -4841,10 +4844,29 @@ class Generator:
         return f"{this_sql} HAVING {kind} {expression_sql}"
 
     def intdiv_sql(self, expression: exp.IntDiv) -> str:
-        return self._truncated_div_sql(expression.this, expression.expression)
+        if not self.INT_DIV_OPERATOR:
+            return self._truncated_div_sql(expression.this, expression.expression)
+
+        # Integer division binds like %, so the same operators chain on its left without parentheses
+        this = expression.this
+        if not isinstance(this, self.MOD_PAREN_PARENT_TYPES):
+            this = exp._wrap(this, exp.Binary)
+
+        this_sql = self.sql(this)
+        divisor = self.sql(exp._wrap(expression.expression, exp.Binary))
+        op = self.maybe_comment(self.INT_DIV_OPERATOR, comments=expression.comments)
+        sql = f"{this_sql} {op} {divisor}"
+
+        parent = expression.parent
+        if isinstance(parent, (exp.Neg, exp.BitwiseNot)) or (
+            isinstance(parent, self.MOD_PAREN_PARENT_TYPES) and parent.expression is expression
+        ):
+            return f"({sql})"
+
+        return sql
 
     def _truncated_div_sql(self, this: exp.Expr, divisor: exp.Expr) -> str:
-        div: exp.Expr = exp.Div(this=this, expression=divisor)
+        div: exp.Expr = this / divisor
         if self.CAST_TO_INT_ROUNDS:
             div = exp.Trunc(this=div)
 

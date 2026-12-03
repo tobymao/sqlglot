@@ -103,6 +103,19 @@ def binary_range_parser(
     return _parse_binary_range
 
 
+def build_arg_max_or_min_with_nulls(
+    func: type[exp.ArgMax] | type[exp.ArgMin],
+) -> t.Callable[[BuilderArgs], exp.ArgMax | exp.ArgMin]:
+    return lambda args: func.from_arg_list(args).set_kwargs({"include_nulls": True})
+
+
+def parse_distinct_arg_functions(*names: str) -> dict[str, t.Callable]:
+    return {
+        name: lambda self, name=name: self.FUNCTIONS[name](self._parse_distinct_args())
+        for name in names
+    }
+
+
 def build_logarithm(args: BuilderArgs, dialect: Dialect) -> exp.Func:
     # Default argument order is base, expression
     this = seq_get(args, 0)
@@ -1606,14 +1619,7 @@ class Parser:
     EXTRACT_FUNCTIONS: t.ClassVar[dict[str, t.Callable[[list], exp.Expr]]] = {}
 
     FUNCTION_PARSERS: t.ClassVar[dict[str, t.Callable]] = {
-        **{
-            name: lambda self: self._parse_distinct_arg_function(exp.ArgMax)
-            for name in exp.ArgMax.sql_names()
-        },
-        **{
-            name: lambda self: self._parse_distinct_arg_function(exp.ArgMin)
-            for name in exp.ArgMin.sql_names()
-        },
+        **parse_distinct_arg_functions(*exp.ArgMax.sql_names(), *exp.ArgMin.sql_names()),
         "CAST": lambda self: self._parse_cast(self.STRICT_CAST),
         "CEIL": lambda self: self._parse_ceil_floor(exp.Ceil),
         "CONVERT": lambda self: self._parse_convert(self.STRICT_CAST),
@@ -10893,6 +10899,9 @@ class Parser:
         )
 
     def _parse_distinct_arg_function(self, func: type[F], distinct_index: int = 0) -> F:
+        return func.from_arg_list(self._parse_distinct_args(distinct_index))
+
+    def _parse_distinct_args(self, distinct_index: int = 0) -> list[exp.Expr | None]:
         is_distinct = self._match(TokenType.DISTINCT)
         if not is_distinct:
             self._match(TokenType.ALL)
@@ -10905,7 +10914,7 @@ class Parser:
         if is_distinct and target:
             args[distinct_index] = self.expression(exp.Distinct(expressions=[target]))
 
-        return func.from_arg_list(args)
+        return args
 
     def _identifier_expression(
         self, token: Token | None = None, quoted: bool | None = None

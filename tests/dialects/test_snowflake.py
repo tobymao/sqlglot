@@ -6789,20 +6789,22 @@ SINGLE = TRUE""",
             with self.subTest(f"Checking  count arg of {node.sql('snowflake')}"):
                 self.assertIsNotNone(node.args.get("count"))
 
+        rows = " FROM (SELECT NULL AS v, 2 AS ts UNION ALL SELECT 'old', 1) AS t"
+        scalar = "SELECT MAX_BY(v, ts), MIN_BY(v, -ts)" + rows
+        duckdb_scalar = "SELECT ARG_MAX_NULL(v, ts), ARG_MIN_NULL(v, -ts)" + rows
         self.validate_all(
-            "SELECT MAX_BY(a, b) FROM t",
-            write={
-                "snowflake": "SELECT MAX_BY(a, b) FROM t",
-                "duckdb": "SELECT ARG_MAX(a, b) FROM t",
-            },
+            scalar,
+            read={"duckdb": duckdb_scalar},
+            write={"snowflake": scalar, "duckdb": duckdb_scalar},
         )
-        self.validate_all(
-            "SELECT MIN_BY(a, b) FROM t",
-            write={
-                "snowflake": "SELECT MIN_BY(a, b) FROM t",
-                "duckdb": "SELECT ARG_MIN(a, b) FROM t",
-            },
-        )
+        for over in ("", " OVER ()"):
+            self.validate_all(
+                f"SELECT MAX_BY(v, ts, 2){over}, MIN_BY(DISTINCT v, -ts, 2){over}" + rows,
+                write={
+                    "duckdb": f"SELECT FLATTEN(ARG_MAX([v], ts, 2){over}), "
+                    f"FLATTEN(ARG_MIN(DISTINCT [v], -ts, 2){over})" + rows,
+                },
+            )
 
     def test_create_view_copy_grants(self):
         # for normal views, 'COPY GRANTS' goes *after* the column list. ref: https://docs.snowflake.com/en/sql-reference/sql/create-view#syntax

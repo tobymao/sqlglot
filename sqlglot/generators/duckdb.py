@@ -1178,6 +1178,15 @@ def _day_navigation_sql(self: DuckDBGenerator, expression: exp.NextDay | exp.Pre
     return self.sql(exp.cast(date_with_offset, exp.DType.DATE))
 
 
+def _arg_max_or_min_sql(self: DuckDBGenerator, expression: exp.ArgMax | exp.ArgMin) -> str:
+    if not expression.args.get("include_nulls"):
+        return self.function_fallback_sql(expression)
+
+    return self._arg_max_or_min_with_count_sql(expression) or self.func(
+        f"{expression.sql_name()}_NULL", expression.this, expression.expression
+    )
+
+
 def _anyvalue_sql(self: DuckDBGenerator, expression: exp.AnyValue) -> str:
     # Transform ANY_VALUE(expr HAVING MAX/MIN having_expr) to ARG_MAX_NULL/ARG_MIN_NULL
     having = expression.this
@@ -1471,13 +1480,16 @@ def _regr_val_sql(
     )
 
 
+def _unwrap_aggregate_modifiers(expression: exp.Expr) -> exp.Expr:
+    while isinstance(expression, (exp.Window, exp.Filter)):
+        expression = expression.this
+    return expression
+
+
 def _maybe_corr_null_to_false(
     expression: exp.Filter | exp.Window | exp.Corr,
 ) -> exp.Filter | exp.Window | exp.Corr | None:
-    corr = expression
-    while isinstance(corr, (exp.Window, exp.Filter)):
-        corr = corr.this
-
+    corr = _unwrap_aggregate_modifiers(expression)
     if not isinstance(corr, exp.Corr) or not corr.args.get("null_on_zero_variance"):
         return None
 
@@ -1675,6 +1687,8 @@ class DuckDBGenerator(generator.Generator):
         **generator.Generator.TRANSFORMS,
         exp.AnyValue: _anyvalue_sql,
         exp.ApproxDistinct: approx_count_distinct_sql,
+        exp.ArgMax: _arg_max_or_min_sql,
+        exp.ArgMin: _arg_max_or_min_sql,
         exp.Boolnot: _boolnot_sql,
         exp.Booland: _booland_sql,
         exp.Boolor: _boolor_sql,
@@ -5147,13 +5161,35 @@ class DuckDBGenerator(generator.Generator):
         ):
             return self._corr_sql(expression)
 
-        return super().window_sql(expression)
+        return self._arg_max_or_min_with_count_sql(expression) or super().window_sql(expression)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         if isinstance(expression.this, exp.Corr):
             return self._corr_sql(expression)
 
-        return super().filter_sql(expression)
+        return self._arg_max_or_min_with_count_sql(expression) or super().filter_sql(expression)
+
+    def _arg_max_or_min_with_count_sql(self, expression: exp.Expr) -> str | None:
+        agg = _unwrap_aggregate_modifiers(expression)
+        if not (
+            isinstance(agg, (exp.ArgMax, exp.ArgMin))
+            and agg.args.get("count")
+            and agg.args.get("include_nulls")
+        ):
+            return None
+
+        # DuckDB's three-argument aggregate skips NULL values. Rank singleton lists
+        # so [NULL] participates, then unwrap them after any FILTER or OVER clause.
+        expression = expression.copy()
+        expression.comments = None
+        agg = _unwrap_aggregate_modifiers(expression)
+        value = agg.this
+        if isinstance(value, exp.Distinct):
+            value.set("expressions", [exp.array(value.expressions[0], copy=False)])
+        else:
+            agg.set("this", exp.array(value, copy=False))
+        agg.set("include_nulls", None)
+        return self.func("FLATTEN", expression)
 
     def _corr_sql(
         self,

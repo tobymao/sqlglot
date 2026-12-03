@@ -1147,13 +1147,21 @@ def _qualify_match_recognize_input_names(
 
         # With an alias on the clause, a measure named like an input column cannot be told apart
         # from it, so it gets a new name. A star takes the old name back: one in the projections
-        # when it is expanded, and STRUCT(*) by having its fields written out
+        # when it is expanded, and STRUCT(*) by having its fields written out, which is not
+        # possible when it leaves out part of a column, e.g. STRUCT(* EXCEPT (s.f))
         renamed: dict[str, exp.Identifier] = {}
         if not bare_stars or (
             expand_stars
             and len(scope.selected_sources) == 1
             and all(
-                bare_star.parent is scope.expression or isinstance(bare_star.parent, exp.Struct)
+                bare_star.parent is scope.expression
+                or (
+                    isinstance(bare_star.parent, exp.Struct)
+                    and all(
+                        isinstance(e, exp.Column) and len(e.parts) == 1
+                        for e in bare_star.args.get("except_") or []
+                    )
+                )
                 for bare_star in bare_stars
             )
         ):

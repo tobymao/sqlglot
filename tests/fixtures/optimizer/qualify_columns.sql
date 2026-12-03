@@ -2346,6 +2346,13 @@ SELECT TO_JSON(STRUCT(_0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt)) AS 
 SELECT TO_JSON(STRUCT(* EXCEPT (u))) AS j, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
 SELECT TO_JSON(STRUCT(_0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt)) AS j, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
 
+# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under STRUCT(*) that excludes a struct field
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT", "d": "STRUCT<x INT, y INT>"}}
+SELECT TO_JSON(STRUCT(* EXCEPT (d.x))) AS j, t.u AS input_u FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT TO_JSON(STRUCT(* EXCEPT (_0.d.x))) AS j, _0.u AS input_u FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
 # title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star in another function
 # dialect: databricks
 # execute: false

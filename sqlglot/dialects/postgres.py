@@ -38,6 +38,8 @@ class Postgres(Dialect):
     TABLES_REFERENCEABLE_AS_COLUMNS = True
     OUTER_COLUMNS_SHADOW_TABLE_ALIASES = True
     EXTRACT_DATE_PART_MAPPING = {"ISOWEEK": "WEEK"}
+    # PostgreSQL 14 changed EXTRACT's return type from double precision to numeric.
+    EXTRACT_DECIMAL_MIN_VERSION = (14,)
 
     DEFAULT_FUNCTIONS_COLUMN_NAMES = {
         exp.ExplodingGenerateSeries: "generate_series",

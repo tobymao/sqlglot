@@ -15,6 +15,7 @@ class Materialize(Postgres):
         exp.Neg: {"annotator": annotate_negated_literal},
     }
     NORMALIZE_NOT_NULL = True
+    EXTRACT_DECIMAL_MIN_VERSION = (0,)
 
     UNESCAPED_SEQUENCES = {"\\a": "a", "\\v": "v"}
 

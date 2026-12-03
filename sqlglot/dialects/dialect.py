@@ -969,6 +969,9 @@ class Dialect(metaclass=_Dialect):
     # (inclusive max, type) pairs for integer literals, tried in order; a None max is unbounded
     INT_LITERAL_TYPES: tuple[tuple[int | None, exp.DType], ...] = ((None, exp.DType.INT),)
 
+    EXTRACT_DECIMAL_MIN_VERSION: t.ClassVar[tuple[int, ...]] = (0,)
+    """First version where PostgreSQL-style EXTRACT returns DECIMAL instead of DOUBLE."""
+
     ALIAS_POST_VERSION = True
     """Whether the table alias comes after version (timestamp or iceberg snapshot)."""
 

@@ -366,6 +366,27 @@ class TestBigQuery(Validator):
                 "trino": "SELECT DATE_DIFF('month', (NOW() AT TIME ZONE 'America/Los_Angeles'), ((DATE_TRUNC('MONTH', CAST(t AS TIMESTAMP))) AT TIME ZONE 'America/Los_Angeles'))",
             },
         )
+        # A value's own offset is lost in BigQuery, but AT TIME ZONE keeps the zone's wall clock
+        for sql, read in (
+            (
+                "SELECT DATEDIFF(month, '2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ, '2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ)",
+                "snowflake",
+            ),
+            (
+                "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP WITH TIME ZONE), CAST(s AS TIMESTAMP WITH TIME ZONE))",
+                "trino",
+            ),
+        ):
+            with (
+                self.subTest(sql),
+                self.assertRaisesRegex(UnsupportedError, "TIMESTAMP WITH TIME ZONE values in UTC"),
+            ):
+                parse_one(sql, read=read).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+        parse_one(
+            "SELECT DATE_DIFF('month', NOW() AT TIME ZONE 'America/Los_Angeles', t AT TIME ZONE 'America/Los_Angeles')",
+            read="trino",
+        ).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+
         expression = annotate_types(
             self.parse_one("SELECT DATE_DIFF(t.a, t.b, MONTH) FROM t"),
             schema={"t": {"a": "TIMESTAMP", "b": "TIMESTAMP"}},

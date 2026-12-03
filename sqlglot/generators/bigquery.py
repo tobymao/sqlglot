@@ -930,6 +930,11 @@ class BigQueryGenerator(generator.Generator):
         ):
             # These units only take DATE or DATETIME operands, so anything else is cast to
             # DATETIME, which reads a TIMESTAMP in UTC
+            if any(
+                operand.type and operand.type.this == exp.DType.TIMESTAMPTZ
+                for operand in (this, expr)
+            ):
+                self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
             this = _datetime_operand(this)
             expr = _datetime_operand(expr)
 

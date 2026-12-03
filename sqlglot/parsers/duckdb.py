@@ -305,7 +305,7 @@ class DuckDBParser(parser.Parser):
     }
 
     PLACEHOLDER_PARSERS = {
-        **{k: v for k, v in parser.Parser.PLACEHOLDER_PARSERS.items() if k != TokenType.COLON},
+        **parser.Parser.PLACEHOLDER_PARSERS,
         TokenType.PARAMETER: lambda self: (
             self.expression(
                 exp.Placeholder(
@@ -515,6 +515,11 @@ class DuckDBParser(parser.Parser):
                 sample.set("method", exp.var("SYSTEM"))
 
         return sample
+
+    def _parse_bracket_key_value(self, is_map: bool = False) -> exp.Expr | None:
+        if not is_map and self._match(TokenType.COLON, advance=False):
+            return self._parse_slice(None)
+        return super()._parse_bracket_key_value(is_map=is_map)
 
     def _parse_bracket(self, this: exp.Expr | None = None) -> exp.Expr | None:
         bracket = super()._parse_bracket(this)

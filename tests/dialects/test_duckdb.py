@@ -2514,6 +2514,16 @@ class TestDuckDB(Validator):
             "SELECT LIST_TRANSFORM(arr, LAMBDA v, i : arr[:i]) FROM t",
         )
 
+    def test_array_slice_with_placeholders(self):
+        expression = self.validate_identity(
+            "SELECT COALESCE(:n, 0), arr[:n] FROM t",
+            "SELECT COALESCE($n, 0), arr[:n] FROM t",
+        )
+        self.assertEqual(
+            exp.replace_placeholders(expression, n=2).sql("duckdb"),
+            "SELECT COALESCE(2, 0), arr[:n] FROM t",
+        )
+
     def test_spark_array_slice(self):
         source = "SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars"
         target = "SELECT ARRAY_SLICE(STR_SPLIT_REGEX('abcdef', ''), 2, 5) AS chars"

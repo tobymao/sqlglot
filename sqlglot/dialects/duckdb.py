@@ -114,7 +114,9 @@ class DuckDB(Dialect):
                     expressions=[
                         exp.JSONPathRoot(),
                         exp.JSONPathKey(
-                            this=exp.JSONPathWildcard() if path_text == "*" else path_text
+                            this=exp.JSONPathWildcard()
+                            if path_text == "*" and self.version < (2, 0, 1)
+                            else path_text
                         ),
                     ]
                 )

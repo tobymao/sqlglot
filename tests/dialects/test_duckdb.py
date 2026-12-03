@@ -18,7 +18,7 @@ class TestDuckDB(Validator):
             ("a[#-1]", '$."a[#-1]"'),
             (".a", '$.".a"'),
             ('"a.b"', r'$."\"a.b\""'),
-            ("*", "$.*"),
+            ("*", '$."*"'),
         ):
             for template, operator in (
                 ("j -> '{key}'", "->"),
@@ -36,9 +36,7 @@ class TestDuckDB(Validator):
                         f"SELECT {template.format(key=key)} FROM t",
                         write={
                             "duckdb": f"SELECT j {operator} '{path}' FROM t",
-                            "postgres": UnsupportedError
-                            if key == "*"
-                            else f"SELECT {postgres_func}(j, '{key}') FROM t",
+                            "postgres": f"SELECT {postgres_func}(j, '{key}') FROM t",
                         },
                     )
 
@@ -58,6 +56,17 @@ class TestDuckDB(Validator):
             for operator in ("->", "->>"):
                 sql = f"SELECT j {operator} '{key}' FROM t"
                 self.validate_all(sql, write={"duckdb": sql, "postgres": sql})
+
+    def test_json_path_wildcard_version(self):
+        for operator in ("->", "->>"):
+            self.validate_all(
+                f"SELECT j {operator} '$.*' FROM t",
+                read={"duckdb, version=2.0.0": f"SELECT j {operator} '*' FROM t"},
+            )
+            self.validate_all(
+                f"SELECT j {operator} '$.\"*\"' FROM t",
+                read={"duckdb, version=2.0.1": f"SELECT j {operator} '*' FROM t"},
+            )
 
     def test_order_by_all(self):
         self.validate_identity("SELECT ARRAY_AGG(x ORDER BY ALL) FROM t")

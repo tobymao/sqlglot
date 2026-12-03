@@ -221,6 +221,21 @@ class TestDoris(Validator):
 
         self.validate_identity("L2_DISTANCE(x, y)")
 
+    def test_group_concat(self):
+        self.validate_identity("SELECT GROUP_CONCAT(DISTINCT x, '|') FROM t")
+        self.validate_all(
+            "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+            write={
+                "doris": "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+                "mysql": "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x DESC SEPARATOR '|') FROM t",
+            },
+        )
+        self.validate_identity(
+            "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x) FROM t",
+            "SELECT GROUP_CONCAT(DISTINCT x, ',' ORDER BY x) FROM t",
+        )
+        self.validate_identity("SELECT GROUP_CONCAT((SELECT 'x' ORDER BY 1 LIMIT 1), '|')")
+
     def test_array_filter(self):
         self.validate_all(
             "ARRAY_FILTER(x -> x > 1, arr)",

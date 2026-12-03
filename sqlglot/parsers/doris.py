@@ -90,7 +90,8 @@ class DorisParser(MySQLParser):
     }
 
     FUNCTION_PARSERS = {
-        k: v for k, v in MySQLParser.FUNCTION_PARSERS.items() if k != "GROUP_CONCAT"
+        **MySQLParser.FUNCTION_PARSERS,
+        "GROUP_CONCAT": lambda self: self._parse_string_agg(),
     }
 
     NO_PAREN_FUNCTIONS = {

@@ -3082,7 +3082,7 @@ def groupconcat_sql(
     else:
         limit = None
 
-    order = this.find(exp.Order)
+    order = this if isinstance(this, exp.Order) else None
 
     if order and order.this:
         this = order.this.pop()

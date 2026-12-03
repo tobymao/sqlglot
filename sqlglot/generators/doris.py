@@ -5,6 +5,7 @@ import typing as t
 from sqlglot import exp, transforms
 from sqlglot.dialects.dialect import (
     approx_count_distinct_sql,
+    groupconcat_sql,
     map_date_part,
     no_filter_sql,
     property_sql,
@@ -83,8 +84,8 @@ class DorisGenerator(MySQLGenerator):
             "DATE_TRUNC", e.this, weekstart_unit_to_str(self, e)
         ),
         exp.EuclideanDistance: rename_func("L2_DISTANCE"),
-        exp.GroupConcat: lambda self, e: self.func(
-            "GROUP_CONCAT", e.this, e.args.get("separator") or exp.Literal.string(",")
+        exp.GroupConcat: lambda self, e: groupconcat_sql(
+            self, e, func_name="GROUP_CONCAT", within_group=False
         ),
         exp.Lag: _lag_lead_sql,
         exp.Lead: _lag_lead_sql,

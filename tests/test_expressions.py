@@ -2,7 +2,7 @@ import datetime
 import math
 import sys
 import unittest
-from decimal import MAX_EMAX
+from decimal import MAX_EMAX, Decimal, localcontext
 
 from sqlglot import ParseError, alias, exp, parse_one
 from sqlglot.parser import logger as parser_logger
@@ -1655,6 +1655,21 @@ FROM foo""",
                     this = literal.this
 
                 self.assertEqual(this, expected_this)
+
+    def test_literal_number_decimal(self):
+        for precision in (3, 28):
+            with localcontext() as ctx:
+                ctx.prec = precision
+                for number in (
+                    "1.123456789012345678901234567890",
+                    "-1.123456789012345678901234567890",
+                    "-1.123456789012345678901234567890E+100",
+                ):
+                    for value in (number, Decimal(number)):
+                        with self.subTest(precision=precision, value=value):
+                            literal = exp.Literal.number(value)
+                            self.assertEqual(literal, parse_one(number))
+                            self.assertEqual(literal.sql(), number)
 
     def test_update_positions_empty_meta(self):
         expr1 = exp.Column(this="a")

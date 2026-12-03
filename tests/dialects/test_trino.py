@@ -164,6 +164,11 @@ class TestTrino(Validator):
             with self.subTest(sql=sql), self.assertRaises(ParseError):
                 self.parse_one(sql)
 
+    def test_execute_return_status(self):
+        statement = parse_one("EXECUTE @status = prepared_query", dialect="tsql")
+        with self.assertRaisesRegex(UnsupportedError, "Argument 'return_status'"):
+            statement.sql("trino", unsupported_level=ErrorLevel.RAISE)
+
     def test_execute_comments(self):
         statements = [
             "EXECUTE stmt USING 7 /* job; 42 */",

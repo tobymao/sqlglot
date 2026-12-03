@@ -115,6 +115,14 @@ class TestTrino(Validator):
         self.assertEqual(statement.name, "prepared_query")
         self.assertEqual(statement.expressions, [])
 
+        self.validate_all(
+            "EXECUTE prepared_query USING 1, 'a'",
+            write={
+                "presto": "EXECUTE prepared_query USING 1, 'a'",
+                "trino": "EXECUTE prepared_query USING 1, 'a'",
+            },
+        )
+
         statement = self.validate_identity("EXECUTE _trino_go USING '', '', 101").assert_is(
             exp.Execute
         )

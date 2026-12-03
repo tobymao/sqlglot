@@ -3165,6 +3165,40 @@ OPTIONS (
             "MOD(a + 1, b)",
         )
 
+    def test_integer_division(self):
+        self.validate_identity("SELECT DIV((SELECT 1), 2)")
+        self.validate_identity("SELECT DIV((a + 1), b)", "SELECT DIV(a + 1, b)")
+        self.validate_all(
+            "SELECT DIV(7 - 1, 2)",
+            write={
+                "bigquery": "SELECT DIV(7 - 1, 2)",
+                "clickhouse": "SELECT CAST((7 - 1) / 2 AS Nullable(Int64))",
+                "databricks": "SELECT (7 - 1) DIV 2",
+                "duckdb": "SELECT (7 - 1) // 2",
+                "mysql": "SELECT (7 - 1) DIV 2",
+                "oracle": "SELECT CAST(TRUNC((7 - 1) / 2) AS INT)",
+                "snowflake": "SELECT CAST(TRUNC((7 - 1) / 2) AS BIGINT)",
+                "sqlite": "SELECT CAST(CAST((7 - 1) AS REAL) / 2 AS INTEGER)",
+                "trino": "SELECT CAST(TRUNCATE(CAST((7 - 1) AS DOUBLE) / 2) AS BIGINT)",
+                "tsql": "SELECT CAST(CAST((7 - 1) AS FLOAT) / 2 AS BIGINT)",
+            },
+        )
+        self.validate_all(
+            "SELECT DIV(a, b + 1)",
+            write={
+                "bigquery": "SELECT DIV(a, b + 1)",
+                "clickhouse": "SELECT CAST(a / (b + 1) AS Nullable(Int64))",
+                "databricks": "SELECT a DIV (b + 1)",
+                "duckdb": "SELECT a // (b + 1)",
+                "mysql": "SELECT a DIV (b + 1)",
+                "oracle": "SELECT CAST(TRUNC(a / (b + 1)) AS INT)",
+                "snowflake": "SELECT CAST(TRUNC(a / (b + 1)) AS BIGINT)",
+                "sqlite": "SELECT CAST(CAST(a AS REAL) / (b + 1) AS INTEGER)",
+                "trino": "SELECT CAST(TRUNCATE(CAST(a AS DOUBLE) / (b + 1)) AS BIGINT)",
+                "tsql": "SELECT CAST(CAST(a AS FLOAT) / (b + 1) AS BIGINT)",
+            },
+        )
+
     def test_at_time_zone(self):
         # DATETIME over a TIMESTAMP, as transpiled from Presto, reads back unchanged
         self.validate_identity("TIMESTAMP(DATETIME(CAST(x AS TIMESTAMP), 'America/Sao_Paulo'))")

@@ -5,7 +5,6 @@ import typing as t
 
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import (
-    binary_from_function,
     build_date_delta_with_interval,
     build_formatted_time,
     regexp_capture_group_count,
@@ -22,6 +21,14 @@ def _build_contains_substring(args: list) -> exp.Contains:
     this = exp.Lower(this=seq_get(args, 0))
     expr = exp.Lower(this=seq_get(args, 1))
     return exp.Contains(this=this, expression=expr, json_scope=seq_get(args, 2))
+
+
+def _build_int_div(args: list) -> exp.IntDiv:
+    # Wrap the operands if they are binary nodes, e.g. DIV(a + 1, 7) -> (a + 1) DIV 7
+    return exp.IntDiv(
+        this=exp._wrap(seq_get(args, 0), exp.Binary),
+        expression=exp._wrap(seq_get(args, 1), exp.Binary),
+    )
 
 
 def _build_date(args: list) -> exp.Date | exp.DateFromParts:
@@ -251,7 +258,7 @@ class BigQueryParser(parser.Parser):
         "DATETIME_DIFF": build_date_diff(exp.DatetimeDiff),
         "DATETIME_SUB": build_date_delta_with_interval(exp.DatetimeSub),
         "DATETIME_TRUNC": lambda args: _normalize_bare_week(exp.DatetimeTrunc.from_arg_list(args)),
-        "DIV": binary_from_function(exp.IntDiv),
+        "DIV": _build_int_div,
         "EDIT_DISTANCE": _build_levenshtein,
         "EMBED": exp.AIEmbed.from_arg_list,
         "FORMAT_DATE": _build_format_time(exp.TsOrDsToDate),

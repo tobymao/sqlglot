@@ -532,7 +532,6 @@ class BigQueryGenerator(generator.Generator):
         exp.Hour: _extract_part("HOUR"),
         exp.If: if_sql(false_value="NULL"),
         exp.ILike: no_ilike_sql,
-        exp.IntDiv: rename_func("DIV"),
         exp.Int64: rename_func("INT64"),
         exp.JSONBool: rename_func("BOOL"),
         exp.JSONExtract: _json_extract_sql,
@@ -892,6 +891,15 @@ class BigQueryGenerator(generator.Generator):
             self.unsupported(f"Unexpected interval unit: {unit.name}")
         unit_sql = unit.name if unit.is_string else self.sql(unit)
         return self.func("DATE_TRUNC", expression.this, unit_sql, expression.args.get("zone"))
+
+    def intdiv_sql(self, expression: exp.IntDiv) -> str:
+        this = expression.this
+        expr = expression.expression
+        return self.func(
+            "DIV",
+            this.unnest() if isinstance(this, exp.Paren) else this,
+            expr.unnest() if isinstance(expr, exp.Paren) else expr,
+        )
 
     def mod_sql(self, expression: exp.Mod) -> str:
         self.nullif_zero_divisor(expression)

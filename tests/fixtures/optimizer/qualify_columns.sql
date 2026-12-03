@@ -2332,12 +2332,19 @@ SELECT _0.u AS u, _0.ts AS ts, _0.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTIT
 SELECT *, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
 SELECT _0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
 
-# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under STRUCT(*)
+# title: MATCH_RECOGNIZE without an alias: STRUCT(*) is written out to give a renamed measure its name back
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT TO_JSON(STRUCT(*)) AS j FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT TO_JSON(STRUCT(*)) AS j FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+SELECT TO_JSON(STRUCT(*)) AS j, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT TO_JSON(STRUCT(_0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt)) AS j, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star in another function
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT HASH(*) AS h FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
+SELECT HASH(*) AS h FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
 
 # title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star over two sources
 # dialect: databricks

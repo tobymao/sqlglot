@@ -1146,22 +1146,39 @@ def _qualify_match_recognize_input_names(
         ]
 
         # With an alias on the clause, a measure named like an input column cannot be told apart
-        # from it, so it gets a new name. A star in the projections takes the old name back when
-        # it is expanded, while a star anywhere else, e.g. STRUCT(*), would expose the new one
+        # from it, so it gets a new name. A star takes the old name back: one in the projections
+        # when it is expanded, and STRUCT(*) by having its fields written out
+        renamed: dict[str, exp.Identifier] = {}
         if not bare_stars or (
             expand_stars
             and len(scope.selected_sources) == 1
-            and all(bare_star.parent is scope.expression for bare_star in bare_stars)
+            and all(
+                bare_star.parent is scope.expression or isinstance(bare_star.parent, exp.Struct)
+                for bare_star in bare_stars
+            )
         ):
             names = Resolver(scope, resolver.schema).get_source_columns(match.alias)
             for measure in measures:
                 if names.count(measure.name) > 1:
                     old = measure.copy()
                     measure.set("this", find_new_name(names, measure.name))
-                    for bare_star in bare_stars:
-                        bare_star.append("rename", exp.alias_(measure.copy(), old))
+                    renamed[measure.name] = old
 
         columns = resolver.get_source_columns(match.alias)
+
+        if renamed:
+            for bare_star in bare_stars:
+                if isinstance(bare_star.parent, exp.Struct):
+                    bare_star.replace(
+                        [
+                            exp.alias_(exp.column(name, table=match.alias), renamed.get(name, name))
+                            for name in columns
+                        ]
+                    )
+                else:
+                    for name, old in renamed.items():
+                        bare_star.append("rename", exp.alias_(exp.to_identifier(name), old))
+
         for column in scope.external_columns:
             # The qualifier is the first part, e.g. `s` in both s.u and s.s.f
             qualifier, *rest = column.parts

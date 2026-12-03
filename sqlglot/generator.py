@@ -4847,15 +4847,17 @@ class Generator:
         if not self.INT_DIV_OPERATOR:
             return self._truncated_div_sql(expression.this, expression.expression)
 
-        # Integer division binds like %, so the same operators chain on its left without parentheses
-        this = expression.this
-        if not isinstance(this, self.MOD_PAREN_PARENT_TYPES):
-            this = exp._wrap(this, exp.Binary)
+        # Group the operands along the left-deep chain. Integer division binds like %, so the
+        # same operators chain on its left without parentheses
+        node: exp.Expr = expression
+        while isinstance(node, exp.IntDiv):
+            this = node.this
+            if not isinstance(this, self.MOD_PAREN_PARENT_TYPES):
+                node.set("this", exp._wrap(this, exp.Binary))
+            node.set("expression", exp._wrap(node.expression, exp.Binary))
+            node = this
 
-        this_sql = self.sql(this)
-        divisor = self.sql(exp._wrap(expression.expression, exp.Binary))
-        op = self.maybe_comment(self.INT_DIV_OPERATOR, comments=expression.comments)
-        sql = f"{this_sql} {op} {divisor}"
+        sql = self.binary(expression, self.INT_DIV_OPERATOR)
 
         parent = expression.parent
         if isinstance(parent, (exp.Neg, exp.BitwiseNot)) or (

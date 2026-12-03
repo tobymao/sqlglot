@@ -126,7 +126,7 @@ class MySQLGenerator(generator.Generator):
     INTERVAL_ALLOWS_PLURAL_FORM = False
     LOCKING_READS_SUPPORTED = True
     CAST_TO_INT_ROUNDS = True
-    INT_DIV_OPERATOR = "DIV"
+    INT_DIV_OPERATOR: str | None = "DIV"
     NULL_ORDERING_SUPPORTED: bool | None = None
     JOIN_HINTS = False
     TABLE_HINTS = True

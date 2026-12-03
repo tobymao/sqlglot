@@ -8,6 +8,7 @@ from sqlglot.typing.dremio import EXPRESSION_METADATA
 
 
 class Dremio(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.DATE
     INT_LITERAL_TYPES = (
         (-(2**31) - 1, exp.DType.BIGINT),
         (2**31 - 1, exp.DType.INT),

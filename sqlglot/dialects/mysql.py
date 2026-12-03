@@ -15,6 +15,7 @@ from sqlglot.typing.mysql import EXPRESSION_METADATA
 
 
 class MySQL(Dialect):
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub, exp.DateAdd, exp.DateSub)
     COERCES_TO = {
         **TypeAnnotator.COERCES_TO,
         exp.DType.UBIGINT: {exp.DType.DOUBLE},

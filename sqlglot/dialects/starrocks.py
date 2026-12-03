@@ -25,7 +25,14 @@ def _annotate_neg(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
     return expression
 
 
+def _annotate_date_add(self: TypeAnnotator, expression: exp.DateAdd | exp.DateSub) -> exp.Expr:
+    if expression.this.is_type(exp.DType.DATE):
+        return self._set_type(expression, exp.DType.DATETIME)
+    return self._annotate_timeunit(expression)
+
+
 class StarRocks(MySQL):
+    DATE_INTERVAL_DATE_UNITS = set()
     # The magnitude determines the width at the signed minima below LARGEINT.
     INT_LITERAL_TYPES = (
         (-(2**127) - 1, exp.DType.DECIMAL),
@@ -45,6 +52,8 @@ class StarRocks(MySQL):
     EXPRESSION_METADATA = {
         **EXPRESSION_METADATA,
         exp.Neg: {"annotator": _annotate_neg},
+        exp.DateAdd: {"annotator": _annotate_date_add},
+        exp.DateSub: {"annotator": _annotate_date_add},
     }
     STRICT_JSON_PATH_SYNTAX = False
     INDEX_OFFSET = 1

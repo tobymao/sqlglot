@@ -2345,6 +2345,49 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             self.conn.execute(simplified).fetchall(), self.conn.execute(sql).fetchall()
         )
 
+    def test_simplify_date_interval_without_types(self):
+        for dialect, sql, expected in (
+            (
+                "duckdb",
+                "DATE '2024-01-31' + INTERVAL 12 HOUR",
+                "CAST('2024-01-31 12:00:00' AS TIMESTAMP)",
+            ),
+            (
+                "duckdb",
+                "INTERVAL 1 MINUTE + DATE '2024-01-31'",
+                "CAST('2024-01-31 00:01:00' AS TIMESTAMP)",
+            ),
+            ("duckdb", "DATE '2024-01-31' - INTERVAL 24 HOUR", "CAST('2024-01-30' AS TIMESTAMP)"),
+            (
+                "mysql",
+                "DATE_SUB(DATE '2024-01-31', INTERVAL 1 SECOND)",
+                "CAST('2024-01-30 23:59:59' AS DATETIME)",
+            ),
+            (
+                "mysql",
+                "DATE_ADD(DATE '2024-01-31', INTERVAL 1 MICROSECOND)",
+                "DATE_ADD(CAST('2024-01-31' AS DATE), INTERVAL '1' MICROSECOND)",
+            ),
+            (
+                "snowflake",
+                "DATEADD(HOUR, 12, TO_DATE('2024-01-31'))",
+                "CAST('2024-01-31 12:00:00' AS TIMESTAMPNTZ)",
+            ),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                simplified = optimizer.simplify.simplify(
+                    parse_one(sql, read=dialect), dialect=dialect
+                )
+                self.assertEqual(simplified.sql(dialect), expected)
+
+        sql = (
+            "SELECT ts FROM (VALUES (TIMESTAMP '2024-01-31 06:00:00'), "
+            "(TIMESTAMP '2024-01-31 18:00:00')) AS t(ts) "
+            "WHERE ts < DATE '2024-01-31' + INTERVAL 12 HOUR"
+        )
+        optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
+        self.assertEqual(self.conn.execute(optimized).fetchall(), self.conn.execute(sql).fetchall())
+
     def test_simplify_temporal_comparison_without_types(self):
         expr = parse_one("TO_DATE('2024-02-01') < TO_DATE('2024-02-02')", read="databricks")
         self.assertEqual(optimizer.simplify.simplify(expr.copy(), dialect="databricks"), expr)

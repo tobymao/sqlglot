@@ -354,3 +354,49 @@ SELECT _1.id FROM c.db.deal AS _0, JSONB_TO_RECORDSET(CAST(_0.type AS JSONB)) AS
 # dialect: bigquery
 CREATE TEMPORARY FUNCTION f() RETURNS STRING AS ((((SELECT 'foo'))));
 CREATE TEMPORARY FUNCTION c.db.f() RETURNS STRING AS ((SELECT 'foo'));
+
+# title: MATCH_RECOGNIZE without an alias
+# dialect: trino
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > 0);
+SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > 0) _0;
+
+# title: MATCH_RECOGNIZE over a join
+# dialect: databricks
+SELECT * FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
+SELECT * FROM c.db.t AS t JOIN c.db.c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m;
+
+# title: MATCH_RECOGNIZE in an aliased parenthesized join
+# dialect: trino
+SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON m.u = c.k) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m JOIN c.db.c AS c ON m.u = c.k) AS j;
+
+# title: MATCH_RECOGNIZE without an alias in aliased parentheses
+# dialect: databricks
+SELECT * FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt))) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) _0) AS j;
+
+# title: MATCH_RECOGNIZE in aliased double parentheses
+# dialect: databricks
+SELECT * FROM ((t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m)) AS j;
+SELECT * FROM (SELECT * FROM c.db.t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m) AS j;
+
+# title: canonical aliases are not applied to a query with MATCH_RECOGNIZE
+# dialect: snowflake
+# canonicalize_table_aliases: true
+SELECT m."S.U" FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT m."S.U" FROM C.DB.t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) m;
+
+# title: generated alias avoids a name that is already in use
+SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) WHERE _0.n < 2) AS seen FROM lookup AS _0;
+SELECT (SELECT COUNT(*) FROM (SELECT 1 AS n) AS _0_2 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
+
+# title: MATCH_RECOGNIZE without an alias avoids a name that is already in use
+# dialect: trino
+SELECT (SELECT COUNT(*) FROM src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) WHERE _0.n < 2) AS seen FROM lookup AS _0;
+SELECT (SELECT COUNT(*) FROM c.db.src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _0_2 WHERE _0.n < 2) AS seen FROM c.db.lookup AS _0;
+
+# title: MATCH_RECOGNIZE without an alias avoids a name that is already in use, canonical aliases
+# dialect: trino
+# canonicalize_table_aliases: true
+WITH src AS (SELECT 1 AS v), lookup AS (SELECT 17 AS n) SELECT (SELECT COUNT(*) FROM src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) WHERE _0.n < 2) AS seen FROM lookup AS _0;
+WITH src AS (SELECT 1 AS v), lookup AS (SELECT 17 AS n) SELECT (SELECT COUNT(*) FROM src AS src MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) _0_2 WHERE _0.n < 2) AS seen FROM lookup AS _0;

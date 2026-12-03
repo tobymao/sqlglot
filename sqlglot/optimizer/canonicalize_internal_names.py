@@ -34,6 +34,12 @@ def canonicalize_internal_names(expression: E) -> E:
     if not isinstance(expression, exp.Query):
         return expression
 
+    scopes = traverse_scope(expression)
+
+    # MATCH_RECOGNIZE names its output columns after its input and its measures
+    if any(isinstance(scope.expression, exp.MatchRecognize) for scope in scopes):
+        return expression
+
     # Top-level output scopes: their aliases are the query's data contract. Regular UNION takes names
     # from the left branch; UNION BY NAME takes names from the union of all branches, so both sides of
     # a by_name SetOperation contribute.
@@ -66,7 +72,7 @@ def canonicalize_internal_names(expression: E) -> E:
     # Shared across UDTF sources so chained correlated UNNESTs get consistent names for their alias columns
     udtf_columns: dict[int, dict[str, str]] = {}
 
-    for scope in traverse_scope(expression):
+    for scope in scopes:
         scope_expr = scope.expression
         is_output_scope = id(scope_expr) in output_scope_exprs
 

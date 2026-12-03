@@ -268,6 +268,8 @@ class Resolver:
                     columns = source_expr.this.named_selects
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
+            elif isinstance(source, Scope) and isinstance(source.expression, exp.MatchRecognize):
+                columns = self._get_match_recognize_columns(source, only_visible)
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)
@@ -293,7 +295,8 @@ class Resolver:
             else:
                 column_aliases = []
 
-            if column_aliases:
+            # MATCH_RECOGNIZE places its own alias list, since its output is not always known
+            if column_aliases and not isinstance(node, exp.MatchRecognize):
                 # If the source's columns are aliased, their aliases shadow the corresponding column names.
                 # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
                 columns = [
@@ -304,6 +307,56 @@ class Resolver:
             self._get_source_columns_cache[cache_key] = columns
 
         return self._get_source_columns_cache[cache_key]
+
+    def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> list[str]:
+        match = source.expression
+        keys = match.args.get("partition_by") or []
+        measures = [measure.this.output_name for measure in match.args.get("measures") or []]
+        unknown = ["*", *measures]
+        inputs: list[str] = []
+
+        all_rows = match.text("rows").startswith("ALL ROWS")
+
+        if all_rows:
+            if source.pivots:
+                return unknown
+
+            resolver = Resolver(source, self.schema)
+            for name in source.selected_sources:
+                columns = resolver.get_source_columns(name, only_visible)
+                if not columns or "*" in columns:
+                    return unknown
+
+                inputs.extend(columns)
+
+            if len(set(inputs)) != len(inputs):
+                return unknown
+
+            if order := match.args.get("order"):
+                keys = [*keys, *(ordered.this for ordered in order.expressions)]
+
+        if not all_rows:
+            names = [*(self._match_recognize_key_name(key) for key in keys), *measures]
+        elif self.dialect.MATCH_RECOGNIZE_INPUT_COLUMNS_FIRST:
+            names = [*inputs, *measures]
+        elif all(isinstance(key, exp.Column) for key in keys):
+            leading = [key.name for key in keys]
+            names = [*leading, *measures, *(name for name in inputs if name not in leading)]
+        else:
+            return unknown
+
+        aliases = match.alias_column_names
+        return [alias or name for name, alias in itertools.zip_longest(names, aliases)]
+
+    def _match_recognize_key_name(self, key: exp.Expr) -> str:
+        """The output name of a ONE ROW PER MATCH key, or `*` when it is not the column's name."""
+        if not isinstance(key, exp.Column) or (
+            self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
+            and (key.table or (key.this.quoted and self.dialect.case_sensitive(key.name)))
+        ):
+            return "*"
+
+        return key.name
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:
@@ -346,7 +399,11 @@ class Resolver:
         join_ancestor = column.find_ancestor(exp.Join, exp.Select)
 
         if isinstance(join_ancestor, exp.Join):
-            join_name = join_ancestor.alias_or_name
+            source = join_ancestor.this
+            while isinstance(source, exp.Subquery) and source.is_wrapper:
+                source = source.this
+
+            join_name = source.alias_or_name
             if (
                 join_name in self.scope.selected_sources
                 or join_name in self.scope.semi_or_anti_join_tables

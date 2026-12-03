@@ -46,6 +46,9 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
 
         for scope in reversed(list(root.traverse())):
             select = scope.expression
+            if isinstance(select, exp.MatchRecognize):
+                continue
+
             where: exp.Expr | None = select.args.get("where")
             joins: list[exp.Join] = select.args.get("joins") or []
 

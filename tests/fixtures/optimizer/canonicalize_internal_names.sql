@@ -318,3 +318,8 @@ WITH "_t1" AS (SELECT "_t0"."a" + 1 AS "_c0" FROM "c"."db"."x" AS "_t0" ORDER BY
 # title: DML shell references live outside every scope, so the statement is left untouched
 MERGE INTO x USING (SELECT b FROM y) AS s ON x.b = s.b WHEN MATCHED THEN UPDATE SET a = 1;
 MERGE INTO "c"."db"."x" USING (SELECT "y"."b" AS "b" FROM "c"."db"."y" AS "y") AS "s" ON "x"."b" = "s"."b" WHEN MATCHED THEN UPDATE SET "a" = 1;
+
+# title: a query with MATCH_RECOGNIZE is left as is
+# dialect: trino
+SELECT m.a FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS b > PREV(b)) AS m;
+SELECT "m"."a" AS "a" FROM "c"."db"."x" AS "x" MATCH_RECOGNIZE (PARTITION BY "a" ORDER BY "b" MEASURES COUNT(*) AS "n" PATTERN (s u+) DEFINE "U" AS "b" > PREV("b")) "m";

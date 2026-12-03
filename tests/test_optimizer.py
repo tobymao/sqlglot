@@ -2408,6 +2408,39 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
     def test_unnest_subqueries(self):
         self.check_file("unnest_subqueries", optimizer.unnest_subqueries.unnest_subqueries)
 
+    def test_match_recognize(self):
+        clause = "MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS b > PREV(b))"
+
+        scopes = traverse_scope(
+            parse_one(f"SELECT m.a FROM x {clause} AS m JOIN y ON y.b = m.a", read="trino")
+        )
+        self.assertEqual(
+            [(type(scope.expression), list(scope.sources)) for scope in scopes],
+            [(exp.MatchRecognize, ["x"]), (exp.Select, ["m", "y"])],
+        )
+
+        sql = "SELECT m.a FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b PATTERN (v+) DEFINE v AS b > (SELECT MAX(y.c) FROM y)) m"
+        self.assertEqual(
+            optimizer.unnest_subqueries.unnest_subqueries(parse_one(sql, read="trino")).sql(
+                "trino"
+            ),
+            sql,
+        )
+
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one(
+                    "SELECT *, x.a AS ia FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0)",
+                    read="databricks",
+                ),
+                schema=self.schema,
+                dialect="databricks",
+                expand_stars=False,
+                identify=False,
+            ).sql("databricks"),
+            "SELECT *, _0.a AS ia FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) _0",
+        )
+
     def test_unnest_trino_group_by_auto(self):
         for query in (
             "SELECT x.a, (SELECT COUNT(*) AS n FROM y WHERE y.b = x.a GROUP BY AUTO) FROM x",

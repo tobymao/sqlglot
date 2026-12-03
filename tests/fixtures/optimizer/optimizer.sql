@@ -1771,3 +1771,150 @@ ORDER BY
   "y"."b",
   "z"."b",
   "w"."c";
+
+# title: MATCH_RECOGNIZE over a subquery
+# dialect: trino
+# execute: false
+SELECT m.a, m.n FROM (SELECT * FROM x WHERE b > 0) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS b > PREV(b)) AS m WHERE m.n > 1;
+WITH "_0" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+  WHERE
+    "x"."b" > 0
+)
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n"
+FROM "_0" AS "_0"
+MATCH_RECOGNIZE (
+  PARTITION BY "a"
+  ORDER BY
+    "b"
+  MEASURES
+    COUNT(*) AS "n"
+  PATTERN (s u+)
+  DEFINE
+    "U" AS "b" > PREV("b")
+) "m"
+WHERE
+  "m"."n" > 1;
+
+# title: MATCH_RECOGNIZE over a join
+# dialect: databricks
+# execute: false
+SELECT m.a, m.n FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS c > PREV(c)) AS m;
+SELECT
+  `m`.`a` AS `a`,
+  `m`.`n` AS `n`
+FROM `x` AS `x`
+  JOIN `y` AS `y`
+    ON `x`.`b` = `y`.`b`
+MATCH_RECOGNIZE (
+  PARTITION BY `a`
+  ORDER BY
+    `c`
+  MEASURES
+    COUNT(*) AS `n`
+  PATTERN (s u+)
+  DEFINE
+    `U` AS `c` > PREV(`c`)
+) `m`;
+
+# title: MATCH_RECOGNIZE: a join after it keeps its filter when it reuses the input's alias
+# dialect: trino
+# execute: false
+SELECT m.a, m.n, s.c FROM ((SELECT a, b FROM x) AS s MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (p q+) DEFINE q AS b > PREV(b)) AS m LEFT JOIN (SELECT b, c FROM y) AS s ON s.b = m.a AND s.c > 5);
+WITH "s" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+)
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n",
+  "y"."c" AS "c"
+FROM (
+  "s" AS "s"
+  MATCH_RECOGNIZE (
+    PARTITION BY "a"
+    ORDER BY
+      "b"
+    MEASURES
+      COUNT(*) AS "n"
+    PATTERN (p q+)
+    DEFINE
+      "Q" AS "b" > PREV("b")
+  ) "m"
+    LEFT JOIN "y" AS "y"
+      ON "m"."a" = "y"."b" AND "y"."c" > 5
+);
+
+# title: MATCH_RECOGNIZE: a join after it is kept when it reuses the input's alias
+# dialect: trino
+# execute: false
+SELECT m.n, s.c FROM ((SELECT DISTINCT a FROM x) AS s MATCH_RECOGNIZE (MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS TRUE) AS m LEFT JOIN z AS s ON s.a = m.n);
+WITH "s" AS (
+  SELECT DISTINCT
+    "x"."a" AS "a"
+  FROM "x" AS "x"
+)
+SELECT
+  "m"."n" AS "n",
+  "s"."c" AS "c"
+FROM (
+  "s" AS "s"
+  MATCH_RECOGNIZE (
+    MEASURES
+      COUNT(*) AS "n"
+    PATTERN (p+)
+    DEFINE
+      "P" AS TRUE
+  ) "m"
+    LEFT JOIN "z" AS "s"
+      ON "m"."n" = "s"."a"
+);
+
+# title: MATCH_RECOGNIZE in aliased parentheses
+# dialect: trino
+# execute: false
+SELECT j.a, j.n FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS b > 0) AS m) AS j;
+SELECT
+  "m"."a" AS "a",
+  "m"."n" AS "n"
+FROM "x" AS "x"
+MATCH_RECOGNIZE (
+  PARTITION BY "a"
+  ORDER BY
+    "b"
+  MEASURES
+    COUNT(*) AS "n"
+  PATTERN (p+)
+  DEFINE
+    "P" AS "b" > 0
+) "m";
+
+# title: MATCH_RECOGNIZE subquery on the right side of a join is not merged
+# dialect: databricks
+# execute: false
+SELECT q.n FROM x CROSS JOIN (SELECT m.n FROM y MATCH_RECOGNIZE (ORDER BY b MEASURES COUNT(*) AS n PATTERN (p+) DEFINE p AS b > 0) AS m) AS q;
+WITH `q` AS (
+  SELECT
+    `m`.`n` AS `n`
+  FROM `y` AS `y`
+  MATCH_RECOGNIZE (
+    ORDER BY
+      `b`
+    MEASURES
+      COUNT(*) AS `n`
+    PATTERN (p+)
+    DEFINE
+      `P` AS `b` > 0
+  ) `m`
+)
+SELECT
+  `q`.`n` AS `n`
+FROM `x` AS `x`
+CROSS JOIN `q` AS `q`;

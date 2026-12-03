@@ -455,7 +455,14 @@ def _mergeable(
             for join in scope.find_all(exp.Join)
         )
         or (leave_tables_isolated and len(outer_scope.selected_sources) > 1)
-        or (isinstance(from_or_join, exp.Join) and inner_select.args.get("joins"))
+        or (
+            isinstance(from_or_join, exp.Join)
+            and (
+                inner_select.args.get("joins")
+                # Databricks and Oracle would match over the join: x JOIN y MATCH_RECOGNIZE (...)
+                or isinstance(inner_select.args["from_"].this, exp.MatchRecognize)
+            )
+        )
         or (
             isinstance(from_or_join, exp.Join)
             and inner_select.args.get("where")

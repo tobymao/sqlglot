@@ -70,12 +70,13 @@ def _lower_func(sql: str) -> str:
 
 def _quantile_sql(self: ClickHouseGenerator, expression: exp.Quantile) -> str:
     quantile = expression.args["quantile"]
+    approx = isinstance(expression, exp.ApproxQuantile)
     args = f"({self.sql(expression, 'this')})"
 
     if isinstance(quantile, exp.Array):
-        func = self.func("quantiles", *quantile)
+        func = self.func("quantiles" if approx else "quantilesExact", *quantile)
     else:
-        func = self.func("quantile", quantile)
+        func = self.func("quantile" if approx else "quantileExact", quantile)
 
     return func + args
 
@@ -299,6 +300,9 @@ class ClickHouseGenerator(generator.Generator):
         **{k: v for k, v in generator.Generator.TRANSFORMS.items() if k != exp.AutoRefreshProperty},
         exp.AnyValue: rename_func("any"),
         exp.ApproxDistinct: rename_func("uniq"),
+        exp.ApproxQuantile: unsupported_args("accuracy", "weight", "error_tolerance")(
+            _quantile_sql
+        ),
         exp.ArrayDistinct: rename_func("arrayDistinct"),
         exp.ArrayConcat: rename_func("arrayConcat"),
         exp.ArrayContains: rename_func("has"),

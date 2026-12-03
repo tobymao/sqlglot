@@ -776,26 +776,6 @@ class TestClickhouse(Validator):
                 " GROUP BY loyalty ORDER BY loyalty ASC"
             },
         )
-        self.validate_all(
-            "SELECT quantile(0.5)(a)",
-            read={
-                "duckdb": "SELECT quantile(a, 0.5)",
-                "clickhouse": "SELECT median(a)",
-            },
-            write={
-                "clickhouse": "SELECT quantile(0.5)(a)",
-            },
-        )
-        self.validate_all(
-            "SELECT quantiles(0.5, 0.4)(a)",
-            read={"duckdb": "SELECT quantile(a, [0.5, 0.4])"},
-            write={"clickhouse": "SELECT quantiles(0.5, 0.4)(a)"},
-        )
-        self.validate_all(
-            "SELECT quantiles(0.5)(a)",
-            read={"duckdb": "SELECT quantile(a, [0.5])"},
-            write={"clickhouse": "SELECT quantiles(0.5)(a)"},
-        )
 
         self.validate_all(
             "SELECT isNaN(x), arrayReverse(a)",
@@ -1935,6 +1915,31 @@ LIFETIME(MIN 0 MAX 0)""",
 
         self.validate_identity("DROP TABLE t SYNC")
         self.validate_identity("DROP DATABASE IF EXISTS d SYNC")
+
+    def test_quantile(self):
+        for name, median, kind, duckdb in (
+            ("quantile", "median", exp.ApproxQuantile, "APPROX_QUANTILE"),
+            ("quantileExact", "medianExact", exp.Quantile, "QUANTILE"),
+        ):
+            with self.subTest(name=name):
+                query = f"SELECT {name}(0.9)(1)"
+                self.assertIs(type(self.validate_identity(query).selects[0]), kind)
+                self.validate_all(
+                    query,
+                    read={"duckdb": f"SELECT {duckdb}(1, 0.9)"},
+                    write={"duckdb": f"SELECT {duckdb}(1, 0.9)"},
+                )
+                for call in (f"{name}(1)", f"{name}()(1)", f"{median}(1)"):
+                    self.validate_identity(f"SELECT {call}", f"SELECT {name}(0.5)(1)")
+
+        for name, duckdb in (("quantiles", "APPROX_QUANTILE"), ("quantilesExact", "QUANTILE")):
+            for levels in ("0.5", "0.5, 0.4"):
+                query = f"SELECT {name}({levels})(1)"
+                self.validate_all(
+                    query,
+                    read={"duckdb": f"SELECT {duckdb}(1, [{levels}])"},
+                    write={"clickhouse": query},
+                )
 
     def test_agg_functions(self):
         def extract_agg_func(query):

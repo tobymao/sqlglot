@@ -620,20 +620,17 @@ class TestExasol(Validator):
                 )
 
             with self.subTest(f"Testing {unit}S_BETWEEN"):
-                # BigQuery diffs a TIMESTAMP as a DATETIME for units longer than DAY, and counts
-                # whole weeks as whole days / 7
-                start = "CAST('2000-02-28 00:00:00' AS DATETIME)"
-                if unit == "WEEK":
-                    bigquery = f"DIV(TIMESTAMP_DIFF(CAST({start} AS TIMESTAMP), CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), DAY), 7)"
-                elif unit in ("MONTH", "YEAR"):
-                    bigquery = f"DATE_DIFF({start}, CAST(CURRENT_TIMESTAMP() AS DATETIME), {unit})"
-                else:
-                    bigquery = f"DATE_DIFF({start}, CURRENT_TIMESTAMP(), {unit})"
+                # BigQuery diffs a TIMESTAMP as a DATETIME for units longer than DAY
+                now = (
+                    "CAST(CURRENT_TIMESTAMP() AS DATETIME)"
+                    if unit in ("WEEK", "MONTH", "YEAR")
+                    else "CURRENT_TIMESTAMP()"
+                )
                 self.validate_all(
                     f"SELECT {unit}S_BETWEEN(TIMESTAMP '2000-02-28 00:00:00', CURRENT_TIMESTAMP)",
                     write={
                         "exasol": f"SELECT {unit}S_BETWEEN(CAST('2000-02-28 00:00:00' AS TIMESTAMP), CURRENT_TIMESTAMP())",
-                        "bigquery": f"SELECT {bigquery}",
+                        "bigquery": f"SELECT DATE_DIFF(CAST('2000-02-28 00:00:00' AS DATETIME), {now}, {unit})",
                         "duckdb": f"SELECT DATE_DIFF('{unit}', CURRENT_TIMESTAMP, CAST('2000-02-28 00:00:00' AS TIMESTAMP))",
                         "presto": f"SELECT DATE_DIFF('{unit}', CURRENT_TIMESTAMP, CAST('2000-02-28 00:00:00' AS TIMESTAMP))",
                         "redshift": f"SELECT DATEDIFF({unit}, GETDATE(), CAST('2000-02-28 00:00:00' AS TIMESTAMP))",

@@ -924,13 +924,7 @@ class BigQueryGenerator(generator.Generator):
             self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
 
         if unit == "WEEK" and not expression.args.get("date_part_boundary"):
-            # BigQuery counts the Sundays crossed, so whole weeks are counted as whole days / 7
-            days = exp.TimestampDiff(
-                this=exp.cast(this, exp.DType.TIMESTAMPTZ),
-                expression=exp.cast(expr, exp.DType.TIMESTAMPTZ),
-                unit=exp.var("DAY"),
-            )
-            return self.sql(exp.IntDiv(this=days, expression=exp.Literal.number(7)))
+            self.unsupported("DATE_DIFF counts the Sundays crossed, not whole weeks")
 
         # These units only take DATE or DATETIME operands, so anything else is cast to DATETIME,
         # which reads a TIMESTAMP in UTC

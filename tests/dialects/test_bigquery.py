@@ -337,16 +337,13 @@ class TestBigQuery(Validator):
                     f"SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(TIMESTAMP_SECONDS(t) AS DATETIME), {unit})",
                 )
 
-        # Dialects that count whole weeks don't count the Sundays crossed
-        self.validate_all(
-            "SELECT DIV(TIMESTAMP_DIFF(CAST('2024-01-07 00:00:00 UTC' AS TIMESTAMP), CAST('2024-01-06 00:00:00 UTC' AS TIMESTAMP), DAY), 7)",
-            read={
-                "trino": "SELECT DATE_DIFF('week', TIMESTAMP '2024-01-06 00:00:00 UTC', TIMESTAMP '2024-01-07 00:00:00 UTC')"
-            },
-        )
-        self.validate_all(
-            "SELECT DIV(TIMESTAMP_DIFF(CAST(CAST(s AS DATE) AS TIMESTAMP), CAST(CAST(t AS DATE) AS TIMESTAMP), DAY), 7)",
-            read={"trino": "SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))"},
+        # Some dialects count whole weeks, e.g. Trino's Saturday to Sunday is 0 weeks, not 1
+        with self.assertRaisesRegex(UnsupportedError, "not whole weeks"):
+            parse_one(
+                "SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))", read="trino"
+            ).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+        parse_one("SELECT DATEDIFF(week, CAST(t AS DATE), CAST(s AS DATE))", read="snowflake").sql(
+            "bigquery", unsupported_level=ErrorLevel.RAISE
         )
 
         # Both operands are cast, as BigQuery rejects a DATETIME and TIMESTAMP pair

@@ -807,7 +807,7 @@ TBLPROPERTIES (
         self.validate_all(
             "SELECT DATEDIFF(week, '2020-01-01', '2020-12-31')",
             write={
-                "bigquery": "SELECT DIV(TIMESTAMP_DIFF(CAST(CAST('2020-12-31' AS DATE) AS TIMESTAMP), CAST(CAST('2020-01-01' AS DATE) AS TIMESTAMP), DAY), 7)",
+                "bigquery": "SELECT DATE_DIFF(CAST('2020-12-31' AS DATE), CAST('2020-01-01' AS DATE), WEEK)",
                 "duckdb": "SELECT DATE_DIFF('WEEK', CAST('2020-01-01' AS DATE), CAST('2020-12-31' AS DATE))",
                 "hive": "SELECT CAST(DATEDIFF('2020-12-31', '2020-01-01') / 7 AS INT)",
                 "postgres": "SELECT CAST(EXTRACT(days FROM (CAST(CAST('2020-12-31' AS DATE) AS TIMESTAMP) - CAST(CAST('2020-01-01' AS DATE) AS TIMESTAMP))) / 7 AS BIGINT)",

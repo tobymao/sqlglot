@@ -1154,7 +1154,9 @@ class SnowflakeParser(parser.Parser):
             exp.Extract(this=map_date_part(this, self.dialect), expression=expression)
         )
 
-    def _parse_bracket_key_value(self, is_map: bool = False) -> exp.Expr | None:
+    def _parse_bracket_key_value(
+        self, is_map: bool = False, is_subscript: bool = False
+    ) -> exp.Expr | None:
         if is_map:
             # Keys are strings in Snowflake's objects, see also:
             # - https://docs.snowflake.com/en/sql-reference/data-types-semistructured

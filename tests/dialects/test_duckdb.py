@@ -2524,6 +2524,27 @@ class TestDuckDB(Validator):
             "SELECT COALESCE(2, 0), arr[:n] FROM t",
         )
 
+    def test_array_constructor_with_placeholders(self):
+        for sql, expected in (
+            ("SELECT [:n]", "SELECT [2]"),
+            ("SELECT [1, :n]", "SELECT [1, 2]"),
+            ("SELECT ARRAY[:n]", "SELECT [2]"),
+            ("SELECT ARRAY[1, :n]", "SELECT [1, 2]"),
+            ("SELECT [[1, :n], [:n]]", "SELECT [[1, 2], [2]]"),
+            ("SELECT [:n][:n] FROM t", "SELECT [2][:n] FROM t"),
+            ("SELECT [arr[:n], [:n]] FROM t", "SELECT [arr[:n], [2]] FROM t"),
+            ("SELECT arr[:LENGTH([:n])] FROM t", "SELECT arr[:LENGTH([2])] FROM t"),
+        ):
+            with self.subTest(sql=sql):
+                expression = self.parse_one(sql)
+                self.assertEqual(exp.replace_placeholders(expression, n=2).sql("duckdb"), expected)
+
+        expression = self.parse_one("SELECT * FROM READ_PARQUET([:path])")
+        self.assertEqual(
+            exp.replace_placeholders(expression, path="f.parquet").sql("duckdb"),
+            "SELECT * FROM READ_PARQUET(['f.parquet'])",
+        )
+
     def test_spark_array_slice(self):
         source = "SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars"
         target = "SELECT ARRAY_SLICE(STR_SPLIT_REGEX('abcdef', ''), 2, 5) AS chars"

@@ -622,7 +622,7 @@ class TestExasol(Validator):
             with self.subTest(f"Testing {unit}S_BETWEEN"):
                 # BigQuery diffs a TIMESTAMP as a DATETIME for units longer than DAY
                 now = (
-                    "DATETIME(CURRENT_TIMESTAMP())"
+                    "CAST(CURRENT_TIMESTAMP() AS DATETIME)"
                     if unit in ("WEEK", "MONTH", "YEAR")
                     else "CURRENT_TIMESTAMP()"
                 )

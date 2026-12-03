@@ -59,14 +59,28 @@ FIRST_ARG_TYPED = (
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 
 
-def _is_timestamp(expression: exp.Expr) -> bool:
-    node = expression
-    while isinstance(node, FIRST_ARG_TYPED):
-        node = node.this
-    # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
-    if isinstance(node, exp.TimeStrToTime):
-        return bool(node.args.get("zone"))
-    return isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
+# Expressions BigQuery writes as a DATE or DATETIME, e.g. DATETIME(x)
+DATE_OR_DATETIME_TYPED = (
+    exp.CurrentDate,
+    exp.CurrentDatetime,
+    exp.Date,
+    exp.TsOrDsToDate,
+    exp.TsOrDsToDatetime,
+)
+
+
+def _datetime_operand(expression: exp.Expr) -> exp.Expr:
+    # BigQuery writes a zoneless TIMESTAMP as DATETIME
+    if (
+        expression.is_string
+        or isinstance(expression, DATE_OR_DATETIME_TYPED)
+        or (
+            expression.type
+            and expression.type.this in (exp.DType.DATE, exp.DType.DATETIME, exp.DType.TIMESTAMP)
+        )
+    ):
+        return expression
+    return exp.cast(expression, exp.DType.DATETIME)
 
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
@@ -871,14 +885,23 @@ class BigQueryGenerator(generator.Generator):
     def dateadd_sql(self, expression: exp.DateAdd | exp.DateSub) -> str:
         kind = "SUB" if isinstance(expression, exp.DateSub) else "ADD"
         this = expression.this
-        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR") and _is_timestamp(this):
-            # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
-            shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
-                this=exp.TsOrDsToDatetime(this=this),
-                expression=expression.expression,
-                unit=expression.unit,
-            )
-            return self.func("TIMESTAMP", shifted)
+        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR"):
+            node = this
+            while isinstance(node, FIRST_ARG_TYPED):
+                node = node.this
+            # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
+            if (
+                node.args.get("zone")
+                if isinstance(node, exp.TimeStrToTime)
+                else isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
+            ):
+                # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
+                shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
+                    this=exp.TsOrDsToDatetime(this=this),
+                    expression=expression.expression,
+                    unit=expression.unit,
+                )
+                return self.func("TIMESTAMP", shifted)
 
         return date_add_interval_sql("DATE", kind)(self, expression)
 
@@ -896,11 +919,10 @@ class BigQueryGenerator(generator.Generator):
             "YEAR",
             "ISOYEAR",
         ):
-            # TIMESTAMP diffs only take units up to DAY, so diff the UTC DATETIMEs instead
-            if _is_timestamp(this):
-                this = exp.TsOrDsToDatetime(this=this)
-            if _is_timestamp(expr):
-                expr = exp.TsOrDsToDatetime(this=expr)
+            # These units only take DATE or DATETIME operands, so anything else is cast to
+            # DATETIME, which reads a TIMESTAMP in UTC
+            this = _datetime_operand(this)
+            expr = _datetime_operand(expr)
 
         return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
 

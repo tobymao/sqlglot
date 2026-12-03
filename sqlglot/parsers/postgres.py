@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import typing as t
+from decimal import Decimal
 from functools import partial
 
 from sqlglot import exp, parser
@@ -389,6 +390,7 @@ class PostgresParser(parser.Parser):
             if match:
                 time, value, unit = match.groups()
                 if unit in ("HMS" if time else "YMWD"):
+                    value = f"{Decimal(value):f}"
                     return self.expression(
                         exp.Interval(
                             this=exp.Literal.string(value),

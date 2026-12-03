@@ -200,6 +200,8 @@ class TestPostgres(Validator):
                     },
                 )
 
+        self.validate_identity("SELECT INTERVAL 'PT1.S'", "SELECT INTERVAL '1 SECOND'")
+        self.validate_identity("SELECT INTERVAL 'PT-.5S'", "SELECT INTERVAL '-0.5 SECOND'")
         self.validate_identity("SELECT INTERVAL 'PT1.S' DAY TO HOUR")
 
     def test_interval_positive_fraction(self):

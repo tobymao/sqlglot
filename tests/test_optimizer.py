@@ -2391,9 +2391,12 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
     def test_date_interval_dialects(self):
         day = "DATE '2024-01-31'"
         local_date = "CAST(TIMESTAMPTZ '2024-01-31 23:00:00-05:00' AS DATE)"
+        rounded_ts = "TIMESTAMP(0) '2024-01-31 23:59:59.9'"
         for dialect, sql, expected in (
             ("duckdb", f"{local_date} + INTERVAL '0' DAY", None),
             ("postgres", f"INTERVAL '1' DAY + {local_date}", None),
+            ("postgres", f"CAST({rounded_ts} AS DATE) + INTERVAL '0' DAY", None),
+            ("postgres", f"{rounded_ts} + INTERVAL '100 millisecond'", None),
             ("presto", f"{day} + INTERVAL '24' HOUR", "DATE '2024-02-01'"),
             ("trino", f"INTERVAL '-48' HOUR + {day}", "DATE '2024-01-29'"),
             ("presto", f"{day} - INTERVAL '1440' MINUTE", "DATE '2024-01-30'"),

@@ -443,9 +443,8 @@ def extract_date(cast: exp.Expr, *, for_comparison: bool = False) -> date | None
     else:
         return None
 
-    # Zoned timestamps can depend on the session time zone, and casts with an
-    # explicit precision can round. Only fold known, unparameterized civil types.
-    if for_comparison and (to.expressions or not cast.is_type(*COMPARABLE_TEMPORAL_TYPES)):
+    # Explicit precision can round across midnight. Comparisons also require known civil types.
+    if to.expressions or (for_comparison and not cast.is_type(*COMPARABLE_TEMPORAL_TYPES)):
         return None
 
     if isinstance(cast.this, exp.Literal):

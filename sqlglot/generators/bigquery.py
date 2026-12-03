@@ -69,18 +69,16 @@ DATE_OR_DATETIME_TYPED = (
 )
 
 
-def _datetime_operand(expression: exp.Expr) -> exp.Expr:
-    # BigQuery writes a zoneless TIMESTAMP as DATETIME
+def _datetime_operand(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
     if (
         expression.is_string
         or isinstance(expression, DATE_OR_DATETIME_TYPED)
-        or (
-            expression.type
-            and expression.type.this in (exp.DType.DATE, exp.DType.DATETIME, exp.DType.TIMESTAMP)
-        )
+        or expression.is_type(exp.DType.DATE, exp.DType.DATETIME)
+        # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone
+        or (isinstance(expression, exp.TimeStrToTime) and not expression.args.get("zone"))
     ):
         return expression
-    return exp.cast(expression, exp.DType.DATETIME)
+    return exp.cast(expression, exp.DType.DATETIME, dialect=dialect)
 
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
@@ -911,7 +909,21 @@ class BigQueryGenerator(generator.Generator):
     def datediff_sql(self, expression: exp.DateDiff) -> str:
         this = expression.this
         expr = expression.expression
-        if expression.text("unit") == "WEEK" and not expression.args.get("date_part_boundary"):
+        unit = expression.text("unit")
+        if not isinstance(expression.unit, exp.WeekStart) and unit not in (
+            "WEEK",
+            "ISOWEEK",
+            "MONTH",
+            "QUARTER",
+            "YEAR",
+            "ISOYEAR",
+        ):
+            return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
+
+        if this.is_type(exp.DType.TIMESTAMPTZ) or expr.is_type(exp.DType.TIMESTAMPTZ):
+            self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
+
+        if unit == "WEEK" and not expression.args.get("date_part_boundary"):
             # BigQuery counts the Sundays crossed, so whole weeks are counted as whole days / 7
             days = exp.TimestampDiff(
                 this=exp.cast(this, exp.DType.TIMESTAMPTZ),
@@ -920,25 +932,14 @@ class BigQueryGenerator(generator.Generator):
             )
             return self.sql(exp.IntDiv(this=days, expression=exp.Literal.number(7)))
 
-        if isinstance(expression.unit, exp.WeekStart) or expression.text("unit") in (
-            "WEEK",
-            "ISOWEEK",
-            "MONTH",
-            "QUARTER",
-            "YEAR",
-            "ISOYEAR",
-        ):
-            # These units only take DATE or DATETIME operands, so anything else is cast to
-            # DATETIME, which reads a TIMESTAMP in UTC
-            if any(
-                operand.type and operand.type.this == exp.DType.TIMESTAMPTZ
-                for operand in (this, expr)
-            ):
-                self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
-            this = _datetime_operand(this)
-            expr = _datetime_operand(expr)
-
-        return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
+        # These units only take DATE or DATETIME operands, so anything else is cast to DATETIME,
+        # which reads a TIMESTAMP in UTC
+        return self.func(
+            "DATE_DIFF",
+            _datetime_operand(this, self.dialect),
+            _datetime_operand(expr, self.dialect),
+            unit_to_var(expression),
+        )
 
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
         self._warn_unsupported_arg(expression, "century_from_zero")

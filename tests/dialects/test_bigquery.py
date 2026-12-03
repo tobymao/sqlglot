@@ -376,6 +376,10 @@ class TestBigQuery(Validator):
                 "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP WITH TIME ZONE), CAST(s AS TIMESTAMP WITH TIME ZONE))",
                 "trino",
             ),
+            (
+                "SELECT DATE_DIFF('week', CAST(t AS TIMESTAMP WITH TIME ZONE), CAST(s AS TIMESTAMP WITH TIME ZONE))",
+                "trino",
+            ),
         ):
             with (
                 self.subTest(sql),
@@ -404,7 +408,11 @@ class TestBigQuery(Validator):
         )
         self.validate_all(
             "SELECT DATE_DIFF(CAST(s AS DATETIME), CAST(t AS DATETIME), MONTH)",
-            read={"trino": "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP), CAST(s AS TIMESTAMP))"},
+            read={
+                "snowflake": "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_NTZ), CAST(s AS TIMESTAMP_NTZ))",
+                "trino": "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP), CAST(s AS TIMESTAMP))",
+                "tsql": "SELECT DATEDIFF(month, t, s)",
+            },
         )
         self.validate_identity("SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATE(t), MONTH)")
         self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, '2024-01-31', MONTH)")

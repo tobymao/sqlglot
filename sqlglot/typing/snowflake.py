@@ -26,16 +26,10 @@ def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Rever
 
 
 def _annotate_concat_ws(self: TypeAnnotator, expression: exp.ConcatWs) -> exp.ConcatWs:
-    args = expression.expressions[1:]
-
-    is_binary = bool(args)
-    for arg in args:
-        if arg.type is None or arg.is_type(exp.DType.UNKNOWN):
-            self._set_type(expression, exp.DType.UNKNOWN)
-            return expression
-        is_binary = is_binary and arg.is_type(*exp.DataType.BINARY_TYPES)
-
-    self._set_type(expression, exp.DType.BINARY if is_binary else exp.DType.VARCHAR)
+    args = expression.expressions
+    self._annotate_by_args(expression, args[1] if len(args) == 2 else "expressions")
+    if not expression.is_type(exp.DType.UNKNOWN, *exp.DataType.BINARY_TYPES):
+        self._set_type(expression, exp.DType.VARCHAR)
     return expression
 
 

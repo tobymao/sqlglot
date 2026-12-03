@@ -920,7 +920,8 @@ class BigQueryGenerator(generator.Generator):
         ):
             return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
 
-        if this.is_type(exp.DType.TIMESTAMPTZ) or expr.is_type(exp.DType.TIMESTAMPTZ):
+        zoned = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
+        if this.is_type(*zoned) or expr.is_type(*zoned):
             self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
 
         if unit == "WEEK" and not expression.args.get("date_part_boundary"):

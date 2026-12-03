@@ -342,9 +342,6 @@ class TestBigQuery(Validator):
             parse_one(
                 "SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))", read="trino"
             ).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
-        parse_one("SELECT DATEDIFF(week, CAST(t AS DATE), CAST(s AS DATE))", read="snowflake").sql(
-            "bigquery", unsupported_level=ErrorLevel.RAISE
-        )
 
         # Both operands are cast, as BigQuery rejects a DATETIME and TIMESTAMP pair
         self.validate_all(
@@ -372,6 +369,10 @@ class TestBigQuery(Validator):
             (
                 "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP WITH TIME ZONE), CAST(s AS TIMESTAMP WITH TIME ZONE))",
                 "trino",
+            ),
+            (
+                "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_LTZ), CAST(s AS TIMESTAMP_LTZ))",
+                "snowflake",
             ),
             (
                 "SELECT DATE_DIFF('week', CAST(t AS TIMESTAMP WITH TIME ZONE), CAST(s AS TIMESTAMP WITH TIME ZONE))",

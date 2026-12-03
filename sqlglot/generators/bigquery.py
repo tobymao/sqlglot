@@ -911,6 +911,15 @@ class BigQueryGenerator(generator.Generator):
     def datediff_sql(self, expression: exp.DateDiff) -> str:
         this = expression.this
         expr = expression.expression
+        if expression.text("unit") == "WEEK" and not expression.args.get("date_part_boundary"):
+            # BigQuery counts the Sundays crossed, so whole weeks are counted as whole days / 7
+            days = exp.TimestampDiff(
+                this=exp.cast(this, exp.DType.TIMESTAMPTZ),
+                expression=exp.cast(expr, exp.DType.TIMESTAMPTZ),
+                unit=exp.var("DAY"),
+            )
+            return self.sql(exp.IntDiv(this=days, expression=exp.Literal.number(7)))
+
         if isinstance(expression.unit, exp.WeekStart) or expression.text("unit") in (
             "WEEK",
             "ISOWEEK",

@@ -816,7 +816,7 @@ class Dialect(metaclass=_Dialect):
     """Result type of DATE +/- INTERVAL for other units."""
 
     FOLD_SUBDAY_DATE_INTERVALS: t.ClassVar[tuple[type[exp.Expr], ...]] = ()
-    """Operators for which civil arithmetic can fold a DATE with a sub-day interval."""
+    """Operators that can fold a DATE and a sub-day interval without using a time zone."""
 
     FOLD_MIXED_TEMPORAL_COMPARISONS = True
     """Whether to compare literals of different temporal types as datetimes during simplification."""

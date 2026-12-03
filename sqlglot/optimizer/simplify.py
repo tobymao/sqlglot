@@ -443,14 +443,14 @@ def extract_date(cast: exp.Expr, *, for_comparison: bool = False) -> date | None
     else:
         return None
 
-    # Explicit precision can round across midnight. Comparisons also require known civil types.
+    # Let the database round the timestamp before taking the date.
     if to.expressions or (for_comparison and not cast.is_type(*COMPARABLE_TEMPORAL_TYPES)):
         return None
 
     if isinstance(cast.this, exp.Literal):
         value: t.Any = cast.this.name
     elif isinstance(cast.this, (exp.Cast, exp.TsOrDsToDate)):
-        # Casting a zoned timestamp to a civil type needs the session time zone.
+        # The local date and time of a zoned timestamp depend on the session time zone.
         if cast.this.is_type(exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ):
             return None
         value = extract_date(cast.this, for_comparison=for_comparison)

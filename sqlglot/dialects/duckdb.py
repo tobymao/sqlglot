@@ -10,6 +10,7 @@ from sqlglot.dialects.dialect import (
     UsingColumnOrder,
 )
 from sqlglot.generators.duckdb import DuckDBGenerator, WS_CONTROL_CHARS_TO_DUCK  # noqa: F401
+from sqlglot.helper import is_int
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.parsers.duckdb import DuckDBParser
 from sqlglot.tokens import TokenType
@@ -106,6 +107,9 @@ class DuckDB(Dialect):
             path_text = path.name
             # Unprefixed strings name a single key, so dots and brackets are literal.
             if path.is_string and path_text and not path_text.startswith(("$", "/")):
+                if is_int(path_text):
+                    return path
+
                 return exp.JSONPath(
                     expressions=[
                         exp.JSONPathRoot(),

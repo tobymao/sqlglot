@@ -17,7 +17,6 @@ class TestDuckDB(Validator):
             ("a[0]", '$."a[0]"'),
             ("a[#-1]", '$."a[#-1]"'),
             (".a", '$.".a"'),
-            ("0", '$."0"'),
             ('"a.b"', r'$."\"a.b\""'),
             ("*", "$.*"),
         ):
@@ -53,6 +52,12 @@ class TestDuckDB(Validator):
                 f"SELECT j ->> '{path}' FROM t",
                 f"SELECT j ->> '{path or '$'}' FROM t",
             )
+
+    def test_json_path_numeric_keys(self):
+        for key in ("0", "-1", "01", "+0", " 0 "):
+            for operator in ("->", "->>"):
+                sql = f"SELECT j {operator} '{key}' FROM t"
+                self.validate_all(sql, write={"duckdb": sql, "postgres": sql})
 
     def test_order_by_all(self):
         self.validate_identity("SELECT ARRAY_AGG(x ORDER BY ALL) FROM t")

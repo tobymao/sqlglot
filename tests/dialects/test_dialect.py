@@ -2391,14 +2391,11 @@ class TestDialect(Validator):
             },
         )
 
-        for dialect, expected in (
-            ("duckdb", """SELECT '{"0": "v"}' -> '$."0"'"""),
-            ("starrocks", """SELECT '{"0": "v"}' -> '0'"""),
-        ):
+        for dialect in ("duckdb", "starrocks"):
             with self.subTest(f"Generating json extraction with digit-prefixed key ({dialect})"):
                 self.assertEqual(
                     parse_one("""select '{"0": "v"}' -> '0'""", read=dialect).sql(dialect=dialect),
-                    expected,
+                    """SELECT '{"0": "v"}' -> '0'""",
                 )
 
     def test_cross_join(self):

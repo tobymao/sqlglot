@@ -10,7 +10,7 @@ from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, Usin
 from sqlglot.errors import OptimizeError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import is_implicit_group_by_all
+from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
     Scope,
@@ -85,7 +85,7 @@ def qualify_columns(
         scope_expression = scope.expression
         is_select = isinstance(scope_expression, exp.Select)
 
-        _separate_pseudocolumns(scope, pseudocolumns)
+        _separate_pseudocolumns(scope, dialect)
 
         resolver = Resolver(scope, schema)
 
@@ -199,7 +199,8 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     return expression
 
 
-def _separate_pseudocolumns(scope: Scope, pseudocolumns: set[str]) -> None:
+def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
+    pseudocolumns = dialect.PSEUDOCOLUMNS
     if not pseudocolumns:
         return
 
@@ -208,12 +209,7 @@ def _separate_pseudocolumns(scope: Scope, pseudocolumns: set[str]) -> None:
 
     for column in scope.columns:
         name = column.name.upper()
-        if name not in pseudocolumns:
-            continue
-
-        if name != "LEVEL" or (
-            isinstance(scope_expression, exp.Select) and scope_expression.args.get("connect")
-        ):
+        if name in pseudocolumns and dialect.pseudocolumn_in_scope(name, column, scope_expression):
             column.replace(exp.Pseudocolumn(**column.args))
             has_pseudocolumns = True
 
@@ -1123,12 +1119,19 @@ def _get_outer_column_table(column: exp.Column, resolver: Resolver) -> exp.Ident
     return None
 
 
+def _replace_table_pseudocolumn(scope: Scope, column: exp.Column) -> None:
+    pseudocolumn = exp.Pseudocolumn(**column.args)
+    pseudocolumn.meta["table_pseudocolumn"] = True
+    scope.replace(column, pseudocolumn)
+
+
 def _qualify_columns(
     scope: Scope,
     resolver: Resolver,
     allow_partial_qualification: bool,
 ) -> None:
     """Disambiguate columns, ensuring each column specifies a source"""
+    table_pseudocolumns = resolver.dialect.TABLE_PSEUDOCOLUMNS
     for column in scope.columns:
         column_table = column.table
         column_name = column.name
@@ -1156,13 +1159,15 @@ def _qualify_columns(
             ):
                 continue
             column_name = column.name
-            if (
-                not allow_partial_qualification
-                and source_columns
-                and column_name not in source_columns
-                and "*" not in source_columns
+            if (not allow_partial_qualification or table_pseudocolumns) and (
+                column_name not in source_columns and "*" not in source_columns
             ):
-                raise OptimizeError(f"Unknown column: {column_name}")
+                if isinstance(column_source, exp.Table) and is_table_pseudocolumn(
+                    column, table_pseudocolumns
+                ):
+                    _replace_table_pseudocolumn(scope, column)
+                elif source_columns and not allow_partial_qualification:
+                    raise OptimizeError(f"Unknown column: {column_name}")
 
         if not column_table:
             if scope.pivots and not column.find_ancestor(exp.Pivot):
@@ -1189,6 +1194,25 @@ def _qualify_columns(
 
             if table:
                 column.set("table", table)
+            elif (
+                is_table_pseudocolumn(column, table_pseudocolumns)
+                and "*" not in resolver.all_columns
+            ):
+                if column_name in resolver.all_columns:
+                    raise OptimizeError(f"Ambiguous column '{column_name}'")
+
+                for _, source in scope.selected_sources.values():
+                    if isinstance(source, exp.Table):
+                        # Keep the binding if joins or subqueries are later merged or reordered.
+                        if (
+                            not scope.is_root
+                            or len(scope.selected_sources) > 1
+                            or id(column) not in scope.column_index
+                        ):
+                            alias = source.args.get("alias")
+                            column.set("table", (alias.this if alias else source.this).copy())
+                        _replace_table_pseudocolumn(scope, column)
+                        break
             elif scope.can_be_correlated and resolver.has_unknown_sources:
                 raise OptimizeError(f"Cannot resolve '{column_name}' due to missing source schemas")
             elif (
@@ -1638,7 +1662,8 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
 
             selection = alias(
                 selection,
-                alias=selection.output_name or f"_col_{i}",
+                alias=selection.output_name
+                or dialect.DEFAULT_PROJECTION_NAMES.get(type(selection), f"_col_{i}"),
                 copy=False,
             )
             if isinstance(source_identifier, exp.Identifier):

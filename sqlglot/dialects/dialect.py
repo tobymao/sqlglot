@@ -558,6 +558,9 @@ class Dialect(metaclass=_Dialect):
     For example, such columns may be excluded from `SELECT *` queries.
     """
 
+    TABLE_PSEUDOCOLUMNS: set[str] = set()
+    """Implicit base-table columns used when no explicit source column matches."""
+
     SUPPORTS_POSITIONAL_COLUMN_REFS = False
     """Whether qualified `$N` references the Nth column of their source."""
 
@@ -933,6 +936,9 @@ class Dialect(metaclass=_Dialect):
     Whether JSON_EXTRACT_SCALAR returns null if a non-scalar value is selected.
     """
 
+    DEFAULT_PROJECTION_NAMES: dict[Type[exp.Expr], str] = {}
+    """Default names for unaliased SELECT expressions in this dialect."""
+
     DEFAULT_FUNCTIONS_COLUMN_NAMES: dict[Type[exp.Func], str | tuple[str, ...]] = {}
     """
     Maps function expressions to their default output column name(s).
@@ -1222,6 +1228,10 @@ class Dialect(metaclass=_Dialect):
         ):
             return AliasPrecedence.ALIAS
         return self.COLUMN_ALIAS_PRECEDENCE.get(type(clause), AliasPrecedence.ALIAS)
+
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+        """Whether a name from PSEUDOCOLUMNS refers to a pseudocolumn in the current query scope."""
+        return True
 
     def normalize_identifier(self, expression: E) -> E:
         """

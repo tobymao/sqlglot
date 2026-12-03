@@ -73,6 +73,8 @@ class OracleGenerator(generator.Generator):
     TRANSFORMS = {
         **generator.Generator.TRANSFORMS,
         exp.ApproxDistinct: approx_count_distinct_sql,
+        exp.CurrentUser: generator.unsupported_args("this")(lambda *_: "USER"),
+        exp.CurrentUserId: lambda *_: "UID",
         exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),
         exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),
         exp.DateStrToDate: lambda self, e: self.func(

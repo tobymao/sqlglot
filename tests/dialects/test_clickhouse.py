@@ -654,7 +654,7 @@ class TestClickhouse(Validator):
             },
             write={
                 "clickhouse": "DATE_DIFF(DAY, a, b)",
-                "presto": "DATE_DIFF('DAY', a, b)",
+                "presto": "DATE_DIFF('DAY', DATE_TRUNC('DAY', a), DATE_TRUNC('DAY', b))",
                 "": "DATEDIFF(b, a, DAY)",
             },
         )
@@ -2100,7 +2100,9 @@ LIFETIME(MIN 0 MAX 0)""",
                     )
 
     def test_date_diff_units(self):
-        dates = "CAST('2024-01-31' AS DATE), CAST('2024-02-29' AS DATE)"
+        start = "CAST('2021-12-29' AS DATE)"
+        end = "CAST('2022-01-01' AS DATE)"
+        dates = f"{start}, {end}"
         for alias, unit in (
             ("ns", "NANOSECOND"),
             ("u", "MICROSECOND"),
@@ -2122,11 +2124,12 @@ LIFETIME(MIN 0 MAX 0)""",
                     f"SELECT dateDiff('{alias}', {dates})", f"SELECT DATE_DIFF({unit}, {dates})"
                 )
 
-        for name in ("date_diff", "timestampDiff", "TIMESTAMP_DIFF"):
+        for name in ("dateDiff", "date_diff", "timestampDiff", "TIMESTAMP_DIFF"):
             self.validate_all(
                 f"SELECT {name}(m, {dates})",
                 write={
                     "clickhouse": f"SELECT DATE_DIFF(MONTH, {dates})",
+                    "doris": f"SELECT TIMESTAMPDIFF(MONTH, DATE_TRUNC({start}, 'MONTH'), DATE_TRUNC({end}, 'MONTH'))",
                     "duckdb": f"SELECT DATE_DIFF('MONTH', {dates})",
                 },
             )

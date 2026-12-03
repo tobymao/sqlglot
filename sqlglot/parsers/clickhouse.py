@@ -60,7 +60,9 @@ def _build_date_diff(args: list) -> exp.DateDiff:
         if mapped := DATE_DIFF_UNIT_MAPPING.get(name):
             unit = exp.var(mapped)
 
-    diff = exp.DateDiff(this=args[2], expression=args[1], zone=seq_get(args, 3))
+    diff = exp.DateDiff(
+        this=args[2], expression=args[1], zone=seq_get(args, 3), date_part_boundary=True
+    )
     # TimeUnit would otherwise turn an unqualified column into a Var.
     diff.set("unit", unit)
     return diff

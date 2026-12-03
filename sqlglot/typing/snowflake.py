@@ -59,6 +59,13 @@ def _annotate_date_or_time_add(self: TypeAnnotator, expression: exp.Expr) -> exp
     return expression
 
 
+def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
+    self._annotate_binary(expression)
+    if expression.left.is_type(exp.DType.DATE) and expression.right.is_type(exp.DType.DATE):
+        self._set_type(expression, exp.DType.INT)
+    return expression
+
+
 def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.DecodeCase:
     """Annotate DecodeCase with the type inferred from return values only.
 
@@ -591,6 +598,7 @@ EXPRESSION_METADATA = {
     exp.Median: {"annotator": _annotate_median},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
+    exp.Sub: {"annotator": _annotate_sub},
     exp.TimeAdd: {"annotator": _annotate_date_or_time_add},
     exp.TimestampFromParts: {"annotator": _annotate_timestamp_from_parts},
     exp.WithinGroup: {"annotator": _annotate_within_group},

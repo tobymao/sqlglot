@@ -6763,16 +6763,17 @@ class Parser:
             except ValueError:
                 self.raise_error(f"Invalid numeric interval literal: {this.name!r}")
         elif this and this.is_string:
-            parts = exp.INTERVAL_STRING_RE.findall(this.name)
-            if parts and unit:
+            match = exp.INTERVAL_STRING_RE.search(this.name)
+            if unit and match:
                 # Unconsume the eagerly-parsed unit, since the real unit was part of the string
                 unit = None
                 self._retreat(unit_index)
 
-            if len(parts) == 1:
-                this = exp.Literal.string(parts[0][0])
-                unit = self.expression(exp.Var(this=parts[0][1].upper()))
-                fraction_in_string = "." in parts[0][0]
+            if match and match[0] == this.name:
+                sign, value, unit_name = match.groups()
+                this = exp.Literal.string(f"-{value}" if sign == "-" else value)
+                unit = self.expression(exp.Var(this=unit_name.upper()))
+                fraction_in_string = "." in value
 
         if self.INTERVAL_SPANS and self._match_text_seq("TO"):
             unit = self.expression(

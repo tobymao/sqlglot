@@ -564,7 +564,10 @@ class TestBigQuery(Validator):
         self.validate_identity("SELECT `p.d.UdF`(data).* FROM `p.d.t`")
         self.validate_identity("SELECT * FROM `my-project.my-dataset.my-table`")
         self.validate_identity("CREATE OR REPLACE TABLE `a.b.c` CLONE `a.b.d`")
-        self.validate_identity("SELECT x, 1 AS y GROUP BY 1 ORDER BY 1")
+        self.validate_identity(
+            "SELECT x, 1 AS y GROUP BY 1 ORDER BY 1",
+            "SELECT x, 1 AS y FROM (SELECT 1) GROUP BY 1 ORDER BY 1",
+        )
         self.validate_identity("SELECT * FROM x.*")
         self.validate_identity("SELECT * FROM x.y*")
         self.validate_identity("CASE A WHEN 90 THEN 'red' WHEN 50 THEN 'blue' ELSE 'green' END")
@@ -672,7 +675,10 @@ class TestBigQuery(Validator):
         )
         self.validate_identity("SELECT b'abc'")
         self.validate_identity("SELECT AS STRUCT 1 AS a, 2 AS b")
-        self.validate_identity("SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b")
+        self.validate_identity(
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b",
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b FROM (SELECT 1)",
+        )
         self.validate_identity("SELECT AS VALUE STRUCT(1 AS a, 2 AS b)")
         self.validate_identity("SELECT * FROM q UNPIVOT(values FOR quarter IN (b, c))")
         self.validate_identity("""CREATE TABLE x (a STRUCT<values ARRAY<INT64>>)""")
@@ -715,8 +721,13 @@ class TestBigQuery(Validator):
         self.validate_identity("SELECT TIMESTAMP_MILLIS(2) AS t")
         self.validate_identity("UPDATE x SET y = NULL")
         self.validate_identity("LOG(n, b)")
-        self.validate_identity("SELECT COUNT(x RESPECT NULLS)")
-        self.validate_identity("SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x")
+        self.validate_identity(
+            "SELECT COUNT(x RESPECT NULLS)", "SELECT COUNT(x RESPECT NULLS) FROM (SELECT 1)"
+        )
+        self.validate_identity(
+            "SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x",
+            "SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x FROM (SELECT 1)",
+        )
         self.validate_identity("SELECT ARRAY((SELECT AS STRUCT 1 AS a, 2 AS b))")
         self.validate_identity("SELECT ARRAY((SELECT AS STRUCT 1 AS a, 2 AS b) LIMIT 10)")
         self.validate_identity("CAST(x AS CHAR)", "CAST(x AS STRING)")
@@ -1112,7 +1123,7 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
-            "SELECT SUM(x IGNORE NULLS) AS x",
+            "SELECT SUM(x IGNORE NULLS) AS x FROM (SELECT 1)",
             read={
                 "bigquery": "SELECT SUM(x IGNORE NULLS) AS x",
                 "duckdb": "SELECT SUM(x IGNORE NULLS) AS x",
@@ -1120,57 +1131,57 @@ LANGUAGE js AS
                 "snowflake": "SELECT SUM(x) IGNORE NULLS AS x",
             },
             write={
-                "bigquery": "SELECT SUM(x IGNORE NULLS) AS x",
-                "duckdb": "SELECT SUM(x) AS x",
+                "bigquery": "SELECT SUM(x IGNORE NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT SUM(x) AS x FROM (SELECT 1)",
                 "postgres": UnsupportedError,
-                "spark": "SELECT SUM(x) IGNORE NULLS AS x",
-                "snowflake": "SELECT SUM(x) IGNORE NULLS AS x",
+                "spark": "SELECT SUM(x) IGNORE NULLS AS x FROM (SELECT 1)",
+                "snowflake": "SELECT SUM(x) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT SUM(x RESPECT NULLS) AS x",
+            "SELECT SUM(x RESPECT NULLS) AS x FROM (SELECT 1)",
             read={
                 "bigquery": "SELECT SUM(x RESPECT NULLS) AS x",
                 "spark": "SELECT SUM(x) RESPECT NULLS AS x",
                 "snowflake": "SELECT SUM(x) RESPECT NULLS AS x",
             },
             write={
-                "bigquery": "SELECT SUM(x RESPECT NULLS) AS x",
-                "duckdb": "SELECT SUM(x) AS x",
+                "bigquery": "SELECT SUM(x RESPECT NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT SUM(x) AS x FROM (SELECT 1)",
                 "postgres": UnsupportedError,
-                "spark": "SELECT SUM(x) RESPECT NULLS AS x",
-                "snowflake": "SELECT SUM(x) RESPECT NULLS AS x",
+                "spark": "SELECT SUM(x) RESPECT NULLS AS x FROM (SELECT 1)",
+                "snowflake": "SELECT SUM(x) RESPECT NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER ()",
+            "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER ()",
-                "duckdb": "SELECT QUANTILE_CONT(x, 0.5) OVER ()",
-                "spark": "SELECT PERCENTILE_CONT(x, 0.5) RESPECT NULLS OVER ()",
+                "bigquery": "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM (SELECT 1)",
+                "duckdb": "SELECT QUANTILE_CONT(x, 0.5) OVER () FROM (SELECT 1)",
+                "spark": "SELECT PERCENTILE_CONT(x, 0.5) RESPECT NULLS OVER () FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x",
+            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x",
+                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x FROM (SELECT 1)",
                 "duckdb": UnsupportedError,
-                "spark": "SELECT COLLECT_LIST(DISTINCT x ORDER BY x LIMIT 10) IGNORE NULLS AS x",
+                "spark": "SELECT COLLECT_LIST(DISTINCT x ORDER BY x LIMIT 10) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(x IGNORE NULLS) AS x",
+            "SELECT ARRAY_AGG(x IGNORE NULLS) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(x IGNORE NULLS) AS x",
-                "duckdb": "SELECT ARRAY_AGG(x) FILTER(WHERE x IS NOT NULL) AS x",
+                "bigquery": "SELECT ARRAY_AGG(x IGNORE NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT ARRAY_AGG(x) FILTER(WHERE x IS NOT NULL) AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x",
+            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x",
-                "duckdb": "SELECT ARRAY_AGG(DISTINCT x ORDER BY x NULLS FIRST) FILTER(WHERE x IS NOT NULL) AS x",
-                "spark": "SELECT COLLECT_LIST(DISTINCT x) IGNORE NULLS AS x",
+                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT ARRAY_AGG(DISTINCT x ORDER BY x NULLS FIRST) FILTER(WHERE x IS NOT NULL) AS x FROM (SELECT 1)",
+                "spark": "SELECT COLLECT_LIST(DISTINCT x) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
@@ -1262,15 +1273,15 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
-            "SELECT COUNTIF(x)",
+            "SELECT COUNTIF(x) FROM (SELECT 1)",
             read={
                 "clickhouse": "SELECT countIf(x)",
                 "duckdb": "SELECT COUNT_IF(x)",
             },
             write={
-                "bigquery": "SELECT COUNTIF(x)",
-                "clickhouse": "SELECT countIf(x)",
-                "duckdb": "SELECT COUNT_IF(x)",
+                "bigquery": "SELECT COUNTIF(x) FROM (SELECT 1)",
+                "clickhouse": "SELECT countIf(x) FROM (SELECT 1)",
+                "duckdb": "SELECT COUNT_IF(x) FROM (SELECT 1)",
             },
         )
         self.validate_all(
@@ -4087,7 +4098,7 @@ OPTIONS (
             self.validate_all(
                 f"SELECT ARRAY_AGG({distinct}x ORDER BY x)",
                 write={
-                    "bigquery": f"SELECT ARRAY_AGG({distinct}x ORDER BY x)",
+                    "bigquery": f"SELECT ARRAY_AGG({distinct}x ORDER BY x) FROM (SELECT 1)",
                     "snowflake": f"SELECT ARRAY_AGG({distinct}x) WITHIN GROUP (ORDER BY x NULLS FIRST)",
                 },
             )
@@ -4096,7 +4107,7 @@ OPTIONS (
             self.validate_all(
                 f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC)",
                 write={
-                    "bigquery": f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC)",
+                    "bigquery": f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC) FROM (SELECT 1)",
                     "snowflake": "SELECT ARRAY_AGG(x) WITHIN GROUP (ORDER BY col1 ASC NULLS FIRST, col2 DESC NULLS LAST)",
                 },
             )
@@ -4178,6 +4189,90 @@ OPTIONS (
                 "bigquery": "WITH t1 AS (SELECT ARRAY(SELECT AS STRUCT x1 AS alias_x1, x2 /* test */ FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
                 "snowflake": "WITH t1 AS (SELECT (SELECT ARRAY_AGG(OBJECT_CONSTRUCT('alias_x1', x1, 'x2', x2 /* test */)) FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
             },
+        )
+
+    def test_select_without_from(self):
+        jdbc_key_query = "SELECT CAST(NULL AS VARCHAR) AS TABLE_CAT WHERE FALSE"
+
+        self.validate_all(
+            "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+            read={
+                "postgres": jdbc_key_query,
+                "trino": jdbc_key_query,
+            },
+        )
+
+        self.validate_all(
+            jdbc_key_query,
+            write={
+                "bigquery": "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+                "duckdb": "SELECT CAST(NULL AS TEXT) AS TABLE_CAT WHERE FALSE",
+                "postgres": jdbc_key_query,
+            },
+        )
+
+        for source, target in (
+            ("SELECT 1 WHERE TRUE", "SELECT 1 FROM (SELECT 1) WHERE TRUE"),
+            ("SELECT 1 GROUP BY 1", "SELECT 1 FROM (SELECT 1) GROUP BY 1"),
+            (
+                "SELECT COUNT(*) HAVING COUNT(*) > 0",
+                "SELECT COUNT(*) FROM (SELECT 1) HAVING COUNT(*) > 0",
+            ),
+            (
+                "SELECT 1 QUALIFY ROW_NUMBER() OVER () = 1",
+                "SELECT 1 FROM (SELECT 1) QUALIFY ROW_NUMBER() OVER () = 1",
+            ),
+            ("SELECT 1 ORDER BY 1", "SELECT 1 FROM (SELECT 1) ORDER BY 1"),
+            ("SELECT DISTINCT 1", "SELECT DISTINCT 1 FROM (SELECT 1)"),
+            ("SELECT COUNT(*)", "SELECT COUNT(*) FROM (SELECT 1)"),
+            ("SELECT ROW_NUMBER() OVER ()", "SELECT ROW_NUMBER() OVER () FROM (SELECT 1)"),
+            ("SELECT 1 WINDOW w AS ()", "SELECT 1 FROM (SELECT 1) WINDOW w AS ()"),
+            ("SELECT 1 AS x ORDER BY x", "SELECT 1 AS x FROM (SELECT 1) ORDER BY x"),
+            ("SELECT 1 AS x ORDER BY X", "SELECT 1 AS x FROM (SELECT 1) ORDER BY X"),
+            ("SELECT 1 AS x GROUP BY x", "SELECT 1 AS x FROM (SELECT 1) GROUP BY x"),
+            (
+                "SELECT COUNT(1) AS c ORDER BY c",
+                "SELECT COUNT(1) AS c FROM (SELECT 1) ORDER BY c",
+            ),
+            (
+                "SELECT ROW_NUMBER() OVER () AS rn QUALIFY rn = 1",
+                "SELECT ROW_NUMBER() OVER () AS rn FROM (SELECT 1) QUALIFY rn = 1",
+            ),
+            (
+                "SELECT 1 AS x GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+                "SELECT 1 AS x FROM (SELECT 1) GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+            ),
+            (
+                "WITH cte AS (SELECT COUNT(*) AS c) SELECT * FROM cte",
+                "WITH cte AS (SELECT COUNT(*) AS c FROM (SELECT 1)) SELECT * FROM cte",
+            ),
+            (
+                "SELECT COUNT(*) UNION ALL SELECT 1",
+                "SELECT COUNT(*) FROM (SELECT 1) UNION ALL SELECT 1",
+            ),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(target, read={"": source})
+
+        for sql in (
+            "SELECT 1",
+            "SELECT 1 LIMIT 1",
+            "SELECT 1 FROM t WHERE TRUE",
+        ):
+            with self.subTest(sql=sql):
+                self.validate_identity(sql)
+
+        self.validate_all(
+            "SELECT 1 AS x FROM (SELECT 1) ORDER BY x NULLS LAST",
+            read={"trino": "SELECT 1 AS x ORDER BY x"},
+        )
+        self.validate_all(
+            "SELECT (SELECT t.x FROM (SELECT 1) WHERE t.x > 0) FROM t",
+            read={"trino": "SELECT (SELECT t.x WHERE t.x > 0) FROM t"},
+        )
+        self.validate_all(
+            "SELECT (SELECT SUM(t.x) FROM (SELECT 1)) FROM t",
+            read={"trino": "SELECT (SELECT SUM(t.x)) FROM t"},
         )
 
     def test_avoid_generating_nested_comment(self):

@@ -211,6 +211,14 @@ def to_node(
     _scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] | None = None,
     on_node: t.Callable[[Node], None] | None = None,
 ) -> Node:
+    if isinstance(scope.expression, exp.Subquery):
+        # A parenthesized query exposes the projections of its inner derived table.
+        inner_query = scope.expression.unnest()
+        for child in scope.derived_table_scopes:
+            if child.expression is inner_query:
+                scope = child
+                break
+
     cache_key = (column, id(scope), scope_name, source_name, reference_node_name)
 
     if _cache is not None and cache_key in _cache:
@@ -248,27 +256,6 @@ def to_node(
             is_star, select_by_name = meta
             select = select_by_name.get(column, exp.Star() if is_star else scope.expression)
 
-    if isinstance(scope.expression, exp.Subquery):
-        for inner_scope in scope.subquery_scopes:
-            result = to_node(
-                column,
-                scope=inner_scope,
-                dialect=dialect,
-                upstream=upstream,
-                source_name=source_name,
-                reference_node_name=reference_node_name,
-                trim_selects=trim_selects,
-                schema=schema,
-                _cache=_cache,
-                _scope_meta=_scope_meta,
-                on_node=on_node,
-            )
-            # Skip caching a passed-in upstream returned by an inner SetOp:
-            # a sibling call at the same key with that node as its upstream
-            # would otherwise self-loop on the cache hit.
-            if _cache is not None and result is not upstream:
-                _cache[cache_key] = result
-            return result
     if isinstance(scope.expression, exp.SetOperation):
         name = type(scope.expression).__name__.upper()
         created_setop = upstream is None

@@ -55,10 +55,6 @@ def _annotate_subquery(self: TypeAnnotator, expression: exp.Subquery) -> exp.Exp
     return expression
 
 
-if t.TYPE_CHECKING:
-    from sqlglot.optimizer.annotate_types import TypeAnnotator
-
-
 def _annotate_quantile(self: TypeAnnotator, expression: exp.Quantile) -> exp.Expr:
     dtype = expression.this.type
     if dtype and dtype.is_type(exp.DType.LOWCARDINALITY):

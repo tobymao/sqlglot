@@ -580,6 +580,17 @@ class ClickHouseParser(parser.Parser):
             return self.expression(exp.Pos(this=operand))
         return operand
 
+    def _parse_ordered(
+        self, parse_method: t.Callable[[], exp.Expr | None] | None = None
+    ) -> exp.Ordered | None:
+        ordered = super()._parse_ordered(parse_method)
+        if ordered and isinstance(pos := ordered.this.unnest(), exp.Pos):
+            literal = pos.this.unnest()
+            if isinstance(literal, exp.Literal) and literal.is_int and int(literal.this) > 0:
+                # Expose ORDER BY +1 to the optimizer as a positional reference.
+                ordered.set("this", literal)
+        return ordered
+
     def _parse_wrapped_select_or_assignment(self) -> exp.Expr | None:
         return self._parse_wrapped(
             lambda: self._parse_select() or self._parse_assignment(), optional=True

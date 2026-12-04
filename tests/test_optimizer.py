@@ -1616,6 +1616,19 @@ class TestOptimizer(unittest.TestCase):
                     .this.sql("bigquery"),
                 )
 
+    def test_clickhouse_order_by_positive_ordinal(self):
+        def optimized(order_by):
+            return optimizer.optimize(
+                f"SELECT s.b FROM (SELECT a, b FROM t ORDER BY {order_by} LIMIT 1) AS s",
+                schema={"t": {"a": "Int32", "b": "Int32"}},
+                dialect="clickhouse",
+            )
+
+        expected = optimized("a")
+        for ordinal in ("+1", "+(1)", "(+1)"):
+            with self.subTest(ordinal=ordinal):
+                self.assertEqual(optimized(ordinal), expected)
+
     def test_qualify_positional_references_types(self):
         schema = MappingSchema({"t": {"s": "STRUCT<x INT64>"}}, dialect="bigquery")
 

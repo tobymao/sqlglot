@@ -7,6 +7,7 @@ class TestExasol(Validator):
     maxDiff = None
 
     def test_exasol(self):
+        self.validate_identity("SELECT 1 ^= 0, 1^=1", "SELECT 1 <> 0, 1 <> 1")
         self.validate_identity(
             "SELECT 1 AS [x]",
             'SELECT 1 AS "x"',

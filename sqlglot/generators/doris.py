@@ -67,7 +67,14 @@ class DorisGenerator(MySQLGenerator):
         **{
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
-            if k not in (exp.ArrayAgg, exp.DateDiff, exp.JSONExtractScalar, exp.TryCast)
+            if k
+            not in (
+                exp.ArrayAgg,
+                exp.CurrentCatalog,
+                exp.DateDiff,
+                exp.JSONExtractScalar,
+                exp.TryCast,
+            )
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),
         exp.ApproxDistinct: approx_count_distinct_sql,

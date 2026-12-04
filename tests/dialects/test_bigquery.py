@@ -380,6 +380,16 @@ class TestBigQuery(Validator):
                 "snowflake",
                 "in UTC",
             ),
+            (
+                "SELECT DATEDIFF(month, ('2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ), ('2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ))",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, (CAST(t AS TIMESTAMP_LTZ)), (CAST(s AS TIMESTAMP_LTZ)))",
+                "snowflake",
+                "in UTC",
+            ),
             ("SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))", "trino", "whole weeks"),
         ):
             with self.subTest(sql), self.assertRaisesRegex(UnsupportedError, error):

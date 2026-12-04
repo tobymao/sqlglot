@@ -59,6 +59,9 @@ FIRST_ARG_TYPED = (
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 
 
+# DATE_DIFF parts that BigQuery only takes for DATE or DATETIME operands
+DATE_DIFF_DATETIME_UNITS = {"WEEK", "ISOWEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"}
+
 # Expressions BigQuery writes as a DATETIME, e.g. DATETIME(x)
 DATETIME_TYPED = (exp.CurrentDatetime, exp.TsOrDsToDatetime)
 
@@ -903,24 +906,18 @@ class BigQueryGenerator(generator.Generator):
         this = expression.this
         expr = expression.expression
         unit = expression.text("unit")
-        if not isinstance(expression.unit, exp.WeekStart) and unit not in (
-            "WEEK",
-            "ISOWEEK",
-            "MONTH",
-            "QUARTER",
-            "YEAR",
-            "ISOYEAR",
-        ):
+        if not isinstance(expression.unit, exp.WeekStart) and unit not in DATE_DIFF_DATETIME_UNITS:
             return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
 
-        zoned = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
-        if this.is_type(*zoned) or expr.is_type(*zoned):
+        zoned_types = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
+        zoned = this.unnest().is_type(*zoned_types) or expr.unnest().is_type(*zoned_types)
+        if zoned:
             self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
 
         if unit == "WEEK" and not expression.args.get("date_part_boundary"):
             self.unsupported("DATE_DIFF counts the Sundays crossed, not whole weeks")
 
-        if not any(_is_timestamp(e) or e.is_type(*zoned) for e in (this, expr)):
+        if not zoned and not (_is_timestamp(this) or _is_timestamp(expr)):
             return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
 
         # These units only take DATE or DATETIME operands, so both sides are cast to DATETIME,

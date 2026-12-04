@@ -33,7 +33,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.errors import ErrorLevel
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import seq_get
-from sqlglot.optimizer.scope import walk_in_scope
+from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.typing import TIMESTAMP_EXPRESSIONS
 
 if t.TYPE_CHECKING:
@@ -243,8 +243,8 @@ def _unnest_explode_generate_series(expression: exp.Expr) -> exp.Expr:
 
 def _add_single_row_source(expression: exp.Expr) -> exp.Expr:
     """
-    BigQuery rejects a query without a FROM clause when it has a WHERE, GROUP BY, HAVING, QUALIFY
-    or ORDER BY clause, SELECT DISTINCT, or an aggregate or analytic function, so we add a
+    BigQuery rejects a query without a FROM clause when it has a WHERE, GROUP BY, HAVING, QUALIFY,
+    ORDER BY or WINDOW clause, SELECT DISTINCT, or an aggregate or analytic function, so we add a
     single-row source, e.g. `SELECT COUNT(*)` becomes `SELECT COUNT(*) FROM (SELECT 1)`. The
     source must stay unaliased, otherwise it captures correlated references meant for the outer
     query.
@@ -252,16 +252,10 @@ def _add_single_row_source(expression: exp.Expr) -> exp.Expr:
     if not isinstance(expression, exp.Select) or expression.args.get("from_"):
         return expression
 
-    nodes = list(walk_in_scope(expression))
-
     if any(
         expression.args.get(arg)
-        for arg in ("where", "group", "having", "qualify", "order", "distinct")
-    ) or any(
-        isinstance(node, exp.AggFunc)
-        or (isinstance(node, exp.Window) and node.arg_key != "windows")
-        for node in nodes
-    ):
+        for arg in ("where", "group", "having", "qualify", "order", "distinct", "windows")
+    ) or any(find_in_scope(p, exp.AggFunc, exp.Window) for p in expression.expressions):
         expression.set("from_", exp.From(this=exp.select("1").subquery()))
 
     return expression

@@ -1547,7 +1547,12 @@ class TestParser(unittest.TestCase):
         # https://github.com/tobymao/sqlglot/issues/7438
         for dialect in (None, "sqlite", "postgres", "mysql", "duckdb", "bigquery"):
             sql = "SELECT 1 WINDOW a AS (PARTITION BY x)"
-            self.assertEqual(parse_one(sql, dialect=dialect).sql(dialect=dialect), sql)
+            expected = (
+                "SELECT 1 FROM (SELECT 1) WINDOW a AS (PARTITION BY x)"
+                if dialect == "bigquery"
+                else sql
+            )
+            self.assertEqual(parse_one(sql, dialect=dialect).sql(dialect=dialect), expected)
 
         # multiple named windows still work
         self.assertEqual(

@@ -4121,7 +4121,10 @@ OPTIONS (
         for source, target in (
             ("SELECT 1 WHERE TRUE", "SELECT 1 FROM (SELECT 1) WHERE TRUE"),
             ("SELECT 1 GROUP BY 1", "SELECT 1 FROM (SELECT 1) GROUP BY 1"),
-            ("SELECT 1 HAVING TRUE", "SELECT 1 FROM (SELECT 1) HAVING TRUE"),
+            (
+                "SELECT COUNT(*) HAVING COUNT(*) > 0",
+                "SELECT COUNT(*) FROM (SELECT 1) HAVING COUNT(*) > 0",
+            ),
             (
                 "SELECT 1 QUALIFY ROW_NUMBER() OVER () = 1",
                 "SELECT 1 FROM (SELECT 1) QUALIFY ROW_NUMBER() OVER () = 1",
@@ -4130,6 +4133,7 @@ OPTIONS (
             ("SELECT DISTINCT 1", "SELECT DISTINCT 1 FROM (SELECT 1)"),
             ("SELECT COUNT(*)", "SELECT COUNT(*) FROM (SELECT 1)"),
             ("SELECT ROW_NUMBER() OVER ()", "SELECT ROW_NUMBER() OVER () FROM (SELECT 1)"),
+            ("SELECT 1 WINDOW w AS ()", "SELECT 1 FROM (SELECT 1) WINDOW w AS ()"),
             ("SELECT 1 AS x ORDER BY x", "SELECT 1 AS x FROM (SELECT 1) ORDER BY x"),
             ("SELECT 1 AS x ORDER BY X", "SELECT 1 AS x FROM (SELECT 1) ORDER BY X"),
             ("SELECT 1 AS x GROUP BY x", "SELECT 1 AS x FROM (SELECT 1) GROUP BY x"),
@@ -4155,7 +4159,7 @@ OPTIONS (
             ),
         ):
             with self.subTest(source=source):
-                self.validate_all(target, read={"bigquery": source})
+                self.validate_all(target, read={"": source})
 
         for sql in (
             "SELECT 1",

@@ -405,6 +405,10 @@ class Generator:
     # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
     INT_DIV_OPERATOR: str | None = None
 
+    # Cast an inferred decimal operand to this type for division.
+    # For example, PostgreSQL needs CAST(5 AS DECIMAL) / 2 to return 2.5.
+    DECIMAL_DIVISION_CAST_TYPE: t.ClassVar[exp.DType | None] = None
+
     # Whether to include the "SET" keyword in the "INSERT ... ON DUPLICATE KEY UPDATE" statement
     DUPLICATE_KEY_UPDATE_WITH_SET = True
 
@@ -4883,15 +4887,47 @@ class Generator:
             divisor = expression.right
             divisor.replace(exp.Nullif(this=divisor.copy(), expression=exp.Literal.number(0)))
 
+    def _is_integer_division_operand(self, operand: exp.Expr) -> bool:
+        operand = operand.unnest()
+        if operand.is_int:
+            return (
+                self.dialect.integer_type_for_value(operand.to_py()) in exp.DataType.INTEGER_TYPES
+            )
+        if isinstance(operand, (exp.Add, exp.Sub, exp.Mul)):
+            return self._is_integer_division_operand(
+                operand.left
+            ) and self._is_integer_division_operand(operand.right)
+        if isinstance(operand, exp.Neg):
+            return self._is_integer_division_operand(operand.this)
+        return isinstance(operand, (exp.Column, exp.Cast)) and operand.is_type(
+            *exp.DataType.INTEGER_TYPES
+        )
+
     def div_sql(self, expression: exp.Div) -> str:
         l, r = expression.left, expression.right
-        self.nullif_zero_divisor(expression)
 
         if self.dialect.TYPED_DIVISION and not expression.args.get("typed"):
-            if not l.is_type(*exp.DataType.REAL_TYPES) and not r.is_type(*exp.DataType.REAL_TYPES):
-                l.replace(exp.cast(l.copy(), to=exp.DType.DOUBLE))
+            real_operands = [
+                operand for operand in (l, r) if operand.is_type(*exp.DataType.REAL_TYPES)
+            ]
+            if not real_operands:
+                l.replace(exp.cast(l, to=exp.DType.DOUBLE))
+            elif all(
+                operand.is_type(*exp.DataType.DECIMAL_TYPES)
+                and not isinstance(operand.unnest(), exp.Cast)
+                for operand in real_operands
+            ):
+                cast_type = self.DECIMAL_DIVISION_CAST_TYPE
+                if cast_type is None and all(
+                    self._is_integer_division_operand(operand) for operand in real_operands
+                ):
+                    cast_type = exp.DType.DOUBLE
+                if cast_type is not None:
+                    operand = real_operands[0]
+                    operand.replace(exp.cast(operand, to=cast_type))
 
-        elif not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
+        self.nullif_zero_divisor(expression)
+        if not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
             if l.is_type(*exp.DataType.INTEGER_TYPES) and r.is_type(*exp.DataType.INTEGER_TYPES):
                 # Native integer division depends on the target's operand types, which may differ
                 # from the source's (e.g. FLOOR(int) is DOUBLE in DuckDB), unless the operands are

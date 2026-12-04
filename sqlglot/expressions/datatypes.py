@@ -282,53 +282,26 @@ class DataType(Expression):
         DType.FLOAT,
     }
 
-    REAL_TYPES: t.ClassVar[set[DType]] = {
-        DType.DOUBLE,
-        DType.FLOAT,
+    DECIMAL_TYPES: t.ClassVar[set[DType]] = {
         DType.BIGDECIMAL,
         DType.DECIMAL,
         DType.DECIMAL32,
         DType.DECIMAL64,
         DType.DECIMAL128,
         DType.DECIMAL256,
+        DType.UDECIMAL,
+    }
+
+    REAL_TYPES: t.ClassVar[set[DType]] = {
+        *FLOAT_TYPES,
+        *DECIMAL_TYPES,
         DType.DECFLOAT,
         DType.MONEY,
         DType.SMALLMONEY,
-        DType.UDECIMAL,
         DType.UDOUBLE,
     }
 
-    NUMERIC_TYPES: t.ClassVar[set[DType]] = {
-        DType.BIGINT,
-        DType.BIGNUM,
-        DType.INT,
-        DType.INT128,
-        DType.INT256,
-        DType.MEDIUMINT,
-        DType.SMALLINT,
-        DType.TINYINT,
-        DType.UBIGINT,
-        DType.UINT,
-        DType.UINT128,
-        DType.UINT256,
-        DType.UMEDIUMINT,
-        DType.USMALLINT,
-        DType.UTINYINT,
-        DType.BIT,
-        DType.DOUBLE,
-        DType.FLOAT,
-        DType.BIGDECIMAL,
-        DType.DECIMAL,
-        DType.DECIMAL32,
-        DType.DECIMAL64,
-        DType.DECIMAL128,
-        DType.DECIMAL256,
-        DType.DECFLOAT,
-        DType.MONEY,
-        DType.SMALLMONEY,
-        DType.UDECIMAL,
-        DType.UDOUBLE,
-    }
+    NUMERIC_TYPES: t.ClassVar[set[DType]] = INTEGER_TYPES | REAL_TYPES
 
     TEMPORAL_TYPES: t.ClassVar[set[DType]] = {
         DType.DATE,

@@ -15,6 +15,8 @@ from sqlglot.tokens import TokenType
 
 class Oracle(Dialect):
     DATE_INTERVAL_TYPE = exp.DType.DATE
+    INT_LITERAL_TYPES = ((None, exp.DType.DECIMAL),)
+
     # Assume NLS_TERRITORY = 'AMERICA' for the DAY, DY and D truncation formats.
     WEEK_OFFSET = -1
     ALIAS_POST_TABLESAMPLE = True

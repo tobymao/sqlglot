@@ -175,7 +175,11 @@ def _build_if_from_div0null(args: list) -> exp.If:
     cond = exp.EQ(this=rhs, expression=exp.Literal.number(0)).or_(
         exp.Is(this=rhs, expression=exp.null())
     )
-    true = exp.Literal.number(0)
+    true = exp.If(
+        this=exp.Is(this=exp.maybe_copy(lhs), expression=exp.null()),
+        true=exp.null(),
+        false=exp.Literal.number(0),
+    )
     false = exp.Div(this=lhs, expression=rhs)
     return exp.If(this=cond, true=true, false=false)
 
@@ -585,6 +589,8 @@ class SnowflakeParser(parser.Parser):
             case_insensitive=True,
             integer_scale=True,
         ),
+        "MAX_BY": parser.build_arg_max_or_min_with_nulls(exp.ArgMax),
+        "MIN_BY": parser.build_arg_max_or_min_with_nulls(exp.ArgMin),
         "MD5_HEX": exp.MD5.from_arg_list,
         "MD5_BINARY": exp.MD5Digest.from_arg_list,
         "MD5_NUMBER_LOWER64": exp.MD5NumberLower64.from_arg_list,
@@ -1148,7 +1154,9 @@ class SnowflakeParser(parser.Parser):
             exp.Extract(this=map_date_part(this, self.dialect), expression=expression)
         )
 
-    def _parse_bracket_key_value(self, is_map: bool = False) -> exp.Expr | None:
+    def _parse_bracket_key_value(
+        self, is_map: bool = False, is_subscript: bool = False
+    ) -> exp.Expr | None:
         if is_map:
             # Keys are strings in Snowflake's objects, see also:
             # - https://docs.snowflake.com/en/sql-reference/data-types-semistructured

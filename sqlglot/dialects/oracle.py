@@ -14,6 +14,7 @@ from sqlglot.tokens import TokenType
 
 
 class Oracle(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.DATE
     # Assume NLS_TERRITORY = 'AMERICA' for the DAY, DY and D truncation formats.
     WEEK_OFFSET = -1
     ALIAS_POST_TABLESAMPLE = True
@@ -52,7 +53,26 @@ class Oracle(Dialect):
         "FF6": "%f",  # only 6 digits are supported in python formats
     }
 
-    PSEUDOCOLUMNS = {"ROWNUM", "ROWID", "OBJECT_ID", "OBJECT_VALUE", "LEVEL"}
+    CONNECT_BY_PSEUDOCOLUMNS = {"LEVEL", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE"}
+    PSEUDOCOLUMNS = {
+        "ROWNUM",
+        "ROWID",
+        "OBJECT_ID",
+        "OBJECT_VALUE",
+        *CONNECT_BY_PSEUDOCOLUMNS,
+    }
+
+    TABLE_PSEUDOCOLUMNS = {"ORA_ROWSCN"}
+
+    DEFAULT_PROJECTION_NAMES = {exp.CurrentUser: "USER", exp.CurrentUserId: "UID"}
+
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+        identifier = column.this
+        if not isinstance(identifier, exp.Identifier):
+            return False
+        if name in self.CONNECT_BY_PSEUDOCOLUMNS:
+            return bool(query.args.get("connect")) and not column.table and not identifier.quoted
+        return not identifier.quoted or identifier.name == name
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # Disable quoting for pseudocolumns as it may break queries e.g
@@ -116,6 +136,7 @@ class Oracle(Dialect):
             "VARCHAR2": TokenType.VARCHAR,
             "SYSTIMESTAMP": TokenType.SYSTIMESTAMP,
         }
+        KEYWORDS.pop("CURRENT_USER")
 
     Parser = OracleParser
 

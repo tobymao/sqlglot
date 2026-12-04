@@ -8,6 +8,13 @@ from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope, walk_in_sc
 WINDOW_HAS_AGGREGATE = "window_has_aggregate"
 
 
+def is_table_pseudocolumn(column: exp.Column, names: set[str]) -> bool:
+    if not names or not isinstance(identifier := column.this, exp.Identifier):
+        return False
+
+    return (identifier.name if identifier.quoted else identifier.name.upper()) in names
+
+
 def is_implicit_group_by_all(select: exp.Select) -> bool:
     """Bare GROUP BY ALL infers its keys from the SELECT list, unlike ALL as a
     grouping-sets modifier (e.g. GROUP BY ALL CUBE (...) or GROUP BY ALL a, b)."""

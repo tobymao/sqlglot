@@ -75,28 +75,30 @@ class TrinoParser(PrestoParser):
         ),
     }
 
-    def _parse_execute(self) -> exp.ExecuteImmediate | exp.Command:
-        start = self._prev
-        if not self._match_text_seq("IMMEDIATE") or self._curr.token_type not in (
+    def _parse_execute(self) -> exp.Execute:
+        immediate = self._match_text_seq("IMMEDIATE", advance=False) and self._next.token_type in (
             TokenType.STRING,
             TokenType.UNICODE_STRING,
-        ):
-            return self._parse_as_command(start, include_trailing_comments=True)
+        )
+        if immediate:
+            self._advance()
+
+        execute = (
+            exp.ExecuteImmediate(this=self._parse_string())
+            if immediate
+            else exp.Execute(this=self._parse_id_var(any_token=False))
+        )
 
         def parse_argument() -> exp.Expr | None:
             argument = self._parse_disjunction()
             if argument is None:
-                self.raise_error("Expected an expression in EXECUTE IMMEDIATE USING")
+                self.raise_error("Expected an expression in EXECUTE USING")
             return argument
 
-        return self.expression(
-            exp.ExecuteImmediate(
-                this=self._parse_string(),
-                expressions=self._parse_csv(parse_argument)
-                if self._match(TokenType.USING)
-                else None,
-            )
-        )
+        if self._match(TokenType.USING):
+            execute.set("expressions", self._parse_csv(parse_argument))
+
+        return self.expression(execute)
 
     def _parse_json_query_quote(self) -> exp.JSONExtractQuote | None:
         if not (self._match_text_seq("KEEP", "QUOTES") or self._match_text_seq("OMIT", "QUOTES")):

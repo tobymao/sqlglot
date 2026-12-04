@@ -120,7 +120,7 @@ def coerce_type(node: exp.Expr, promote_to_inferred_datetime_type: bool) -> exp.
     ):
         _replace_cast(node.expression, exp.DType.DATETIME)
     elif isinstance(node, (exp.DateAdd, exp.DateSub, exp.DateTrunc)):
-        _coerce_timeunit_arg(node.this, node.unit)
+        _coerce_timeunit_arg(node.this, node.unit, promote_date=isinstance(node, exp.DateTrunc))
     elif isinstance(node, exp.DateDiff):
         _coerce_datediff_args(node)
 
@@ -215,7 +215,9 @@ def _coerce_date(
         _replace_cast(b, target_type)
 
 
-def _coerce_timeunit_arg(arg: exp.Expr, unit: exp.Expr | None) -> exp.Expr:
+def _coerce_timeunit_arg(
+    arg: exp.Expr, unit: exp.Expr | None, *, promote_date: bool = False
+) -> exp.Expr:
     if not arg.type:
         return arg
 
@@ -230,7 +232,7 @@ def _coerce_timeunit_arg(arg: exp.Expr, unit: exp.Expr | None) -> exp.Expr:
         if is_iso_date_ or is_iso_datetime(date_text):
             return arg.replace(exp.cast(arg.copy(), to=exp.DType.DATETIME))
 
-    elif arg.type.this == exp.DType.DATE and not is_date_unit(unit):
+    elif promote_date and arg.is_type(exp.DType.DATE) and not is_date_unit(unit):
         return arg.replace(exp.cast(arg.copy(), to=exp.DType.DATETIME))
 
     return arg

@@ -134,6 +134,7 @@ class TestDoris(Validator):
         )
 
     def test_doris(self):
+        self.validate_identity("SELECT -+128, +-128")
         self.validate_all(
             "SELECT TO_DATE('2020-02-02 00:00:00')",
             write={
@@ -220,6 +221,21 @@ class TestDoris(Validator):
 
         self.validate_identity("L2_DISTANCE(x, y)")
 
+    def test_group_concat(self):
+        self.validate_identity("SELECT GROUP_CONCAT(DISTINCT x, '|') FROM t")
+        self.validate_all(
+            "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+            write={
+                "doris": "SELECT GROUP_CONCAT(DISTINCT x, '|' ORDER BY x DESC) FROM t",
+                "mysql": "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x DESC SEPARATOR '|') FROM t",
+            },
+        )
+        self.validate_identity(
+            "SELECT GROUP_CONCAT(DISTINCT x ORDER BY x) FROM t",
+            "SELECT GROUP_CONCAT(DISTINCT x, ',' ORDER BY x) FROM t",
+        )
+        self.validate_identity("SELECT GROUP_CONCAT((SELECT 'x' ORDER BY 1 LIMIT 1), '|')")
+
     def test_array_filter(self):
         self.validate_all(
             "ARRAY_FILTER(x -> x > 1, arr)",
@@ -242,6 +258,7 @@ class TestDoris(Validator):
                 self.validate_identity(f"{name}((a, b) -> a > b, ARRAY(1, 5, 3), ARRAY(2, 2, 2))")
 
     def test_identity(self):
+        self.validate_identity("SELECT CURRENT_CATALOG()")
         self.validate_identity("SELECT ARRAY_SIZE(ARRAY(1, 2, 3))")
         self.validate_identity("CREATE TABLE t (c INT) PROPERTIES ('x'='y')")
         self.validate_identity("CREATE TABLE t (c INT) COMMENT 'c'")
@@ -315,6 +332,18 @@ class TestDoris(Validator):
         self.validate_identity("DATE_TRUNC(event_date, 'DAY')")
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")
+
+    def test_timestamptz(self):
+        sql = "CREATE TABLE t (ts TIMESTAMPTZ, ts0 TIMESTAMPTZ(0), ts6 TIMESTAMPTZ(6))"
+        self.validate_all(
+            sql,
+            write={
+                "doris": sql,
+                "doris, version=4.0.3": sql,
+                "doris, version=4.0.2": "CREATE TABLE t (ts DATETIME, ts0 DATETIME(0), ts6 DATETIME(6))",
+                "doris, version=3.1": UnsupportedError,
+            },
+        )
 
     def test_type_aliases(self):
         for value, alias, canonical in (

@@ -65,12 +65,12 @@ class ApproxTopSum(Expression, AggFunc):
 
 
 class ArgMax(Expression, AggFunc):
-    arg_types = {"this": True, "expression": True, "count": False}
+    arg_types = {"this": True, "expression": True, "count": False, "include_nulls": False}
     _sql_names = ["ARG_MAX", "ARGMAX", "MAX_BY"]
 
 
 class ArgMin(Expression, AggFunc):
-    arg_types = {"this": True, "expression": True, "count": False}
+    arg_types = {"this": True, "expression": True, "count": False, "include_nulls": False}
     _sql_names = ["ARG_MIN", "ARGMIN", "MIN_BY"]
 
 

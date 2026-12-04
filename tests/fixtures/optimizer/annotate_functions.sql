@@ -7829,6 +7829,22 @@ FLOAT64;
 CORR(tbl.float_col, tbl.int_col);
 FLOAT64;
 
+# dialect: clickhouse
+quantile(0.9)(CAST(tbl.int_col AS Nullable(Int32)));
+Nullable(Float64);
+
+# dialect: clickhouse
+quantileExact(0.9)(tbl.int_col);
+Int32;
+
+# dialect: clickhouse
+quantile(tbl.date_col);
+Date;
+
+# dialect: clickhouse
+quantileExact(CAST(tbl.int_col AS LowCardinality(UInt32)));
+UInt32;
+
 --------------------------------------
 -- IGNORE NULLS / RESPECT NULLS
 --------------------------------------

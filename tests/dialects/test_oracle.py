@@ -1,5 +1,7 @@
 from sqlglot import exp, ErrorLevel, UnsupportedError, ParseError, parse, parse_one
 from tests.dialects.test_dialect import Validator
+from sqlglot.errors import OptimizeError
+from sqlglot.optimizer import optimize
 from sqlglot.optimizer.qualify import qualify
 
 
@@ -1390,6 +1392,103 @@ CONNECT BY PRIOR employee_id = manager_id AND LEVEL <= 4"""
         self.assertEqual(
             qualified.sql(dialect="oracle"),
             'WITH "T" AS (SELECT 1 AS "COL") SELECT "T"."COL" AS "COL", ROWID AS "ROWID" FROM "T" "T" WHERE ROWNUM = 1',
+        )
+
+        schema = {"dual": {"dummy": "VARCHAR"}}
+        ast = self.validate_identity("SELECT dummy, ORA_ROWSCN FROM dual WHERE ORA_ROWSCN > 0")
+        self.assertEqual(
+            qualify(ast, schema=schema, dialect="oracle").sql("oracle"),
+            'SELECT "DUAL"."DUMMY" AS "DUMMY", ORA_ROWSCN AS "ORA_ROWSCN" '
+            'FROM "DUAL" "DUAL" WHERE ORA_ROWSCN > 0',
+        )
+
+        for connect in ("", " CONNECT BY LEVEL <= 1"):
+            with self.subTest(connect=connect):
+                ast = self.validate_identity(
+                    'SELECT h.CONNECT_BY_ISLEAF, "CONNECT_BY_ISCYCLE" FROM ('
+                    "SELECT CONNECT_BY_ISLEAF, CONNECT_BY_ISCYCLE FROM dual "
+                    f"CONNECT BY NOCYCLE PRIOR dummy = dummy) h{connect}"
+                )
+                self.assertEqual(
+                    qualify(ast, schema=schema, dialect="oracle").sql("oracle"),
+                    'SELECT "H"."CONNECT_BY_ISLEAF" AS "CONNECT_BY_ISLEAF", '
+                    '"H"."CONNECT_BY_ISCYCLE" AS "CONNECT_BY_ISCYCLE" FROM ('
+                    'SELECT CONNECT_BY_ISLEAF AS "CONNECT_BY_ISLEAF", '
+                    'CONNECT_BY_ISCYCLE AS "CONNECT_BY_ISCYCLE" FROM "DUAL" "DUAL" '
+                    f'CONNECT BY NOCYCLE PRIOR "DUAL"."DUMMY" = "DUAL"."DUMMY") "H"{connect}',
+                )
+
+    def test_ora_rowscn_source(self):
+        schema = {"dual": {"dummy": "VARCHAR"}}
+        for sql in (
+            'SELECT h."ORA_ROWSCN" FROM (SELECT 1 AS "ORA_ROWSCN" FROM dual) h',
+            'WITH h("ORA_ROWSCN") AS (SELECT 1 FROM dual) SELECT "ORA_ROWSCN" FROM h',
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    optimize(sql, schema=schema, dialect="oracle").sql("oracle"),
+                    'SELECT 1 AS "ORA_ROWSCN" FROM "DUAL" "DUAL"',
+                )
+
+        ast = self.validate_identity(
+            'SELECT d."ORA_ROWSCN", h."ORA_ROWSCN" FROM dual d '
+            'CROSS JOIN (SELECT 1 AS "ORA_ROWSCN" FROM dual) h'
+        )
+        qualified = qualify(ast, schema=schema, dialect="oracle", isolate_tables=True)
+        self.assertIsInstance(qualified.selects[0].this, exp.Pseudocolumn)
+        self.assertIs(type(qualified.selects[1].this), exp.Column)
+
+        ast = self.validate_identity(
+            'SELECT (SELECT h."ORA_ROWSCN" FROM dual) AS scn '
+            'FROM (SELECT 7 AS "ORA_ROWSCN" FROM dual) h'
+        )
+        self.assertEqual(
+            optimize(ast, schema=schema, dialect="oracle").sql("oracle"),
+            'SELECT (SELECT 7 AS "ORA_ROWSCN" FROM "DUAL" "DUAL") AS "SCN" FROM "DUAL" "DUAL_2"',
+        )
+
+        sql = "SELECT (SELECT ORA_ROWSCN FROM (SELECT dummy FROM dual) v) AS scn FROM dual h"
+        optimized = optimize(sql, schema=schema, dialect="oracle")
+        self.assertEqual(optimized.find(exp.Pseudocolumn).table, "H")
+
+        for sql in (
+            "SELECT h.ORA_ROWSCN FROM (SELECT dummy FROM dual) h",
+            "SELECT ORA_ROWSCN FROM (SELECT 1 AS ORA_ROWSCN FROM dual) a "
+            "CROSS JOIN (SELECT 2 AS ORA_ROWSCN FROM dual) b CROSS JOIN dual d",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(OptimizeError):
+                optimize(sql, schema=schema, dialect="oracle")
+
+    def test_merge_ora_rowscn(self):
+        schema = {"x": {"k": "INT"}, "y": {"k": "INT"}}
+        for sql, expected in (
+            (
+                "SELECT h.scn FROM x d CROSS JOIN (SELECT d.ORA_ROWSCN AS scn FROM y d) h",
+                'SELECT D_2.ORA_ROWSCN AS "SCN" FROM "X" "D" CROSS JOIN "Y" "D_2"',
+            ),
+            (
+                "SELECT h.scn FROM x a CROSS JOIN (SELECT ORA_ROWSCN AS scn FROM y b) h",
+                'SELECT B.ORA_ROWSCN AS "SCN" FROM "X" "A" CROSS JOIN "Y" "B"',
+            ),
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    optimize(sql, schema=schema, dialect="oracle").sql("oracle"), expected
+                )
+
+    def test_user_and_uid(self):
+        self.validate_all(
+            "SELECT USER, UID",
+            read={"redshift": "SELECT CURRENT_USER, CURRENT_USER_ID"},
+            write={"redshift": "SELECT CURRENT_USER, CURRENT_USER_ID"},
+        )
+        ast = self.validate_identity(
+            'SELECT "USER", "UID", current_user FROM (SELECT USER, UID, 1 AS current_user FROM dual) t'
+        )
+        self.assertEqual(
+            qualify(ast, dialect="oracle").sql("oracle"),
+            'SELECT "T"."USER" AS "USER", "T"."UID" AS "UID", "T"."CURRENT_USER" AS "CURRENT_USER" '
+            'FROM (SELECT USER AS "USER", UID AS "UID", 1 AS "CURRENT_USER" FROM "DUAL" "DUAL") "T"',
         )
 
     def test_chr(self):

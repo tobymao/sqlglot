@@ -14,9 +14,9 @@ if t.TYPE_CHECKING:
 
 
 def _annotate_extract(self: TypeAnnotator, expression: exp.Extract) -> exp.Expr:
-    # PostgreSQL 14 changed EXTRACT's return type from double precision to numeric.
-    if expression.args.get("date_part") or (
-        self.dialect.version < (14,) and self.dialect == "postgres"
+    if (
+        expression.args.get("date_part")
+        or self.dialect.version < self.dialect.EXTRACT_DECIMAL_MIN_VERSION
     ):
         return self._set_type(expression, exp.DType.DOUBLE)
     return self._set_type(expression, exp.DType.DECIMAL)

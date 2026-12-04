@@ -320,6 +320,81 @@ class TestBigQuery(Validator):
             "SELECT DATE_ADD(TIMESTAMP_SUB(CURRENT_DATETIME(), INTERVAL '1' HOUR), INTERVAL '1' MONTH)"
         )
 
+    def test_date_diff_timestamp(self):
+        # DATE_DIFF only takes DATE or DATETIME operands for units longer than DAY
+        for unit in ("WEEK", "WEEK(MONDAY)", "ISOWEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"):
+            with self.subTest(unit):
+                self.validate_identity(
+                    f"SELECT DATE_DIFF(CURRENT_TIMESTAMP(), TIMESTAMP_SECONDS(t), {unit})",
+                    f"SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(TIMESTAMP_SECONDS(t) AS DATETIME), {unit})",
+                )
+
+        # Both operands are cast, as BigQuery rejects a DATETIME and TIMESTAMP pair
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(t AS DATETIME), MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, t, CURRENT_TIMESTAMP())"},
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CAST(s AS TIMESTAMP) AS DATETIME), CAST(CAST(t AS TIMESTAMP) AS DATETIME), MONTH)",
+            read={
+                "snowflake": "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_LTZ), CAST(s AS TIMESTAMP_LTZ))"
+            },
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST((TIMESTAMP(DATETIME(CAST((TIMESTAMP_TRUNC(CAST(t AS DATETIME), MONTH)) AS TIMESTAMP), 'America/Los_Angeles'))) AS DATETIME), CAST((TIMESTAMP(DATETIME(CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), 'America/Los_Angeles'))) AS DATETIME), MONTH)",
+            read={
+                "trino": "SELECT DATE_DIFF('month', (NOW() AT TIME ZONE 'America/Los_Angeles'), ((DATE_TRUNC('MONTH', CAST(t AS TIMESTAMP))) AT TIME ZONE 'America/Los_Angeles'))",
+            },
+        )
+
+        # A DATE operand next to a TIMESTAMP is cast too, so both sides are DATETIME
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(CAST(t AS DATE) AS DATETIME), MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, CAST(t AS DATE), CURRENT_TIMESTAMP())"},
+        )
+
+        # Without a TIMESTAMP operand, and for units up to DAY, DATE_DIFF is left as it is
+        self.validate_identity("SELECT DATE_DIFF(dt.MonthStart, dt.CohortMonth, MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, dt.CohortMonth, MONTH)")
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(s AS DATETIME), CAST(t AS DATETIME), MONTH)",
+            read={
+                "snowflake": "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_NTZ), CAST(s AS TIMESTAMP_NTZ))",
+                "trino": "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP), CAST(s AS TIMESTAMP))",
+                "tsql": "SELECT DATEDIFF(month, t, s)",
+            },
+        )
+        self.validate_identity("SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATE(t), MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, '2024-01-31', MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_TIMESTAMP(), CAST(t AS TIMESTAMP), DAY)")
+
+        # A zoned value is read in UTC, and some dialects count whole weeks rather than Sundays
+        for sql, read, error in (
+            (
+                "SELECT DATEDIFF(month, '2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ, '2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ)",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_LTZ), CAST(s AS TIMESTAMP_LTZ))",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, ('2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ), ('2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ))",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, (CAST(t AS TIMESTAMP_LTZ)), (CAST(s AS TIMESTAMP_LTZ)))",
+                "snowflake",
+                "in UTC",
+            ),
+            ("SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))", "trino", "whole weeks"),
+        ):
+            with self.subTest(sql), self.assertRaisesRegex(UnsupportedError, error):
+                parse_one(sql, read=read).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+
     def test_bigquery(self):
         # Presto's SHA512 takes VARBINARY, so annotated string args are wrapped in TO_UTF8
         expr = self.parse_one("SELECT SHA512('foo')")
@@ -489,7 +564,10 @@ class TestBigQuery(Validator):
         self.validate_identity("SELECT `p.d.UdF`(data).* FROM `p.d.t`")
         self.validate_identity("SELECT * FROM `my-project.my-dataset.my-table`")
         self.validate_identity("CREATE OR REPLACE TABLE `a.b.c` CLONE `a.b.d`")
-        self.validate_identity("SELECT x, 1 AS y GROUP BY 1 ORDER BY 1")
+        self.validate_identity(
+            "SELECT x, 1 AS y GROUP BY 1 ORDER BY 1",
+            "SELECT x, 1 AS y FROM (SELECT 1) GROUP BY 1 ORDER BY 1",
+        )
         self.validate_identity("SELECT * FROM x.*")
         self.validate_identity("SELECT * FROM x.y*")
         self.validate_identity("CASE A WHEN 90 THEN 'red' WHEN 50 THEN 'blue' ELSE 'green' END")
@@ -597,7 +675,10 @@ class TestBigQuery(Validator):
         )
         self.validate_identity("SELECT b'abc'")
         self.validate_identity("SELECT AS STRUCT 1 AS a, 2 AS b")
-        self.validate_identity("SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b")
+        self.validate_identity(
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b",
+            "SELECT DISTINCT AS STRUCT 1 AS a, 2 AS b FROM (SELECT 1)",
+        )
         self.validate_identity("SELECT AS VALUE STRUCT(1 AS a, 2 AS b)")
         self.validate_identity("SELECT * FROM q UNPIVOT(values FOR quarter IN (b, c))")
         self.validate_identity("""CREATE TABLE x (a STRUCT<values ARRAY<INT64>>)""")
@@ -640,8 +721,13 @@ class TestBigQuery(Validator):
         self.validate_identity("SELECT TIMESTAMP_MILLIS(2) AS t")
         self.validate_identity("UPDATE x SET y = NULL")
         self.validate_identity("LOG(n, b)")
-        self.validate_identity("SELECT COUNT(x RESPECT NULLS)")
-        self.validate_identity("SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x")
+        self.validate_identity(
+            "SELECT COUNT(x RESPECT NULLS)", "SELECT COUNT(x RESPECT NULLS) FROM (SELECT 1)"
+        )
+        self.validate_identity(
+            "SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x",
+            "SELECT LAST_VALUE(x IGNORE NULLS) OVER y AS x FROM (SELECT 1)",
+        )
         self.validate_identity("SELECT ARRAY((SELECT AS STRUCT 1 AS a, 2 AS b))")
         self.validate_identity("SELECT ARRAY((SELECT AS STRUCT 1 AS a, 2 AS b) LIMIT 10)")
         self.validate_identity("CAST(x AS CHAR)", "CAST(x AS STRING)")
@@ -1019,7 +1105,25 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
-            "SELECT SUM(x IGNORE NULLS) AS x",
+            "SELECT TIMESTAMP(DATETIME '2024-01-15 12:00:00', tz) FROM (SELECT '+05:30' AS tz)",
+            write={
+                "duckdb": "SELECT CAST('2024-01-15 12:00:00' AS TIMESTAMP) AT TIME ZONE "
+                r"REGEXP_REPLACE(tz, '^(?:UTC)?([+-])', 'GMT\1') FROM (SELECT '+05:30' AS tz)"
+            },
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP(dt, '-03:30') FROM t",
+            write={"duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE 'GMT-03:30' FROM t"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP(dt, CONCAT('America/', city)) FROM t",
+            write={
+                "duckdb": "SELECT CAST(dt AS TIMESTAMP) AT TIME ZONE "
+                r"REGEXP_REPLACE('America/' || city, '^(?:UTC)?([+-])', 'GMT\1') FROM t"
+            },
+        )
+        self.validate_all(
+            "SELECT SUM(x IGNORE NULLS) AS x FROM (SELECT 1)",
             read={
                 "bigquery": "SELECT SUM(x IGNORE NULLS) AS x",
                 "duckdb": "SELECT SUM(x IGNORE NULLS) AS x",
@@ -1027,57 +1131,57 @@ LANGUAGE js AS
                 "snowflake": "SELECT SUM(x) IGNORE NULLS AS x",
             },
             write={
-                "bigquery": "SELECT SUM(x IGNORE NULLS) AS x",
-                "duckdb": "SELECT SUM(x) AS x",
+                "bigquery": "SELECT SUM(x IGNORE NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT SUM(x) AS x FROM (SELECT 1)",
                 "postgres": UnsupportedError,
-                "spark": "SELECT SUM(x) IGNORE NULLS AS x",
-                "snowflake": "SELECT SUM(x) IGNORE NULLS AS x",
+                "spark": "SELECT SUM(x) IGNORE NULLS AS x FROM (SELECT 1)",
+                "snowflake": "SELECT SUM(x) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT SUM(x RESPECT NULLS) AS x",
+            "SELECT SUM(x RESPECT NULLS) AS x FROM (SELECT 1)",
             read={
                 "bigquery": "SELECT SUM(x RESPECT NULLS) AS x",
                 "spark": "SELECT SUM(x) RESPECT NULLS AS x",
                 "snowflake": "SELECT SUM(x) RESPECT NULLS AS x",
             },
             write={
-                "bigquery": "SELECT SUM(x RESPECT NULLS) AS x",
-                "duckdb": "SELECT SUM(x) AS x",
+                "bigquery": "SELECT SUM(x RESPECT NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT SUM(x) AS x FROM (SELECT 1)",
                 "postgres": UnsupportedError,
-                "spark": "SELECT SUM(x) RESPECT NULLS AS x",
-                "snowflake": "SELECT SUM(x) RESPECT NULLS AS x",
+                "spark": "SELECT SUM(x) RESPECT NULLS AS x FROM (SELECT 1)",
+                "snowflake": "SELECT SUM(x) RESPECT NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER ()",
+            "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER ()",
-                "duckdb": "SELECT QUANTILE_CONT(x, 0.5) OVER ()",
-                "spark": "SELECT PERCENTILE_CONT(x, 0.5) RESPECT NULLS OVER ()",
+                "bigquery": "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM (SELECT 1)",
+                "duckdb": "SELECT QUANTILE_CONT(x, 0.5) OVER () FROM (SELECT 1)",
+                "spark": "SELECT PERCENTILE_CONT(x, 0.5) RESPECT NULLS OVER () FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x",
+            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x",
+                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x LIMIT 10) AS x FROM (SELECT 1)",
                 "duckdb": UnsupportedError,
-                "spark": "SELECT COLLECT_LIST(DISTINCT x ORDER BY x LIMIT 10) IGNORE NULLS AS x",
+                "spark": "SELECT COLLECT_LIST(DISTINCT x ORDER BY x LIMIT 10) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(x IGNORE NULLS) AS x",
+            "SELECT ARRAY_AGG(x IGNORE NULLS) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(x IGNORE NULLS) AS x",
-                "duckdb": "SELECT ARRAY_AGG(x) FILTER(WHERE x IS NOT NULL) AS x",
+                "bigquery": "SELECT ARRAY_AGG(x IGNORE NULLS) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT ARRAY_AGG(x) FILTER(WHERE x IS NOT NULL) AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
-            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x",
+            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x FROM (SELECT 1)",
             write={
-                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x",
-                "duckdb": "SELECT ARRAY_AGG(DISTINCT x ORDER BY x NULLS FIRST) FILTER(WHERE x IS NOT NULL) AS x",
-                "spark": "SELECT COLLECT_LIST(DISTINCT x) IGNORE NULLS AS x",
+                "bigquery": "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x) AS x FROM (SELECT 1)",
+                "duckdb": "SELECT ARRAY_AGG(DISTINCT x ORDER BY x NULLS FIRST) FILTER(WHERE x IS NOT NULL) AS x FROM (SELECT 1)",
+                "spark": "SELECT COLLECT_LIST(DISTINCT x) IGNORE NULLS AS x FROM (SELECT 1)",
             },
         )
         self.validate_all(
@@ -1169,15 +1273,15 @@ LANGUAGE js AS
             },
         )
         self.validate_all(
-            "SELECT COUNTIF(x)",
+            "SELECT COUNTIF(x) FROM (SELECT 1)",
             read={
                 "clickhouse": "SELECT countIf(x)",
                 "duckdb": "SELECT COUNT_IF(x)",
             },
             write={
-                "bigquery": "SELECT COUNTIF(x)",
-                "clickhouse": "SELECT countIf(x)",
-                "duckdb": "SELECT COUNT_IF(x)",
+                "bigquery": "SELECT COUNTIF(x) FROM (SELECT 1)",
+                "clickhouse": "SELECT countIf(x) FROM (SELECT 1)",
+                "duckdb": "SELECT COUNT_IF(x) FROM (SELECT 1)",
             },
         )
         self.validate_all(
@@ -3147,6 +3251,24 @@ OPTIONS (
             "MOD(a + 1, b)",
         )
 
+    def test_integer_division(self):
+        self.validate_identity("SELECT DIV((7 - 1) /* keep */, 2)")
+        for source, duckdb, snowflake in (
+            ("DIV(7 - 1, 2)", "(7 - 1) // 2", "CAST(TRUNC((7 - 1) / 2) AS BIGINT)"),
+            ("DIV(a, b + 1)", "a // (b + 1)", "CAST(TRUNC(a / (b + 1)) AS BIGINT)"),
+            ("12 * DIV(5, 2)", "12 * (5 // 2)", "12 * CAST(TRUNC(5 / 2) AS BIGINT)"),
+            ("10 / DIV(4, 2)", "10 / (4 // 2)", "10 / CAST(TRUNC(4 / 2) AS BIGINT)"),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(
+                    f"SELECT {source}",
+                    write={
+                        "bigquery": f"SELECT {source}",
+                        "duckdb": f"SELECT {duckdb}",
+                        "snowflake": f"SELECT {snowflake}",
+                    },
+                )
+
     def test_at_time_zone(self):
         # DATETIME over a TIMESTAMP, as transpiled from Presto, reads back unchanged
         self.validate_identity("TIMESTAMP(DATETIME(CAST(x AS TIMESTAMP), 'America/Sao_Paulo'))")
@@ -3976,7 +4098,7 @@ OPTIONS (
             self.validate_all(
                 f"SELECT ARRAY_AGG({distinct}x ORDER BY x)",
                 write={
-                    "bigquery": f"SELECT ARRAY_AGG({distinct}x ORDER BY x)",
+                    "bigquery": f"SELECT ARRAY_AGG({distinct}x ORDER BY x) FROM (SELECT 1)",
                     "snowflake": f"SELECT ARRAY_AGG({distinct}x) WITHIN GROUP (ORDER BY x NULLS FIRST)",
                 },
             )
@@ -3985,7 +4107,7 @@ OPTIONS (
             self.validate_all(
                 f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC)",
                 write={
-                    "bigquery": f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC)",
+                    "bigquery": f"SELECT ARRAY_AGG(x{nulls} ORDER BY col1 ASC, col2 DESC) FROM (SELECT 1)",
                     "snowflake": "SELECT ARRAY_AGG(x) WITHIN GROUP (ORDER BY col1 ASC NULLS FIRST, col2 DESC NULLS LAST)",
                 },
             )
@@ -4067,6 +4189,90 @@ OPTIONS (
                 "bigquery": "WITH t1 AS (SELECT ARRAY(SELECT AS STRUCT x1 AS alias_x1, x2 /* test */ FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
                 "snowflake": "WITH t1 AS (SELECT (SELECT ARRAY_AGG(OBJECT_CONSTRUCT('alias_x1', x1, 'x2', x2 /* test */)) FROM t2 WHERE x2 = 4) AS array_col) SELECT array_col[0].alias_x1, array_col[0].x2 FROM t1",
             },
+        )
+
+    def test_select_without_from(self):
+        jdbc_key_query = "SELECT CAST(NULL AS VARCHAR) AS TABLE_CAT WHERE FALSE"
+
+        self.validate_all(
+            "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+            read={
+                "postgres": jdbc_key_query,
+                "trino": jdbc_key_query,
+            },
+        )
+
+        self.validate_all(
+            jdbc_key_query,
+            write={
+                "bigquery": "SELECT CAST(NULL AS STRING) AS TABLE_CAT FROM (SELECT 1) WHERE FALSE",
+                "duckdb": "SELECT CAST(NULL AS TEXT) AS TABLE_CAT WHERE FALSE",
+                "postgres": jdbc_key_query,
+            },
+        )
+
+        for source, target in (
+            ("SELECT 1 WHERE TRUE", "SELECT 1 FROM (SELECT 1) WHERE TRUE"),
+            ("SELECT 1 GROUP BY 1", "SELECT 1 FROM (SELECT 1) GROUP BY 1"),
+            (
+                "SELECT COUNT(*) HAVING COUNT(*) > 0",
+                "SELECT COUNT(*) FROM (SELECT 1) HAVING COUNT(*) > 0",
+            ),
+            (
+                "SELECT 1 QUALIFY ROW_NUMBER() OVER () = 1",
+                "SELECT 1 FROM (SELECT 1) QUALIFY ROW_NUMBER() OVER () = 1",
+            ),
+            ("SELECT 1 ORDER BY 1", "SELECT 1 FROM (SELECT 1) ORDER BY 1"),
+            ("SELECT DISTINCT 1", "SELECT DISTINCT 1 FROM (SELECT 1)"),
+            ("SELECT COUNT(*)", "SELECT COUNT(*) FROM (SELECT 1)"),
+            ("SELECT ROW_NUMBER() OVER ()", "SELECT ROW_NUMBER() OVER () FROM (SELECT 1)"),
+            ("SELECT 1 WINDOW w AS ()", "SELECT 1 FROM (SELECT 1) WINDOW w AS ()"),
+            ("SELECT 1 AS x ORDER BY x", "SELECT 1 AS x FROM (SELECT 1) ORDER BY x"),
+            ("SELECT 1 AS x ORDER BY X", "SELECT 1 AS x FROM (SELECT 1) ORDER BY X"),
+            ("SELECT 1 AS x GROUP BY x", "SELECT 1 AS x FROM (SELECT 1) GROUP BY x"),
+            (
+                "SELECT COUNT(1) AS c ORDER BY c",
+                "SELECT COUNT(1) AS c FROM (SELECT 1) ORDER BY c",
+            ),
+            (
+                "SELECT ROW_NUMBER() OVER () AS rn QUALIFY rn = 1",
+                "SELECT ROW_NUMBER() OVER () AS rn FROM (SELECT 1) QUALIFY rn = 1",
+            ),
+            (
+                "SELECT 1 AS x GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+                "SELECT 1 AS x FROM (SELECT 1) GROUP BY x ORDER BY ARRAY_LENGTH(ARRAY_AGG(x ORDER BY x))",
+            ),
+            (
+                "WITH cte AS (SELECT COUNT(*) AS c) SELECT * FROM cte",
+                "WITH cte AS (SELECT COUNT(*) AS c FROM (SELECT 1)) SELECT * FROM cte",
+            ),
+            (
+                "SELECT COUNT(*) UNION ALL SELECT 1",
+                "SELECT COUNT(*) FROM (SELECT 1) UNION ALL SELECT 1",
+            ),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(target, read={"": source})
+
+        for sql in (
+            "SELECT 1",
+            "SELECT 1 LIMIT 1",
+            "SELECT 1 FROM t WHERE TRUE",
+        ):
+            with self.subTest(sql=sql):
+                self.validate_identity(sql)
+
+        self.validate_all(
+            "SELECT 1 AS x FROM (SELECT 1) ORDER BY x NULLS LAST",
+            read={"trino": "SELECT 1 AS x ORDER BY x"},
+        )
+        self.validate_all(
+            "SELECT (SELECT t.x FROM (SELECT 1) WHERE t.x > 0) FROM t",
+            read={"trino": "SELECT (SELECT t.x WHERE t.x > 0) FROM t"},
+        )
+        self.validate_all(
+            "SELECT (SELECT SUM(t.x) FROM (SELECT 1)) FROM t",
+            read={"trino": "SELECT (SELECT SUM(t.x)) FROM t"},
         )
 
     def test_avoid_generating_nested_comment(self):
@@ -4921,3 +5127,36 @@ OPTIONS (
                         "duckdb": "SELECT CAST(1 AS DECIMAL(38, 5))",
                     },
                 )
+
+    def test_compare_zoned_with_zoneless(self):
+        zoned = "CAST('2026-11-14 00:00:00 America/Los_Angeles' AS TIMESTAMP)"
+        zoneless = "CAST(CAST('2026-11-14 05:00:00' AS DATETIME) AS TIMESTAMP)"
+        for op in ("=", "<>", "<", "<=", ">", ">=", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+            with self.subTest(op):
+                self.validate_all(
+                    f"SELECT {zoneless} {op} {zoned}",
+                    read={
+                        "trino": f"SELECT TIMESTAMP '2026-11-14 05:00:00' {op} TIMESTAMP '2026-11-14 00:00:00 America/Los_Angeles'",
+                    },
+                )
+                self.validate_all(
+                    f"SELECT {zoned} {op} {zoneless}",
+                    read={
+                        "trino": f"SELECT TIMESTAMP '2026-11-14 00:00:00 America/Los_Angeles' {op} TIMESTAMP '2026-11-14 05:00:00'",
+                    },
+                )
+
+        # Columns need annotate_types for their types, and two DATETIMEs compare as they are
+        expression = parse_one(
+            "SELECT t.created_at < CURRENT_TIMESTAMP, t.created_at < t.updated_at FROM t",
+            read="trino",
+        )
+        self.assertEqual(
+            expression.sql("bigquery"),
+            "SELECT t.created_at < CURRENT_TIMESTAMP(), t.created_at < t.updated_at FROM t",
+        )
+        schema = {"t": {"created_at": "TIMESTAMP", "updated_at": "TIMESTAMP"}}
+        self.assertEqual(
+            annotate_types(expression, schema=schema, dialect="trino").sql("bigquery"),
+            "SELECT CAST(t.created_at AS TIMESTAMP) < CURRENT_TIMESTAMP(), t.created_at < t.updated_at FROM t",
+        )

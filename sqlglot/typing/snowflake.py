@@ -25,6 +25,14 @@ def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Rever
     return expression
 
 
+def _annotate_concat_ws(self: TypeAnnotator, expression: exp.ConcatWs) -> exp.ConcatWs:
+    args = expression.expressions
+    self._annotate_by_args(expression, args[1] if len(args) == 2 else "expressions")
+    if not expression.is_type(exp.DType.UNKNOWN, *exp.DataType.BINARY_TYPES):
+        self._set_type(expression, exp.DType.VARCHAR)
+    return expression
+
+
 def _annotate_timestamp_from_parts(
     self: TypeAnnotator, expression: exp.TimestampFromParts
 ) -> exp.TimestampFromParts:
@@ -41,13 +49,20 @@ def _annotate_timestamp_from_parts(
 
 
 def _annotate_date_or_time_add(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
-    if (
-        expression.this.is_type(exp.DType.DATE)
-        and expression.text("unit").upper() not in DATE_PARTS
-    ):
+    this = expression.this
+    if this.is_type(*exp.DataType.TEXT_TYPES):
+        self._set_type(expression, exp.DType.TIMESTAMPNTZ)
+    elif this.is_type(exp.DType.DATE) and expression.text("unit").upper() not in DATE_PARTS:
         self._set_type(expression, exp.DType.TIMESTAMPNTZ)
     else:
         self._annotate_by_args(expression, "this")
+    return expression
+
+
+def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
+    self._annotate_binary(expression)
+    if expression.left.is_type(exp.DType.DATE) and expression.right.is_type(exp.DType.DATE):
+        self._set_type(expression, exp.DType.INT)
     return expression
 
 
@@ -389,6 +404,8 @@ EXPRESSION_METADATA = {
             exp.ManhattanDistance,
             exp.MonthsBetween,
             exp.Normal,
+            exp.StX,
+            exp.StY,
         }
     },
     exp.Kurtosis: {"annotator": _annotate_kurtosis},
@@ -564,7 +581,7 @@ EXPRESSION_METADATA = {
     },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},
     exp.ArgMin: {"annotator": _annotate_arg_max_min},
-    exp.ConcatWs: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+    exp.ConcatWs: {"annotator": _annotate_concat_ws},
     exp.ConvertTimezone: {
         "annotator": lambda self, e: self._set_type(
             e,
@@ -581,6 +598,7 @@ EXPRESSION_METADATA = {
     exp.Median: {"annotator": _annotate_median},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
+    exp.Sub: {"annotator": _annotate_sub},
     exp.TimeAdd: {"annotator": _annotate_date_or_time_add},
     exp.TimestampFromParts: {"annotator": _annotate_timestamp_from_parts},
     exp.WithinGroup: {"annotator": _annotate_within_group},

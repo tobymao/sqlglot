@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import typing as t
+from decimal import Decimal
 from functools import partial
 
 from sqlglot import exp, parser
@@ -22,6 +23,7 @@ if t.TYPE_CHECKING:
 
 
 SIMPLE_INTERVAL_RE = re.compile(r"\s*(?:[+-]?\s*[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*[a-zA-Z]+\s*")
+ISO_INTERVAL_RE = re.compile(r"P(T?)(-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))([A-Z])")
 
 
 MAKE_INTERVAL_KWARGS = {
@@ -138,7 +140,7 @@ class PostgresParser(parser.Parser):
     }
 
     FUNCTIONS = {
-        **parser.Parser.FUNCTIONS,
+        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != "STRUCT"},
         "ARRAY_AGG": lambda args: exp.ArrayAgg(this=seq_get(args, 0), null_on_empty=True),
         "ARRAY_PREPEND": lambda args: exp.ArrayPrepend(
             this=seq_get(args, 1), expression=seq_get(args, 0)
@@ -373,6 +375,31 @@ class PostgresParser(parser.Parser):
         )
         self._match_text_seq("S")
         return self.expression(exp.Placeholder(this=this))
+
+    def _parse_interval_span(
+        self, this: exp.Expr, parse_function_unit: bool = True
+    ) -> exp.Interval:
+        if (
+            this.is_string
+            and this.name.startswith("P")
+            and not self._match_texts(
+                {"YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND"}, advance=False
+            )
+        ):
+            match = ISO_INTERVAL_RE.fullmatch(this.name)
+            if match:
+                time, value, unit = match.groups()
+                if unit in ("HMS" if time else "YMWD"):
+                    value = f"{Decimal(value):f}"
+                    return self.expression(
+                        exp.Interval(
+                            this=exp.Literal.string(value),
+                            unit=exp.var("MONTH" if unit == "M" and not time else unit),
+                            fraction_in_string="." in value or None,
+                        )
+                    )
+
+        return super()._parse_interval_span(this, parse_function_unit)
 
     def _parse_date_part(self, part: exp.Expr | None) -> exp.Extract:
         self._match(TokenType.COMMA)

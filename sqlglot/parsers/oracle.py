@@ -83,6 +83,8 @@ class OracleParser(parser.Parser):
         "NEXT": lambda self: self._parse_next_value_for(),
         "PRIOR": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),
         "SYSDATE": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),
+        "UID": lambda self: self.expression(exp.CurrentUserId()),
+        "USER": lambda self: self.expression(exp.CurrentUser()),
         "DBMS_RANDOM": lambda self: self._parse_dbms_random(),
     }
 

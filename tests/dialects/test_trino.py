@@ -109,16 +109,91 @@ class TestTrino(Validator):
         self.validate_identity("SHOW COLUMNS FROM t LIKE 'c%'").assert_is(exp.Show)
         self.validate_identity('SHOW STATS FOR "prod"."public"."t"').assert_is(exp.Show)
 
-    def test_execute_command_comments(self):
+    def test_execute(self):
+        statement = self.validate_identity("EXECUTE prepared_query").assert_is(exp.Execute)
+        self.assertEqual(statement.this, exp.to_identifier("prepared_query"))
+        self.assertEqual(statement.name, "prepared_query")
+        self.assertEqual(statement.expressions, [])
+
+        self.validate_all(
+            "EXECUTE prepared_query USING 1, 'a'",
+            write={
+                "presto": "EXECUTE prepared_query USING 1, 'a'",
+                "trino": "EXECUTE prepared_query USING 1, 'a'",
+            },
+        )
+
+        statement = self.validate_identity("EXECUTE _trino_go USING '', '', 101").assert_is(
+            exp.Execute
+        )
+        self.assertEqual(
+            statement.expressions,
+            [exp.Literal.string(""), exp.Literal.string(""), exp.Literal.number(101)],
+        )
+
+        for sql, name in (
+            ('EXECUTE "my stmt" USING 1', "my stmt"),
+            ('EXECUTE " p " USING 1', " p "),
+            ('EXECUTE "a""b" USING 1', 'a"b'),
+            ('EXECUTE "IMMEDIATE" USING 1', "IMMEDIATE"),
+            ("EXECUTE immediate USING 1", "immediate"),
+            ("EXECUTE immediate", "immediate"),
+        ):
+            with self.subTest(sql=sql):
+                statement = self.validate_identity(sql).assert_is(exp.Execute)
+                self.assertEqual(statement.name, name)
+
+        statement = self.validate_identity(
+            "EXECUTE p USING 1 + 2, 'O''Brien', CAST(NULL AS VARCHAR)"
+        )
+        self.assertEqual(
+            statement.expressions,
+            [
+                self.parse_one("1 + 2"),
+                exp.Literal.string("O'Brien"),
+                exp.cast(exp.Null(), "VARCHAR"),
+            ],
+        )
+
+        for sql in (
+            "EXECUTE",
+            "EXECUTE 123",
+            "EXECUTE 'p'",
+            "EXECUTE p USING",
+            "EXECUTE p USING , 1",
+            "EXECUTE p USING 1,",
+            "EXECUTE p USING 1,, 2",
+            "EXECUTE p USING 1 AS x",
+            "EXECUTE p USING 1 x",
+            "EXECUTE p USING 1 FROM t",
+            "EXECUTE p USING 1 LIMIT 1",
+            "EXECUTE p FOO BAR",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(ParseError):
+                self.parse_one(sql)
+
+    def test_execute_return_status(self):
+        statement = parse_one("EXECUTE @status = prepared_query", dialect="tsql")
+        with self.assertRaisesRegex(UnsupportedError, "Argument 'return_status'"):
+            statement.sql("trino", unsupported_level=ErrorLevel.RAISE)
+
+    def test_execute_comments(self):
         statements = [
             "EXECUTE stmt USING 7 /* job; 42 */",
             "EXECUTE stmt USING 8 -- job\n",
             "SELECT 1",
             "EXECUTE stmt USING\n/* before */ 9 -- done",
         ]
-        with self.assertLogs("sqlglot"):
-            generated = transpile(";\n".join(statements), read="trino")
-        self.assertEqual(generated, statements)
+        generated = transpile(";\n".join(statements), read="trino", write="trino")
+        self.assertEqual(
+            generated,
+            [
+                "EXECUTE stmt USING 7 /* job; 42 */",
+                "EXECUTE stmt USING 8 /* job */",
+                "SELECT 1",
+                "EXECUTE stmt USING 9 /* before */ /* done */",
+            ],
+        )
 
     def test_execute_immediate(self):
         probe = self.validate_identity("EXECUTE IMMEDIATE 'SELECT 1'").assert_is(
@@ -144,9 +219,6 @@ class TestTrino(Validator):
             wrapper.expressions, [self.parse_one("1 + 2"), exp.Literal.string("O'Brien")]
         )
 
-        self.validate_identity(
-            "EXECUTE prepared_query USING 1", check_command_warning=True
-        ).assert_is(exp.Command)
         for arguments in ("", ", 1", "1,", "1,, 2"):
             with self.subTest(arguments=arguments), self.assertRaises(ParseError):
                 self.parse_one(f"EXECUTE IMMEDIATE 'SELECT ?' USING {arguments}")
@@ -287,6 +359,13 @@ class TestTrino(Validator):
 
     def test_format_datetime(self):
         self.validate_all(
+            "FORMAT_DATETIME(t, 'y-MM-dd HH:mm:ss.SSS Z')",
+            write={
+                "bigquery": "FORMAT_DATE('%-Y-%m-%d %H:%M:%E3S %z', t)",
+                "trino": "FORMAT_DATETIME(t, 'y-MM-dd HH:mm:ss.SSS Z')",
+            },
+        )
+        self.validate_all(
             "FORMAT_DATETIME(t, 'yyyy-MM-dd HH:mm:ss.SSS')",
             write={
                 "bigquery": "FORMAT_DATE('%F %H:%M:%E3S', t)",
@@ -360,11 +439,12 @@ class TestTrino(Validator):
             "SSS",
             "ss.SSSSSS",
             "HH:mm z",
-            "HH:mm Z",
-            "y-MM-dd HH:mm:ss.SSS Z",
+            "HH:mm ZZ",
+            "HH:mm ZZZ",
         ):
             with self.subTest(fmt=fmt):
-                self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")
+                expression = self.validate_identity(f"FORMAT_DATETIME(t, '{fmt}')")
+                self.assertIsInstance(expression, exp.Anonymous)
 
     def test_decimal_beyond_numeric_range(self):
         # BigQuery's NUMERIC holds at most 29 integer digits and 9 fractional digits

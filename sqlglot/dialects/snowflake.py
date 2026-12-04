@@ -17,6 +17,8 @@ from sqlglot.typing.snowflake import EXPRESSION_METADATA
 
 
 class Snowflake(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMPNTZ
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub, exp.DateAdd, exp.DateSub)
     # https://docs.snowflake.com/en/sql-reference/identifiers-syntax
     NORMALIZATION_STRATEGY = NormalizationStrategy.UPPERCASE
     # https://docs.snowflake.com/en/sql-reference/data-types-text#escape-sequences
@@ -115,6 +117,9 @@ class Snowflake(Dialect):
     EXTRACT_DATE_PART_MAPPING = {"ISOYEAR": "YEAROFWEEKISO"}
 
     PSEUDOCOLUMNS = {"LEVEL"}
+
+    def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
+        return name != "LEVEL" or bool(query.args.get("connect"))
 
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # This disables quoting DUAL in SELECT ... FROM DUAL, because Snowflake treats an

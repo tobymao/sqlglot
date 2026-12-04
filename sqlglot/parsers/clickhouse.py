@@ -60,7 +60,9 @@ def _build_date_diff(args: list) -> exp.DateDiff:
         if mapped := DATE_DIFF_UNIT_MAPPING.get(name):
             unit = exp.var(mapped)
 
-    diff = exp.DateDiff(this=args[2], expression=args[1], zone=seq_get(args, 3))
+    diff = exp.DateDiff(
+        this=args[2], expression=args[1], zone=seq_get(args, 3), date_part_boundary=True
+    )
     # TimeUnit would otherwise turn an unqualified column into a Var.
     diff.set("unit", unit)
     return diff
@@ -385,7 +387,8 @@ class ClickHouseParser(parser.Parser):
         "TIMESTAMP_ADD": build_date_delta(exp.TimestampAdd, default_unit=None),
         "TIMESTAMPADD": build_date_delta(exp.TimestampAdd, default_unit=None),
         **dict.fromkeys(
-            ("TODAYOFWEEK", "DAYOFWEEK"), _build_without_extra_args(exp.DayOfWeekIso, "toDayOfWeek")
+            ("TODAYOFWEEK", "DAYOFWEEK", "DAY_OF_WEEK"),
+            _build_without_extra_args(exp.DayOfWeekIso, "toDayOfWeek"),
         ),
         "TOISOWEEK": _build_without_extra_args(exp.WeekOfYear, "toISOWeek"),
         "TOISOYEAR": _build_without_extra_args(exp.YearOfWeekIso, "toISOYear"),
@@ -469,8 +472,10 @@ class ClickHouseParser(parser.Parser):
         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "MATCH"},
         "ARRAYJOIN": lambda self: self.expression(exp.Explode(this=self._parse_expression())),
         "GROUPCONCAT": lambda self: self._parse_group_concat(),
-        "QUANTILE": lambda self: self._parse_quantile(),
-        "MEDIAN": lambda self: self._parse_quantile(),
+        "QUANTILE": lambda self: self._parse_quantile(exp.ApproxQuantile),
+        "QUANTILEEXACT": lambda self: self._parse_quantile(exp.Quantile),
+        "MEDIAN": lambda self: self._parse_quantile(exp.ApproxQuantile),
+        "MEDIANEXACT": lambda self: self._parse_quantile(exp.Quantile),
         "COLUMNS": lambda self: self._parse_columns(),
         "TUPLE": lambda self: exp.Struct.from_arg_list(self._parse_function_args(alias=True)),
         "AND": lambda self: self._parse_connector_function(exp.and_),
@@ -892,12 +897,12 @@ class ClickHouseParser(parser.Parser):
         # groupConcat(expr)
         return self.expression(exp.GroupConcat(this=seq_get(args, 0)))
 
-    def _parse_quantile(self) -> exp.Quantile:
+    def _parse_quantile(self, expr_type: Type[exp.Quantile]) -> exp.Quantile:
         this = self._parse_lambda()
-        params = self._parse_func_params()
-        if params:
-            return self.expression(exp.Quantile(this=params[0], quantile=this))
-        return self.expression(exp.Quantile(this=this, quantile=exp.Literal.number(0.5)))
+        level = None
+        if self._match_pair(TokenType.R_PAREN, TokenType.L_PAREN):
+            level, this = this, self._parse_lambda()
+        return self.expression(expr_type(this=this, quantile=level or exp.Literal.number(0.5)))
 
     def _parse_wrapped_id_vars(self, optional: bool = False) -> list[exp.Expr]:
         return super()._parse_wrapped_id_vars(optional=True)

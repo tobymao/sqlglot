@@ -9,6 +9,7 @@ from sqlglot.typing.postgres import EXPRESSION_METADATA
 
 
 class Postgres(Dialect):
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     INT_LITERAL_TYPES: tuple[tuple[int | None, exp.DType], ...] = (
         (-(2**63) - 1, exp.DType.DECIMAL),
         (-(2**31) - 1, exp.DType.BIGINT),
@@ -38,6 +39,8 @@ class Postgres(Dialect):
     TABLES_REFERENCEABLE_AS_COLUMNS = True
     OUTER_COLUMNS_SHADOW_TABLE_ALIASES = True
     EXTRACT_DATE_PART_MAPPING = {"ISOWEEK": "WEEK"}
+    # PostgreSQL 14 changed EXTRACT's return type from double precision to numeric.
+    EXTRACT_DECIMAL_MIN_VERSION = (14,)
 
     DEFAULT_FUNCTIONS_COLUMN_NAMES = {
         exp.ExplodingGenerateSeries: "generate_series",

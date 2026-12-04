@@ -1,6 +1,106 @@
 Changelog
 =========
 
+## [v30.38.0] - 2026-12-04
+### :sparkles: New Features
+- [`2b09e4c`](https://github.com/tobymao/sqlglot/commit/2b09e4ccc687ac33fd4df6606783d87e3263187e) - **Snowflake**: Support Snowflake ST_X and ST_Y float type *(PR [#9464](https://github.com/tobymao/sqlglot/pull/9464) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`c321d9f`](https://github.com/tobymao/sqlglot/commit/c321d9fd487a2ef4280b81fa915d1dc30f166dad) - **presto**: translate Joda zone offsets in FORMAT_DATETIME *(PR [#9470](https://github.com/tobymao/sqlglot/pull/9470) by [@georgesittas](https://github.com/georgesittas))*
+- [`2934690`](https://github.com/tobymao/sqlglot/commit/29346903514ab91015b879feeb436a551de2ae2d) - **snowflake**: Infer TIMESTAMP_NTZ for DATEADD/TIMEADD string input *(PR [#9473](https://github.com/tobymao/sqlglot/pull/9473) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`dd9fd6c`](https://github.com/tobymao/sqlglot/commit/dd9fd6c76ef1536c413656d2fc6c70eee71bbbc5) - **trino**: support named EXECUTE statements *(PR [#9492](https://github.com/tobymao/sqlglot/pull/9492) by [@georgesittas](https://github.com/georgesittas))*
+
+### :bug: Bug Fixes
+- [`1f6b51a`](https://github.com/tobymao/sqlglot/commit/1f6b51a1b8ac9313a9c4ee68cdc76a93b5686165) - **postgres**: generate STRUCT as ROW *(PR [#9469](https://github.com/tobymao/sqlglot/pull/9469) by [@geooo109](https://github.com/geooo109))*
+- [`471d31d`](https://github.com/tobymao/sqlglot/commit/471d31dd99afd3be76fcfc4292939615a979c8d6) - correct ISO weekday numbering in Spark and SingleStore *(PR [#9471](https://github.com/tobymao/sqlglot/pull/9471) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9466](https://github.com/tobymao/sqlglot/issues/9466) opened by [@baruchoxman](https://github.com/baruchoxman)*
+- [`1ff6e96`](https://github.com/tobymao/sqlglot/commit/1ff6e96406f395fd8b9ef6b4b86b8d9f18bf05c8) - **mysql**: infer integer literal types by value for MySQL, Doris, SingleStore, and StarRocks *(PR [#9422](https://github.com/tobymao/sqlglot/pull/9422) by [@fivetran-kwoodbeck](https://github.com/fivetran-kwoodbeck))*
+- [`f5b22c1`](https://github.com/tobymao/sqlglot/commit/f5b22c1d29f9f026eb0ab0122b842836f6a787ef) - **tsql**: infer integer literal types by value for T-SQL / Fabric *(PR [#9465](https://github.com/tobymao/sqlglot/pull/9465) by [@fivetran-kwoodbeck](https://github.com/fivetran-kwoodbeck))*
+- [`d560443`](https://github.com/tobymao/sqlglot/commit/d5604439386dd7092069b8938d5a9dffd7608c82) - **oracle**: preserve built-in names during qualification [CODEX] *(PR [#9472](https://github.com/tobymao/sqlglot/pull/9472) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9468](https://github.com/tobymao/sqlglot/issues/9468) opened by [@fmelihh](https://github.com/fmelihh)*
+- [`96f87cf`](https://github.com/tobymao/sqlglot/commit/96f87cf54ac4ee392ef69a7a00d6516da594d493) - **bigquery**: cast the DATETIME side of a comparison with a TIMESTAMP *(PR [#9461](https://github.com/tobymao/sqlglot/pull/9461) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`c87f342`](https://github.com/tobymao/sqlglot/commit/c87f34221f5732b482e32b02ad92c8b77fba7179) - **clickhouse**: preserve DAY_OF_WEEK alias arguments *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`0c6ca32`](https://github.com/tobymao/sqlglot/commit/0c6ca32315af24f5170e43956bab01bf60fc0bb6) - **clickhouse**: distinguish approximate and exact quantiles *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`6368089`](https://github.com/tobymao/sqlglot/commit/6368089af0b710706be47f853ad9f278f2d95c51) - **doris**: preserve the separator in GROUP_CONCAT with DISTINCT *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`9e0aaf1`](https://github.com/tobymao/sqlglot/commit/9e0aaf15465cf58a0881e28ee0deeaf8a711b257) - **clickhouse**: preserve dateDiff boundary counts *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`21d0e18`](https://github.com/tobymao/sqlglot/commit/21d0e1832fb1704928d2c02f5429022954023803) - **duckdb**: preserve null values for Snowflake MAX_BY and MIN_BY *(PR [#9484](https://github.com/tobymao/sqlglot/pull/9484) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9481](https://github.com/tobymao/sqlglot/issues/9481) opened by [@LeoAtGit](https://github.com/LeoAtGit)*
+- [`976ddf9`](https://github.com/tobymao/sqlglot/commit/976ddf9a80b83d3dfeb9b88b875e44f8d1f6c075) - **duckdb,postgres**: parse 'ago' modifier in INTERVAL strings *(PR [#9436](https://github.com/tobymao/sqlglot/pull/9436) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9429](https://github.com/tobymao/sqlglot/issues/9429) opened by [@AlexanderNenninger](https://github.com/AlexanderNenninger)*
+- [`71afc41`](https://github.com/tobymao/sqlglot/commit/71afc41366bbd5796b0bc0efe32f8bbfaf73604f) - **optimizer**: preserve time when folding date intervals *(PR [#9485](https://github.com/tobymao/sqlglot/pull/9485) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9480](https://github.com/tobymao/sqlglot/issues/9480) opened by [@anishmehta24](https://github.com/anishmehta24)*
+- [`52df48f`](https://github.com/tobymao/sqlglot/commit/52df48f7ebbd4223db08a4820cf4e93d82a463e7) - **snowflake**: DIV0NULL returns NULL for NULL dividend *(PR [#9427](https://github.com/tobymao/sqlglot/pull/9427) by [@treysp](https://github.com/treysp))*
+- [`c4f748e`](https://github.com/tobymao/sqlglot/commit/c4f748e0d51c6d02d0ae60c3939fadb61e0f19a7) - **expressions**: preserve negative decimal literal precision *(PR [#9493](https://github.com/tobymao/sqlglot/pull/9493) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9490](https://github.com/tobymao/sqlglot/issues/9490) opened by [@freundTech](https://github.com/freundTech)*
+- [`a91a7eb`](https://github.com/tobymao/sqlglot/commit/a91a7ebadccab0e7baca510cd5a655c464d6ebed) - Add support for Snowflake CONCAT_WS numeric type annotation *(PR [#9489](https://github.com/tobymao/sqlglot/pull/9489) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`e4bc3c4`](https://github.com/tobymao/sqlglot/commit/e4bc3c45cc07f803b10f704dc58a084e115a1487) - **duckdb**: preserve bare JSON keys *(PR [#9494](https://github.com/tobymao/sqlglot/pull/9494) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9486](https://github.com/tobymao/sqlglot/issues/9486) opened by [@Flamefork](https://github.com/Flamefork)*
+- [`3eb5f2c`](https://github.com/tobymao/sqlglot/commit/3eb5f2c25a637b95b762e0522f1c0481b9b45a70) - **optimizer**: scope date interval folding by dialect *(PR [#9488](https://github.com/tobymao/sqlglot/pull/9488) by [@georgesittas](https://github.com/georgesittas))*
+- [`8acc319`](https://github.com/tobymao/sqlglot/commit/8acc3190d5f1e6c23d36ecb44a88124bdd6320cf) - **bigquery**: keep DIV operands grouped when transpiling *(PR [#9483](https://github.com/tobymao/sqlglot/pull/9483) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`412e69c`](https://github.com/tobymao/sqlglot/commit/412e69ce2e5563b93771d787cf6fd12ff5b8f327) - **duckdb**: preserve slices with omitted start *(PR [#9491](https://github.com/tobymao/sqlglot/pull/9491) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9487](https://github.com/tobymao/sqlglot/issues/9487) opened by [@Flamefork](https://github.com/Flamefork)*
+- [`ea36c96`](https://github.com/tobymao/sqlglot/commit/ea36c96eb6282a7a89bbf5f42f52d85b20a1095d) - **snowflake**: infer integer type for date subtraction *(PR [#9496](https://github.com/tobymao/sqlglot/pull/9496) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`8883188`](https://github.com/tobymao/sqlglot/commit/8883188b8e82386be6d07e77bcb99f2f113cd49f) - **bigquery**: diff TIMESTAMPs through DATETIME for WEEK and longer units *(PR [#9482](https://github.com/tobymao/sqlglot/pull/9482) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`647920d`](https://github.com/tobymao/sqlglot/commit/647920df8d0d0529a05e8b0d308c89bca743a9f7) - **bigquery**: give a FROM-less SELECT a single-row source *(PR [#9501](https://github.com/tobymao/sqlglot/pull/9501) by [@joshua-stauffer](https://github.com/joshua-stauffer))*
+
+### :recycle: Refactors
+- [`1e26ad6`](https://github.com/tobymao/sqlglot/commit/1e26ad6887daa4b52587aede4fadee233033eccf) - **postgres**: configure EXTRACT typing through dialect constants *(PR [#9495](https://github.com/tobymao/sqlglot/pull/9495) by [@georgesittas](https://github.com/georgesittas))*
+
+### :wrench: Chores
+- [`b408bb0`](https://github.com/tobymao/sqlglot/commit/b408bb0aa1a03ccb629e0abdcf8273a2f3824831) - bump integration tests submodule *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`15b6ea4`](https://github.com/tobymao/sqlglot/commit/15b6ea4a95dc7b3ef891bc017a2eb0e5bbfe0813) - bump integration tests submodule *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`47809af`](https://github.com/tobymao/sqlglot/commit/47809afc5146de2084961e3d24bdf6281e23b492) - bump integration tests submodule *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`aec8d1d`](https://github.com/tobymao/sqlglot/commit/aec8d1d5d68768f1274008e8fcd7220f23ec23f0) - bump integration tests submodule *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`7a7d95b`](https://github.com/tobymao/sqlglot/commit/7a7d95b1e892c7a5c251c882e3c6c01128500f0b) - bump integration tests submodule *(commit by [@georgesittas](https://github.com/georgesittas))*
+
+
+## [v30.37.0] - 2026-12-02
+### :sparkles: New Features
+- [`70ed13d`](https://github.com/tobymao/sqlglot/commit/70ed13daf36e3f24982e896c35c8df0973e2289c) - **presto**: translate Joda y in FORMAT_DATETIME [CLAUDE] *(PR [#9444](https://github.com/tobymao/sqlglot/pull/9444) by [@joshua-stauffer](https://github.com/joshua-stauffer))*
+- [`13dad33`](https://github.com/tobymao/sqlglot/commit/13dad3369591ae8ca79fc65c36cd4fd98785f0e0) - **presto**: parse SHOW statements *(PR [#9460](https://github.com/tobymao/sqlglot/pull/9460) by [@joshua-stauffer](https://github.com/joshua-stauffer))*
+
+### :bug: Bug Fixes
+- [`85dcfab`](https://github.com/tobymao/sqlglot/commit/85dcfab5b2af3b101d55f09c72bd7ede3f6895b9) - **optimizer**: preserve date and interval arithmetic order *(PR [#9421](https://github.com/tobymao/sqlglot/pull/9421) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9403](https://github.com/tobymao/sqlglot/issues/9403) opened by [@anishmehta24](https://github.com/anishmehta24)*
+- [`b8a0597`](https://github.com/tobymao/sqlglot/commit/b8a0597def0418f28f24afe764dad9551a833740) - **optimizer**: annotate DATE_TRUNC by its arg type for Presto/Trino *(PR [#9413](https://github.com/tobymao/sqlglot/pull/9413) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`e63ad0f`](https://github.com/tobymao/sqlglot/commit/e63ad0fb6a977390f8472da6450e8b17a6e9005f) - **optimizer**: annotate APPROX_PERCENTILE by its input type for Presto/Trino *(PR [#9414](https://github.com/tobymao/sqlglot/pull/9414) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`1dfe289`](https://github.com/tobymao/sqlglot/commit/1dfe289b9c5d662321fc1adb45fcb2f3ec76e1df) - **doris**: parse and generate variadic MAP constructors *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`84c8014`](https://github.com/tobymao/sqlglot/commit/84c8014e77981fdb75ac132f23d4f1bfb2875b66) - **doris**: preserve native full outer, semi, and anti joins *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`675a832`](https://github.com/tobymao/sqlglot/commit/675a832f22914db2edb156829ed624df73608485) - **doris**: parse versioned types and timezone-naive timestamps *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`3ef895e`](https://github.com/tobymao/sqlglot/commit/3ef895e9c92cdac4f2d7ab0dce3d592707d6369b) - **doris**: preserve fractional seconds in timestamp literals *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`5cea914`](https://github.com/tobymao/sqlglot/commit/5cea9140e54f9a27e5402ba078a9011434710e2d) - **spark**: respect comparison and predicate precedence *(PR [#9445](https://github.com/tobymao/sqlglot/pull/9445) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9428](https://github.com/tobymao/sqlglot/issues/9428) opened by [@AlexanderNenninger](https://github.com/AlexanderNenninger)*
+- [`ae43b84`](https://github.com/tobymao/sqlglot/commit/ae43b8423c9ae094aa30c89746b3a09e32e0bcc5) - **presto**: fold the sign before a quoted interval amount *(PR [#9443](https://github.com/tobymao/sqlglot/pull/9443) by [@joshua-stauffer](https://github.com/joshua-stauffer))*
+- [`9aa8335`](https://github.com/tobymao/sqlglot/commit/9aa833586b23d6b8fcae8ef47afc97933082fe01) - **optimizer**: annotate APPROX_QUANTILE by its input type for DuckDB *(PR [#9418](https://github.com/tobymao/sqlglot/pull/9418) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`6fdb9b4`](https://github.com/tobymao/sqlglot/commit/6fdb9b457a2fbc9f98ba060c6d43faee5a9b4f6a) - **doris**: preserve struct field names and type separators *(PR [#9446](https://github.com/tobymao/sqlglot/pull/9446) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9433](https://github.com/tobymao/sqlglot/issues/9433) opened by [@brucearctor](https://github.com/brucearctor)*
+- [`fa58bbf`](https://github.com/tobymao/sqlglot/commit/fa58bbfa96c8d8b8f0770c3a8753fbb78365327c) - **postgres**: count week boundaries in BigQuery DATE_DIFF *(PR [#9449](https://github.com/tobymao/sqlglot/pull/9449) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9441](https://github.com/tobymao/sqlglot/issues/9441) opened by [@jaeminbird](https://github.com/jaeminbird)*
+- [`afaf3cd`](https://github.com/tobymao/sqlglot/commit/afaf3cd4be6efb870ac6aeca4460bb16c3f72ade) - **doris**: generate ARRAY_SIZE for array length *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`d2a892b`](https://github.com/tobymao/sqlglot/commit/d2a892be2f0b96b44c43758e1c23e433f3ed4de5) - **doris**: preserve TRY_CAST on output *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`861fff4`](https://github.com/tobymao/sqlglot/commit/861fff4640c39c8a6acd19a9d27c1ea8923c9ceb) - **doris**: support lambdas in ARRAY_FIRST and ARRAY_LAST *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`5cdd18c`](https://github.com/tobymao/sqlglot/commit/5cdd18cdae600280c34d74c9d306b998f11d0150) - **doris**: preserve native QUALIFY clauses *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`a3f9d24`](https://github.com/tobymao/sqlglot/commit/a3f9d24f20ceb3fda2bd2a602d2cb4a5471d36c6) - **clickhouse**: preserve lambda arguments in arrayMin and arrayMax *(commit by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9457](https://github.com/tobymao/sqlglot/issues/9457) opened by [@matanper](https://github.com/matanper)*
+- [`c18a250`](https://github.com/tobymao/sqlglot/commit/c18a250655ef9df7b0812783594179688e6556af) - **doris**: generate native SQL for conditional counts, quantiles, JSON scalars, and date differences *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`b08c2e4`](https://github.com/tobymao/sqlglot/commit/b08c2e47d7684f320d3eaa3c154e9e1c49d88ae2) - **optimizer**: scope subqueries in UNNEST expressions *(PR [#9462](https://github.com/tobymao/sqlglot/pull/9462) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9450](https://github.com/tobymao/sqlglot/issues/9450) opened by [@daniel769](https://github.com/daniel769)*
+- [`505f205`](https://github.com/tobymao/sqlglot/commit/505f20561d4894648f0105eef1e9d4a850c75bb4) - **bigquery**: infer decimal division types for fractional literals *(PR [#9423](https://github.com/tobymao/sqlglot/pull/9423) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`b98a218`](https://github.com/tobymao/sqlglot/commit/b98a2181914444bbce884c2a022a4c08c98c26ea) - **clickhouse**: normalize dateDiff unit aliases *(PR [#9463](https://github.com/tobymao/sqlglot/pull/9463) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9458](https://github.com/tobymao/sqlglot/issues/9458) opened by [@matanper](https://github.com/matanper)*
+- [`3cec252`](https://github.com/tobymao/sqlglot/commit/3cec252a93b74af7e962fd8799a452973c6b50af) - **optimizer**: keep columns with same name as merge columns *(PR [#9435](https://github.com/tobymao/sqlglot/pull/9435) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9426](https://github.com/tobymao/sqlglot/issues/9426) opened by [@AlexanderNenninger](https://github.com/AlexanderNenninger)*
+- [`b930f0d`](https://github.com/tobymao/sqlglot/commit/b930f0dc17dac811159a243bdf61d48c01bb8fae) - **duckdb**: transpile BigQuery CURRENT_DATETIME [CODEX] *(PR [#9447](https://github.com/tobymao/sqlglot/pull/9447) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9438](https://github.com/tobymao/sqlglot/issues/9438) opened by [@connordouglashanna](https://github.com/connordouglashanna)*
+- [`a7124cf`](https://github.com/tobymao/sqlglot/commit/a7124cf8e695a28cdac946837111949d55ed20d2) - **duckdb**: handle dynamic time zones in BigQuery TIMESTAMP *(PR [#9448](https://github.com/tobymao/sqlglot/pull/9448) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9437](https://github.com/tobymao/sqlglot/issues/9437) opened by [@connordouglashanna](https://github.com/connordouglashanna)*
+
+### :white_check_mark: Tests
+- [`9637bba`](https://github.com/tobymao/sqlglot/commit/9637bba5460e17d8a5ffbdb061a6fb72dc6e6a1b) - **doris**: expect native joins in DuckDB transpilation *(commit by [@georgesittas](https://github.com/georgesittas))*
+
+### :wrench: Chores
+- [`43fea50`](https://github.com/tobymao/sqlglot/commit/43fea50bb19f872495adb1626e4941f8da97041e) - sync integration tests after Spark predicate precedence fix *(commit by [@georgesittas](https://github.com/georgesittas))*
+- [`3735afd`](https://github.com/tobymao/sqlglot/commit/3735afd137b31830c39cc647e053d402450c11ab) - sync integration tests after BigQuery division fix *(commit by [@georgesittas](https://github.com/georgesittas))*
+
+
 ## [v30.36.0] - 2026-12-01
 ### :boom: BREAKING CHANGES
 - due to [`2c7c416`](https://github.com/tobymao/sqlglot/commit/2c7c416314cbb366acc30af253f48dff1474f53a) - preserve LIKE function argument order [CODEX] *(PR [#9416](https://github.com/tobymao/sqlglot/pull/9416) by [@georgesittas](https://github.com/georgesittas))*:
@@ -17154,3 +17254,5 @@ pip install "sqlglot[c]"   # compiled — faster, but no subclassing
 [v30.34.0]: https://github.com/tobymao/sqlglot/compare/v30.33.0...v30.34.0
 [v30.35.0]: https://github.com/tobymao/sqlglot/compare/v30.34.0...v30.35.0
 [v30.36.0]: https://github.com/tobymao/sqlglot/compare/v30.35.0...v30.36.0
+[v30.37.0]: https://github.com/tobymao/sqlglot/compare/v30.36.0...v30.37.0
+[v30.38.0]: https://github.com/tobymao/sqlglot/compare/v30.37.0...v30.38.0

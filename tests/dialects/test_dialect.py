@@ -665,7 +665,7 @@ class TestDialect(Validator):
             write={
                 "starrocks": "TIMESTAMP(a)",
                 "redshift": "CAST(a AS TIMESTAMP WITH TIME ZONE)",
-                "doris": "CAST(a AS DATETIME)",
+                "doris": "CAST(a AS TIMESTAMPTZ)",
                 "mysql": "TIMESTAMP(a)",
             },
         )
@@ -1054,7 +1054,7 @@ class TestDialect(Validator):
                 "hive": "CAST('2020-01-01 12:13:14-08:00' AS TIMESTAMP)",
                 "presto": "CAST('2020-01-01 12:13:14-08:00' AS TIMESTAMP WITH TIME ZONE)",
                 "sqlite": "'2020-01-01 12:13:14-08:00'",
-                "doris": "CAST('2020-01-01 12:13:14-08:00' AS DATETIME)",
+                "doris": "CAST('2020-01-01 12:13:14-08:00' AS TIMESTAMPTZ)",
             },
         )
         self.validate_all(
@@ -1075,7 +1075,7 @@ class TestDialect(Validator):
                 "hive": "CAST(col AS TIMESTAMP)",
                 "presto": "CAST(col AS TIMESTAMP WITH TIME ZONE)",
                 "sqlite": "col",
-                "doris": "CAST(col AS DATETIME)",
+                "doris": "CAST(col AS TIMESTAMPTZ)",
             },
         )
         self.validate_all(

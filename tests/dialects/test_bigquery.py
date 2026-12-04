@@ -3165,6 +3165,24 @@ OPTIONS (
             "MOD(a + 1, b)",
         )
 
+    def test_integer_division(self):
+        self.validate_identity("SELECT DIV((7 - 1) /* keep */, 2)")
+        for source, duckdb, snowflake in (
+            ("DIV(7 - 1, 2)", "(7 - 1) // 2", "CAST(TRUNC((7 - 1) / 2) AS BIGINT)"),
+            ("DIV(a, b + 1)", "a // (b + 1)", "CAST(TRUNC(a / (b + 1)) AS BIGINT)"),
+            ("12 * DIV(5, 2)", "12 * (5 // 2)", "12 * CAST(TRUNC(5 / 2) AS BIGINT)"),
+            ("10 / DIV(4, 2)", "10 / (4 // 2)", "10 / CAST(TRUNC(4 / 2) AS BIGINT)"),
+        ):
+            with self.subTest(source=source):
+                self.validate_all(
+                    f"SELECT {source}",
+                    write={
+                        "bigquery": f"SELECT {source}",
+                        "duckdb": f"SELECT {duckdb}",
+                        "snowflake": f"SELECT {snowflake}",
+                    },
+                )
+
     def test_at_time_zone(self):
         # DATETIME over a TIMESTAMP, as transpiled from Presto, reads back unchanged
         self.validate_identity("TIMESTAMP(DATETIME(CAST(x AS TIMESTAMP), 'America/Sao_Paulo'))")

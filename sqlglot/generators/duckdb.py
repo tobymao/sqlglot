@@ -1652,6 +1652,7 @@ class DuckDBGenerator(generator.Generator):
     SEMI_ANTI_JOIN_WITH_SIDE = False
     CAST_TO_INT_ROUNDS = True
     SAFE_INT_DIVISION = True
+    INT_DIV_OPERATOR: str | None = "//"
     TABLESAMPLE_KEYWORDS = "USING SAMPLE"
     TABLESAMPLE_SEED_KEYWORD = "REPEATABLE"
     LAST_DAY_SUPPORTS_DATE_PART = False
@@ -1791,7 +1792,6 @@ class DuckDBGenerator(generator.Generator):
         exp.Getbit: getbit_sql,
         exp.Explode: rename_func("UNNEST"),
         exp.IcebergProperty: lambda *_: "",
-        exp.IntDiv: lambda self, e: self.binary(e, "//"),
         exp.IsInf: rename_func("ISINF"),
         exp.IsNan: rename_func("ISNAN"),
         exp.IsNullValue: lambda self, e: self.sql(

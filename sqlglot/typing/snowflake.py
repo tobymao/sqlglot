@@ -33,6 +33,13 @@ def _annotate_concat_ws(self: TypeAnnotator, expression: exp.ConcatWs) -> exp.Co
     return expression
 
 
+def _annotate_left_right_substring_pad(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+    expression = self._annotate_by_args(expression, "this")
+    if not expression.is_type(exp.DType.UNKNOWN, *exp.DataType.BINARY_TYPES):
+        self._set_type(expression, exp.DType.VARCHAR)
+    return expression
+
+
 def _annotate_timestamp_from_parts(
     self: TypeAnnotator, expression: exp.TimestampFromParts
 ) -> exp.TimestampFromParts:
@@ -286,16 +293,16 @@ EXPRESSION_METADATA = {
             exp.ArrayDistinct,
             exp.ArrayExcept,
             exp.DateTrunc,
-            exp.Left,
             exp.Mode,
-            exp.Pad,
-            exp.Right,
             exp.Round,
             exp.Stuff,
-            exp.Substring,
             exp.TimeSlice,
             exp.TimestampTrunc,
         }
+    },
+    **{
+        expr_type: {"annotator": _annotate_left_right_substring_pad}
+        for expr_type in {exp.Left, exp.Pad, exp.Right, exp.Substring}
     },
     **{
         expr_type: {"returns": exp.DType.ARRAY}

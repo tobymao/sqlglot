@@ -347,7 +347,15 @@ class TestBigQuery(Validator):
             },
         )
 
-        # DATE and DATETIME operands, string literals and units up to DAY are left as they are
+        # A DATE operand next to a TIMESTAMP is cast too, so both sides are DATETIME
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(CAST(t AS DATE) AS DATETIME), MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, CAST(t AS DATE), CURRENT_TIMESTAMP())"},
+        )
+
+        # Without a TIMESTAMP operand, and for units up to DAY, DATE_DIFF is left as it is
+        self.validate_identity("SELECT DATE_DIFF(dt.MonthStart, dt.CohortMonth, MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, dt.CohortMonth, MONTH)")
         self.validate_all(
             "SELECT DATE_DIFF(CAST(s AS DATETIME), CAST(t AS DATETIME), MONTH)",
             read={
@@ -4375,7 +4383,7 @@ OPTIONS (
         self.validate_all(
             "SELECT DATE_DIFF(d1, d2, WEEK(SUNDAY))",
             write={
-                "bigquery": "SELECT DATE_DIFF(CAST(d1 AS DATETIME), CAST(d2 AS DATETIME), WEEK)",
+                "bigquery": "SELECT DATE_DIFF(d1, d2, WEEK)",
                 "snowflake": UnsupportedError,
                 "tsql": "SELECT DATEDIFF(WEEK, d2, d1)",
             },

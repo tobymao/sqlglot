@@ -845,7 +845,15 @@ def unqualify_pivot_fields(expression: exp.Expr) -> exp.Expr:
     return expression
 
 
-def _unqualify_match_recognize(expression: exp.Expr, clauses: tuple[str, ...]) -> exp.Expr:
+def unqualify_match_recognize(expression: exp.Expr, clauses: tuple[str, ...]) -> exp.Expr:
+    """
+    Some dialects only accept simple column names in MATCH_RECOGNIZE (Oracle raises ORA-01748),
+    so the table names that the optimizer added to its columns are removed, e.g. PARTITION BY t.u
+    becomes PARTITION BY u. A qualifier that was in the original SQL is kept.
+
+    `clauses` are the parts to do this in: Trino accepts a qualified column in PARTITION BY and
+    ORDER BY, but not in MEASURES and DEFINE (Column 't.amt' cannot be resolved).
+    """
     if isinstance(expression, exp.MatchRecognize):
         for clause in clauses:
             for node in ensure_list(expression.args.get(clause)):
@@ -855,23 +863,6 @@ def _unqualify_match_recognize(expression: exp.Expr, clauses: tuple[str, ...]) -
                         column.set("table", None)
 
     return expression
-
-
-def unqualify_match_recognize(expression: exp.Expr) -> exp.Expr:
-    """
-    Some dialects only accept simple column names in MATCH_RECOGNIZE (Oracle raises ORA-01748),
-    so the table names that the optimizer added to its columns are removed, e.g. PARTITION BY t.u
-    becomes PARTITION BY u. A qualifier that was in the original SQL is kept.
-    """
-    return _unqualify_match_recognize(expression, ("partition_by", "order", "measures", "define"))
-
-
-def unqualify_match_recognize_expressions(expression: exp.Expr) -> exp.Expr:
-    """
-    Like `unqualify_match_recognize`, for dialects where PARTITION BY and ORDER BY accept a
-    qualified column while MEASURES and DEFINE do not (Trino: Column 't.amt' cannot be resolved).
-    """
-    return _unqualify_match_recognize(expression, ("measures", "define"))
 
 
 def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:

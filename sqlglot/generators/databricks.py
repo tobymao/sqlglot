@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 
 from sqlglot import exp, transforms
 from sqlglot.dialects.dialect import (
@@ -74,7 +75,7 @@ class DatabricksGenerator(SparkGenerator):
             ),
             exp.JSONExtract: lambda self, e: f"{self.sql(e, 'this')}:{self.sql(e, 'expression')}",
             exp.MatchRecognize: transforms.preprocess(
-                [transforms.unqualify_match_recognize_expressions]
+                [partial(transforms.unqualify_match_recognize, clauses=("measures", "define"))]
             ),
             exp.JSONPathRoot: lambda self, e: (
                 "$" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else ""

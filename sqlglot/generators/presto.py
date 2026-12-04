@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import typing as t
+from functools import partial
 
 from sqlglot import exp, generator, transforms
 from sqlglot.dialects.dialect import (
@@ -390,7 +391,7 @@ class PrestoGenerator(generator.Generator):
         exp.LogicalAnd: rename_func("BOOL_AND"),
         exp.LogicalOr: rename_func("BOOL_OR"),
         exp.MatchRecognize: transforms.preprocess(
-            [transforms.unqualify_match_recognize_expressions]
+            [partial(transforms.unqualify_match_recognize, clauses=("measures", "define"))]
         ),
         exp.Pivot: no_pivot_sql,
         exp.Quantile: _quantile_sql,

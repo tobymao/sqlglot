@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import typing as t
 from collections import defaultdict
+from functools import partial
 
 from sqlglot import exp, generator, transforms
 from sqlglot.dialects.dialect import (
@@ -548,7 +549,14 @@ class SnowflakeGenerator(generator.Generator):
             f"{'TRY_' if e.args.get('safe') else ''}TO_FILE", e.this, e.args.get("path")
         ),
         exp.JSONFormat: rename_func("TO_JSON"),
-        exp.MatchRecognize: transforms.preprocess([transforms.unqualify_match_recognize]),
+        exp.MatchRecognize: transforms.preprocess(
+            [
+                partial(
+                    transforms.unqualify_match_recognize,
+                    clauses=("partition_by", "order", "measures", "define"),
+                )
+            ]
+        ),
         exp.PartitionedByProperty: lambda self, e: f"PARTITION BY {self.sql(e, 'this')}",
         exp.PercentileCont: transforms.preprocess([transforms.add_within_group_for_percentiles]),
         exp.PercentileDisc: transforms.preprocess([transforms.add_within_group_for_percentiles]),

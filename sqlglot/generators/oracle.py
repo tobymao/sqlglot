@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import partial
+
 from sqlglot import exp, generator, transforms
 from sqlglot.dialects.dialect import (
     approx_count_distinct_sql,
@@ -74,7 +76,14 @@ class OracleGenerator(generator.Generator):
         **generator.Generator.TRANSFORMS,
         exp.ApproxDistinct: approx_count_distinct_sql,
         exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),
-        exp.MatchRecognize: transforms.preprocess([transforms.unqualify_match_recognize]),
+        exp.MatchRecognize: transforms.preprocess(
+            [
+                partial(
+                    transforms.unqualify_match_recognize,
+                    clauses=("partition_by", "order", "measures", "define"),
+                )
+            ]
+        ),
         exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),
         exp.DateStrToDate: lambda self, e: self.func(
             "TO_DATE", e.this, exp.Literal.string("YYYY-MM-DD")

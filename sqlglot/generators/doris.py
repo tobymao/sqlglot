@@ -49,7 +49,7 @@ class DorisGenerator(MySQLGenerator):
         exp.DType.INT128: "LARGEINT",
         exp.DType.TEXT: "STRING",
         exp.DType.TIMESTAMP: "DATETIME",
-        exp.DType.TIMESTAMPTZ: "DATETIME",
+        exp.DType.TIMESTAMPTZ: "TIMESTAMPTZ",
     }
 
     PROPERTIES_LOCATION = {
@@ -685,6 +685,13 @@ class DorisGenerator(MySQLGenerator):
         if has_single_query_arg and not expression.args.get("value_constructor"):
             self.unsupported("Doris does not support ARRAY constructors from a query")
         return self.func("ARRAY", *args)
+
+    def datatype_sql(self, expression: exp.DataType) -> str:
+        if self.dialect.version < (4, 0, 3) and expression.is_type(exp.DType.TIMESTAMPTZ):
+            self.unsupported("TIMESTAMPTZ requires Doris 4.0.3 or later")
+            expression = expression.copy()
+            expression.set("this", exp.DType.DATETIME)
+        return super().datatype_sql(expression)
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
         parent = expression.parent

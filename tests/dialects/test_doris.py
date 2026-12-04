@@ -332,6 +332,18 @@ class TestDoris(Validator):
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")
 
+    def test_timestamptz(self):
+        sql = "CREATE TABLE t (ts TIMESTAMPTZ, ts0 TIMESTAMPTZ(0), ts6 TIMESTAMPTZ(6))"
+        self.validate_all(
+            sql,
+            write={
+                "doris": sql,
+                "doris, version=4.0.3": sql,
+                "doris, version=4.0.2": "CREATE TABLE t (ts DATETIME, ts0 DATETIME(0), ts6 DATETIME(6))",
+                "doris, version=3.1": UnsupportedError,
+            },
+        )
+
     def test_type_aliases(self):
         for value, alias, canonical in (
             ("'2022-01-01'", "DATEV2", "DATE"),

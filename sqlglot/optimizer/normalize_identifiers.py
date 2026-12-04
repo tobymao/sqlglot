@@ -107,18 +107,26 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
             else:
                 dialect.normalize_identifier(node)
         elif isinstance(node, exp.MatchRecognize):
-            pattern_variables.update(id(variable) for variable in _pattern_variables(node))
+            pattern_variables.update(id(variable) for variable in _pattern_variables(node, dialect))
 
     return expression
 
 
-def _pattern_variables(match: exp.MatchRecognize) -> list[exp.Identifier]:
+def pattern_variable_names(match: exp.MatchRecognize, dialect: Dialect) -> set[str]:
+    """The names of the pattern variables and of the SUBSET unions, in upper case."""
+    # PATTERN is kept as text, e.g. (strt "Up"+ | down{2}), so its operators come along as well
+    names = {token.text.upper() for token in dialect.tokenize(match.text("pattern"))}
+    names.update(subset.this.name.upper() for subset in match.args.get("subset") or [])
+    return names
+
+
+def _pattern_variables(match: exp.MatchRecognize, dialect: Dialect) -> list[exp.Identifier]:
     variables: list[exp.Identifier] = []
     for definition in (*(match.args.get("define") or []), *(match.args.get("subset") or [])):
         alias = definition.args.get("alias")
         variables.extend([alias] if alias else definition.find_all(exp.Identifier))
 
-    names = match.pattern_variables
+    names = pattern_variable_names(match, dialect)
 
     for key in ("measures", "define"):
         for expression in match.args.get(key) or []:

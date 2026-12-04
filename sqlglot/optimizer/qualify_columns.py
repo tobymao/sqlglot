@@ -11,6 +11,7 @@ from sqlglot.errors import OptimizeError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all
+from sqlglot.optimizer.normalize_identifiers import pattern_variable_names
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
     Scope,
@@ -1139,7 +1140,9 @@ def _qualify_columns(
     qualify_match_recognize = (
         isinstance(expression, exp.MatchRecognize)
         and not scope.pivots
-        and expression.pattern_variables.isdisjoint(n.upper() for n in scope.selected_sources)
+        and pattern_variable_names(expression, resolver.dialect).isdisjoint(
+            n.upper() for n in scope.selected_sources
+        )
     )
 
     for column in scope.columns:

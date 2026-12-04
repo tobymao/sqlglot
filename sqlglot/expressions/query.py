@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import typing as t
 
 from sqlglot.errors import ParseError
@@ -891,14 +890,6 @@ class MatchRecognize(Expression, Selectable):
     @property
     def selects(self) -> list[Expr]:
         return []
-
-    @property
-    def pattern_variables(self) -> set[str]:
-        """The names of the pattern variables and of the SUBSET unions, in upper case."""
-        # PATTERN is kept as text, e.g. (strt "Up"+ | down{2})
-        names = re.findall(r'"[^"]*"|`[^`]*`|\w+', self.text("pattern"))
-        names.extend(subset.this.name for subset in self.args.get("subset") or [])
-        return {name.strip('"`').upper() for name in names}
 
 
 class Final(Expression):

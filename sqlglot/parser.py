@@ -8525,7 +8525,9 @@ class Parser:
             )
         )
 
-    def _parse_bracket_key_value(self, is_map: bool = False) -> exp.Expr | None:
+    def _parse_bracket_key_value(
+        self, is_map: bool = False, is_subscript: bool = False
+    ) -> exp.Expr | None:
         return self._parse_slice(self._parse_alias(self._parse_disjunction(), explicit=True))
 
     def _parse_odbc_datetime_literal(self) -> exp.Expr:
@@ -8563,8 +8565,16 @@ class Parser:
         ):
             return self._parse_odbc_datetime_literal()
 
+        constructor_type = self.ARRAY_CONSTRUCTORS.get(this.name.upper()) if this else None
         expressions = self._parse_csv(
-            lambda: self._parse_bracket_key_value(is_map=bracket_kind == TokenType.L_BRACE)
+            lambda: self._parse_bracket_key_value(
+                is_map=bracket_kind == TokenType.L_BRACE,
+                is_subscript=(
+                    bracket_kind == TokenType.L_BRACKET
+                    and this is not None
+                    and constructor_type is None
+                ),
+            )
         )
 
         if bracket_kind == TokenType.L_BRACKET and not self._match(TokenType.R_BRACKET):
@@ -8584,7 +8594,6 @@ class Parser:
                 exp.Array, args=expressions, bracket_kind=bracket_kind, dialect=self.dialect
             )
         else:
-            constructor_type = self.ARRAY_CONSTRUCTORS.get(this.name.upper())
             if constructor_type:
                 return build_array_constructor(
                     constructor_type,

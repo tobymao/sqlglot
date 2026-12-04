@@ -516,6 +516,13 @@ class DuckDBParser(parser.Parser):
 
         return sample
 
+    def _parse_bracket_key_value(
+        self, is_map: bool = False, is_subscript: bool = False
+    ) -> exp.Expr | None:
+        if is_subscript and self._match(TokenType.COLON, advance=False):
+            return self._parse_slice(None)
+        return super()._parse_bracket_key_value(is_map=is_map, is_subscript=is_subscript)
+
     def _parse_bracket(self, this: exp.Expr | None = None) -> exp.Expr | None:
         bracket = super()._parse_bracket(this)
 

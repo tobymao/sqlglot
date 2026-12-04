@@ -254,31 +254,14 @@ def _add_single_row_source(expression: exp.Expr) -> exp.Expr:
 
     nodes = list(walk_in_scope(expression))
 
-    for node in nodes:
-        # These expand over the source, which would change the query's result
-        if isinstance(node, exp.Columns):
-            return expression
-        if isinstance(node, exp.Star) and not isinstance(node.parent, (exp.Column, exp.Count)):
-            return expression
-
-    # Without an outer query, a column in the projections or WHERE has nothing to bind to, while
-    # this query's GROUP BY, ORDER BY, HAVING and QUALIFY may name projection aliases
-    if expression.find_ancestor(exp.Select) is None:
-        for node in nodes:
-            if not isinstance(node, exp.Column):
-                continue
-
-            child: exp.Expr | None = node
-            while child is not None and child.parent is not expression:
-                child = child.parent
-
-            if child is None or child.arg_key not in ("group", "order", "having", "qualify"):
-                return expression
-
     if any(
         expression.args.get(arg)
         for arg in ("where", "group", "having", "qualify", "order", "distinct")
-    ) or any(isinstance(node, (exp.AggFunc, exp.Window)) for node in nodes):
+    ) or any(
+        isinstance(node, exp.AggFunc)
+        or (isinstance(node, exp.Window) and node.arg_key != "windows")
+        for node in nodes
+    ):
         expression.set("from_", exp.From(this=exp.select("1").subquery()))
 
     return expression

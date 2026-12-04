@@ -389,6 +389,9 @@ class PrestoGenerator(generator.Generator):
         ),
         exp.LogicalAnd: rename_func("BOOL_AND"),
         exp.LogicalOr: rename_func("BOOL_OR"),
+        exp.MatchRecognize: transforms.preprocess(
+            [transforms.unqualify_match_recognize_expressions]
+        ),
         exp.Pivot: no_pivot_sql,
         exp.Quantile: _quantile_sql,
         exp.RegexpExtract: regexp_extract_sql,

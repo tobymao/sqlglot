@@ -4,6 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
+from sqlglot.errors import OptimizeError
 from sqlglot.helper import find_new_name, name_sequence, seq_get, ensure_list
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import Scope, traverse_scope
@@ -163,8 +164,16 @@ def qualify_tables(
         for match_scope in scope.match_recognize_scopes:
             match = match_scope.expression
             if not match.alias and dialect.MATCH_RECOGNIZE_EXPOSES_INPUT_NAMES:
-                # qualify_columns points the references to these names at the generated alias
-                match.meta["input_names"] = list(match_scope.selected_sources)
+                # A generated alias would hide the input's name, which Databricks keeps on the
+                # output, e.g. `t.u` in SELECT t.u FROM t MATCH_RECOGNIZE (PARTITION BY u ...)
+                for column in (*scope.columns, *scope.stars):
+                    if (
+                        isinstance(column, exp.Column)
+                        and column.parts[0].name in match_scope.selected_sources
+                    ):
+                        raise OptimizeError(
+                            f"MATCH_RECOGNIZE needs an alias to resolve {column.sql(dialect)}"
+                        )
 
             _set_alias(match, canonical_aliases, scope=scope)
 

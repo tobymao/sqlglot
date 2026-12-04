@@ -548,6 +548,7 @@ class SnowflakeGenerator(generator.Generator):
             f"{'TRY_' if e.args.get('safe') else ''}TO_FILE", e.this, e.args.get("path")
         ),
         exp.JSONFormat: rename_func("TO_JSON"),
+        exp.MatchRecognize: transforms.preprocess([transforms.unqualify_match_recognize]),
         exp.PartitionedByProperty: lambda self, e: f"PARTITION BY {self.sql(e, 'this')}",
         exp.PercentileCont: transforms.preprocess([transforms.add_within_group_for_percentiles]),
         exp.PercentileDisc: transforms.preprocess([transforms.add_within_group_for_percentiles]),

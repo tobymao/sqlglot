@@ -352,7 +352,11 @@ class Resolver:
         """The output name of a ONE ROW PER MATCH key, or `*` when it is not the column's name."""
         if not isinstance(key, exp.Column) or (
             self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
-            and (key.table or (key.this.quoted and self.dialect.case_sensitive(key.name)))
+            and (
+                # A qualifier that qualify added is not part of the key as written
+                (key.table and not key.meta_get("match_recognize_qualifier"))
+                or (key.this.quoted and self.dialect.case_sensitive(key.name))
+            )
         ):
             return "*"
 

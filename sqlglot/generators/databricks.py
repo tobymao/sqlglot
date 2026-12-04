@@ -73,6 +73,9 @@ class DatabricksGenerator(SparkGenerator):
                 ]
             ),
             exp.JSONExtract: lambda self, e: f"{self.sql(e, 'this')}:{self.sql(e, 'expression')}",
+            exp.MatchRecognize: transforms.preprocess(
+                [transforms.unqualify_match_recognize_expressions]
+            ),
             exp.JSONPathRoot: lambda self, e: (
                 "$" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else ""
             ),

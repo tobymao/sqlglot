@@ -37,4 +37,4 @@ SELECT _0.a AS a FROM (SELECT x.a AS a FROM x AS x) AS _0;
 # title: MATCH_RECOGNIZE with all rows per match leaves hidden input columns out of the star
 # dialect: trino
 SELECT * FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (v+) DEFINE v AS a > 0) AS m;
-SELECT m.a AS a, m.n AS n FROM x AS x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (v+) DEFINE V AS a > 0) m;
+SELECT m.a AS a, m.n AS n FROM x AS x MATCH_RECOGNIZE (ORDER BY x.a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (v+) DEFINE V AS a > 0) m;

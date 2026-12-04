@@ -4921,3 +4921,26 @@ OPTIONS (
                         "duckdb": "SELECT CAST(1 AS DECIMAL(38, 5))",
                     },
                 )
+
+    def test_match_recognize(self):
+        clause = "MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0)"
+
+        self.validate_identity(f"SELECT * FROM t {clause}")
+        self.validate_identity(
+            f"SELECT m.u, m.n FROM t {clause} AS m", f"SELECT m.u, m.n FROM t {clause} m"
+        )
+        self.validate_identity(f"SELECT * FROM (t JOIN c ON t.u = c.k) {clause}")
+        self.validate_identity(f"SELECT * FROM (SELECT u, ts, amt FROM t WHERE amt > 5) {clause}")
+        self.validate_identity(f"SELECT c.v, m.n FROM c JOIN t {clause} m ON c.k = m.u")
+        self.validate_identity(
+            "SELECT * FROM t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) n AFTER MATCH SKIP TO NEXT ROW PATTERN (a+) DEFINE a AS amt > 0)",
+            "SELECT * FROM t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n AFTER MATCH SKIP TO NEXT ROW PATTERN (a+) DEFINE a AS amt > 0)",
+        )
+        self.validate_identity(
+            "SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES FIRST(strt.amt) AS f, LAST(a.amt) AS l, ARRAY_AGG(CLASSIFIER()) AS cl PATTERN (strt a{1,2}) DEFINE strt AS TRUE, a AS amt > PREV(amt))"
+        )
+
+        self.validate_identity("SELECT match_recognize FROM t WHERE match_recognize > 0")
+        self.validate_identity(
+            "WITH match_recognize AS (SELECT 1 AS x) SELECT * FROM match_recognize"
+        )

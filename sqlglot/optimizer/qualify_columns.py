@@ -8,7 +8,7 @@ from collections import Counter
 from sqlglot import alias, exp
 from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, UsingColumnOrder
 from sqlglot.errors import OptimizeError, highlight_sql
-from sqlglot.helper import find_new_name, tsort
+from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all
 from sqlglot.optimizer.resolver import Resolver
@@ -66,6 +66,8 @@ def qualify_columns(
           the output of the one before it, and the last one's alias names the result
         - Alias expansion requires known source columns when an input column could shadow
           the alias. An unresolved collision raises an OptimizeError.
+        - Columns in MATCH_RECOGNIZE are qualified with the clause's input. Dialects that
+          reject a qualifier there (e.g. Oracle) leave it out when the SQL is generated.
     """
     schema = ensure_schema(schema, dialect=dialect)
     annotator = TypeAnnotator(schema)
@@ -90,7 +92,6 @@ def qualify_columns(
         resolver = Resolver(scope, schema)
 
         _qualify_comprehensions(scope, resolver)
-        _qualify_match_recognize_input_names(scope, resolver, expand_stars)
 
         _pop_table_column_aliases(scope.ctes)
         _pop_table_column_aliases(scope.derived_tables)
@@ -1124,115 +1125,22 @@ def _get_outer_column_table(column: exp.Column, resolver: Resolver) -> exp.Ident
     return None
 
 
-def _qualify_match_recognize_input_names(
-    scope: Scope, resolver: Resolver, expand_stars: bool
-) -> None:
-    """
-    Databricks also accepts the input's name for the output of a MATCH_RECOGNIZE without an
-    alias, and prefers it to a struct column or an outer source of that name whenever the
-    clause outputs the column, e.g. `t.u` in SELECT t.u FROM t MATCH_RECOGNIZE (PARTITION BY u ...)
-    """
-    for match_scope in scope.match_recognize_scopes:
-        match = match_scope.expression
-        input_names = match.meta_get("input_names")
-        if not input_names:
-            continue
-
-        measures = [measure.this.args["alias"] for measure in match.args.get("measures") or []]
-        bare_stars = [
-            bare_star
-            for bare_star in scope.find_all(exp.Star)
-            if not isinstance(bare_star.parent, (exp.Column, exp.Count))
-        ]
-
-        # With an alias on the clause, a measure named like an input column cannot be told apart
-        # from it, so it gets a new name. A star takes the old name back: one in the projections
-        # when it is expanded, and STRUCT(*) by having its fields written out, which is not
-        # possible when it leaves out part of a column, e.g. STRUCT(* EXCEPT (s.f))
-        renamed: dict[str, exp.Identifier] = {}
-        if not bare_stars or (
-            expand_stars
-            and len(scope.selected_sources) == 1
-            and all(
-                bare_star.parent is scope.expression
-                or (
-                    isinstance(bare_star.parent, exp.Struct)
-                    and all(
-                        isinstance(e, exp.Column) and len(e.parts) == 1
-                        for e in bare_star.args.get("except_") or []
-                    )
-                )
-                for bare_star in bare_stars
-            )
-        ):
-            names = Resolver(scope, resolver.schema).get_source_columns(match.alias)
-            for measure in measures:
-                if names.count(measure.name) > 1:
-                    old = measure.copy()
-                    measure.set("this", find_new_name(names, measure.name))
-                    renamed[measure.name] = old
-
-        columns = resolver.get_source_columns(match.alias)
-
-        if renamed:
-            for bare_star in bare_stars:
-                if isinstance(bare_star.parent, exp.Struct):
-                    excluded = {e.name for e in bare_star.args.get("except_") or []}
-                    fields = (
-                        (name, renamed.get(name) or exp.to_identifier(name)) for name in columns
-                    )
-                    bare_star.replace(
-                        [
-                            exp.alias_(exp.column(name, table=match.alias), field)
-                            for name, field in fields
-                            if field.name not in excluded
-                        ]
-                    )
-                else:
-                    for name, old in renamed.items():
-                        bare_star.append("rename", exp.alias_(exp.to_identifier(name), old))
-
-        for column in scope.external_columns:
-            # The qualifier is the first part, e.g. `s` in both s.u and s.s.f
-            qualifier, *rest = column.parts
-            if (
-                rest
-                and qualifier.name in input_names
-                and (
-                    rest[0].name in columns
-                    or (
-                        "*" in columns
-                        and not any(
-                            qualifier.name in outer.scope.selected_sources
-                            for outer in resolver.outer_resolvers()
-                        )
-                    )
-                )
-            ):
-                qualifier.replace(match.args["alias"].this.copy())
-
-        for star in scope.stars:
-            # The input's name covers the input's columns only, so `t.*` leaves the measures out
-            if isinstance(star, exp.Column) and star.table in input_names:
-                star.set("table", match.args["alias"].this.copy())
-                star.this.set(
-                    "except_",
-                    [
-                        *(star.this.args.get("except_") or []),
-                        *(measure.copy() for measure in measures),
-                    ],
-                )
-
-        scope.clear_column_cache()
-
-
 def _qualify_columns(
     scope: Scope,
     resolver: Resolver,
     allow_partial_qualification: bool,
 ) -> None:
     """Disambiguate columns, ensuring each column specifies a source"""
-    is_match_recognize = isinstance(scope.expression, exp.MatchRecognize)
+    expression = scope.expression
+    is_match_recognize = isinstance(expression, exp.MatchRecognize)
+
+    # An input named like a pattern variable cannot qualify a column in MATCH_RECOGNIZE, since
+    # `a.amt` reads the rows matched to `a`: FROM a MATCH_RECOGNIZE (... PATTERN (a b) ...)
+    qualify_match_recognize = (
+        isinstance(expression, exp.MatchRecognize)
+        and not scope.pivots
+        and expression.pattern_variables.isdisjoint(n.upper() for n in scope.selected_sources)
+    )
 
     for column in scope.columns:
         column_table = column.table
@@ -1273,6 +1181,8 @@ def _qualify_columns(
             if is_match_recognize and not isinstance(
                 column.find_ancestor(exp.Join, exp.MatchRecognize), exp.Join
             ):
+                if qualify_match_recognize:
+                    _qualify_match_recognize_column(scope, resolver, column)
                 continue
 
             if scope.pivots and not column.find_ancestor(exp.Pivot):
@@ -1344,6 +1254,24 @@ def _qualify_columns(
         if single_chain:
             available = pivot.output_columns(available)
             produced.update(available)
+
+
+def _qualify_match_recognize_column(scope: Scope, resolver: Resolver, column: exp.Column) -> None:
+    """
+    Qualifies a column of MATCH_RECOGNIZE with the input it comes from. Not every engine accepts
+    the qualifier there, so it is marked for the generators to drop it where they have to, e.g.
+    Oracle only takes PARTITION BY u and DEFINE a AS amt > 0
+    """
+    sources = scope.selected_sources
+
+    # A single input owns every column, even when its columns are not known
+    table = resolver.get_table(
+        column, {name: [column.name] for name in sources} if len(sources) == 1 else None
+    )
+
+    if table:
+        column.set("table", table)
+        column.meta["match_recognize_qualifier"] = True
 
 
 def _expand_struct_stars(expression: exp.Dot, dialect: Dialect) -> list[exp.Alias]:

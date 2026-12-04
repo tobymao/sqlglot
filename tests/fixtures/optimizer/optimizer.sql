@@ -1789,9 +1789,9 @@ SELECT
   "m"."n" AS "n"
 FROM "_0" AS "_0"
 MATCH_RECOGNIZE (
-  PARTITION BY "a"
+  PARTITION BY "_0"."a"
   ORDER BY
-    "b"
+    "_0"."b"
   MEASURES
     COUNT(*) AS "n"
   PATTERN (s u+)
@@ -1812,9 +1812,9 @@ FROM `x` AS `x`
   JOIN `y` AS `y`
     ON `x`.`b` = `y`.`b`
 MATCH_RECOGNIZE (
-  PARTITION BY `a`
+  PARTITION BY `x`.`a`
   ORDER BY
-    `c`
+    `y`.`c`
   MEASURES
     COUNT(*) AS `n`
   PATTERN (s u+)
@@ -1839,9 +1839,9 @@ SELECT
 FROM (
   "s" AS "s"
   MATCH_RECOGNIZE (
-    PARTITION BY "a"
+    PARTITION BY "s"."a"
     ORDER BY
-      "b"
+      "s"."b"
     MEASURES
       COUNT(*) AS "n"
     PATTERN (p q+)
@@ -1886,9 +1886,9 @@ SELECT
   "m"."n" AS "n"
 FROM "x" AS "x"
 MATCH_RECOGNIZE (
-  PARTITION BY "a"
+  PARTITION BY "x"."a"
   ORDER BY
-    "b"
+    "x"."b"
   MEASURES
     COUNT(*) AS "n"
   PATTERN (p+)
@@ -1906,7 +1906,7 @@ WITH `q` AS (
   FROM `y` AS `y`
   MATCH_RECOGNIZE (
     ORDER BY
-      `b`
+      `y`.`b`
     MEASURES
       COUNT(*) AS `n`
     PATTERN (p+)
@@ -1918,3 +1918,30 @@ SELECT
   `q`.`n` AS `n`
 FROM `x` AS `x`
 CROSS JOIN `q` AS `q`;
+
+# title: MATCH_RECOGNIZE with all rows per match keeps the input columns that only the outer query reads
+# dialect: trino
+# execute: false
+SELECT m.a, m.c FROM (SELECT x.a, x.b, y.c FROM x JOIN y ON x.b = y.b) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b ALL ROWS PER MATCH PATTERN (u+) DEFINE u AS b > 0) AS m;
+WITH "_0" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b",
+    "y"."c" AS "c"
+  FROM "x" AS "x"
+  JOIN "y" AS "y"
+    ON "x"."b" = "y"."b"
+)
+SELECT
+  "m"."a" AS "a",
+  "m"."c" AS "c"
+FROM "_0" AS "_0"
+MATCH_RECOGNIZE (
+  PARTITION BY "_0"."a"
+  ORDER BY
+    "_0"."b"
+  ALL ROWS PER MATCH
+  PATTERN (u+)
+  DEFINE
+    "U" AS "b" > 0
+) "m";

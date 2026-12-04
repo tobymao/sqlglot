@@ -1988,21 +1988,21 @@ SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT u, n, fa FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, FIRST(strt.amt) AS fa PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m WHERE n >= 2;
-SELECT m.u AS u, m.n AS n, m.fa AS fa FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n, FIRST(STRT.amt) AS fa PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n >= 2;
+SELECT m.u AS u, m.n AS n, m.fa AS fa FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n, FIRST(STRT.amt) AS fa PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n >= 2;
 
 # title: MATCH_RECOGNIZE without an alias, one row per match
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt));
-SELECT _0.u AS u, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
+SELECT _0.u AS u, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
 
 # title: MATCH_RECOGNIZE with all rows per match
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
-SELECT m.u AS u, m.ts AS ts, m.cl AS cl, m.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+SELECT m.u AS u, m.ts AS ts, m.cl AS cl, m.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
 
 # title: MATCH_RECOGNIZE with all rows per match outputs the input columns first in Snowflake
 # dialect: snowflake
@@ -2023,28 +2023,28 @@ SELECT * FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEASURES CO
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS amt ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
-SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS amt ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES MATCH_NUMBER() AS amt ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
 
 # title: MATCH_RECOGNIZE over a subquery
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM (SELECT u, ts, amt FROM t WHERE amt > 5) MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m;
-SELECT m.u AS u, m.n AS n FROM (SELECT t.u AS u, t.ts AS ts, t.amt AS amt FROM t AS t WHERE t.amt > 5) AS _0 MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
+SELECT m.u AS u, m.n AS n FROM (SELECT t.u AS u, t.ts AS ts, t.amt AS amt FROM t AS t WHERE t.amt > 5) AS _0 MATCH_RECOGNIZE (PARTITION BY _0.u ORDER BY _0.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m;
 
 # title: MATCH_RECOGNIZE on the right side of a join
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT c.v, m.n FROM c JOIN t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m ON c.k = m.u;
-SELECT c.v AS v, m.n AS n FROM c AS c JOIN t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m ON c.k = m.u;
+SELECT c.v AS v, m.n AS n FROM c AS c JOIN t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m ON c.k = m.u;
 
 # title: MATCH_RECOGNIZE over a join
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT m.u, m.n FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m WHERE n > 1;
-SELECT m.u AS u, m.n AS n FROM t AS t JOIN c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n > 1;
+SELECT m.u AS u, m.n AS n FROM t AS t JOIN c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m WHERE m.n > 1;
 
 # title: MATCH_RECOGNIZE over a USING join keeps the join
 # dialect: oracle
@@ -2065,35 +2065,35 @@ SELECT * FROM T AS S MATCH_RECOGNIZE (PARTITION BY S.U ORDER BY S.TS MEASURES CO
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t CROSS JOIN c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt));
-SELECT * FROM t AS t CROSS JOIN c2 AS c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
+SELECT * FROM t AS t CROSS JOIN c2 AS c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) _0;
 
 # title: MATCH_RECOGNIZE output columns are unknown for an order key that is not a column
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "s": "STRUCT<f INT>", "amt": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
-SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY t.s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
 
 # title: MATCH_RECOGNIZE joined inside parentheses
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT u, v FROM (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c ON k = u);
-SELECT m.u AS u, c.v AS v FROM (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c AS c ON c.k = m.u);
+SELECT m.u AS u, c.v AS v FROM (t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c AS c ON c.k = m.u);
 
 # title: MATCH_RECOGNIZE with a subquery in DEFINE
 # dialect: trino
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT m.u FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE a AS amt > (SELECT MIN(v) FROM c)) AS m;
-SELECT m.u AS u FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts PATTERN (a+) DEFINE A AS amt > (SELECT MIN(c.v) AS _col_0 FROM c AS c)) m;
+SELECT m.u AS u FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts PATTERN (a+) DEFINE A AS amt > (SELECT MIN(c.v) AS _col_0 FROM c AS c)) m;
 
 # title: MATCH_RECOGNIZE in parentheses on the right side of a SEMI join
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM c LEFT SEMI JOIN (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m) ON c.k = m.u;
-SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m) ON c.k = m.u;
+SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m) ON c.k = m.u;
 
 # title: MATCH_RECOGNIZE ordered by a constant
 # dialect: databricks
@@ -2107,7 +2107,7 @@ SELECT m.n AS n FROM t AS t MATCH_RECOGNIZE (ORDER BY 1 MEASURES COUNT(*) AS n P
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY u, ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
-SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY u, ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.u, t.ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
 
 # title: MATCH_RECOGNIZE output columns are unknown over a pivoted input
 # dialect: snowflake
@@ -2128,7 +2128,7 @@ SELECT M.U AS U, M.TS AS TS, M.AMT AS AMT, M.CL AS CL FROM T AS T MATCH_RECOGNIZ
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM c LEFT SEMI JOIN (t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS m JOIN c2 ON m.u = c2.u) ON k = amt;
-SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c2 AS c2 ON m.u = c2.u) ON c.k = m.amt;
+SELECT c.k AS k, c.v AS v FROM c AS c LEFT SEMI JOIN (t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) m JOIN c2 AS c2 ON m.u = c2.u) ON c.k = m.amt;
 
 # title: MATCH_RECOGNIZE measures resolve when its other output columns are unknown
 # dialect: snowflake
@@ -2142,7 +2142,7 @@ SELECT M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1 ORDER BY TS MEAS
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT * FROM other MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
-SELECT * FROM other AS other MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+SELECT * FROM other AS other MATCH_RECOGNIZE (PARTITION BY other.u ORDER BY other.ts MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
 
 # title: MATCH_RECOGNIZE pattern variable named like an input column
 # dialect: oracle
@@ -2176,7 +2176,7 @@ SELECT M.A AS A, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U ORDER BY T
 # dialect: databricks
 # execute: false
 SELECT * FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
-SELECT m.a AS a, m.b AS b, m.n AS n, m.c AS c FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) m;
+SELECT m.a AS a, m.b AS b, m.n AS n, m.c AS c FROM VALUES (1, 1, 5), (1, 2, 6) AS v(a, b, c) MATCH_RECOGNIZE (PARTITION BY v.a ORDER BY v.b MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) m;
 
 # title: MATCH_RECOGNIZE column alias list for some of the unknown output columns keeps the star
 # dialect: snowflake
@@ -2185,26 +2185,12 @@ SELECT m.a AS a, m.b AS b, m.n AS n, m.c AS c FROM VALUES (1, 1, 5), (1, 2, 6) A
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u + 1, ts + 1 ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m(first_key);
 SELECT * FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1, TS + 1 ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a+) DEFINE A AS AMT > 0) M(FIRST_KEY);
 
-# title: MATCH_RECOGNIZE without an alias is also known by its input's name
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT s.u, n FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u, _0.n AS n FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE input name that an outer query also uses refers to the outer query
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT s.v FROM c AS s WHERE EXISTS (SELECT 1 FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) WHERE s.k = 1);
-SELECT s.v AS v FROM c AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE s.k = 1);
-
 # title: struct field read from the output of MATCH_RECOGNIZE without an alias
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "s": "STRUCT<f INT>"}}
 SELECT s.f, n FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS ts > 0);
-SELECT _0.s.f AS f, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS ts > 0) _0;
+SELECT _0.s.f AS f, _0.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS ts > 0) _0;
 
 # title: MATCH_RECOGNIZE column alias list names a computed partition key
 # dialect: snowflake
@@ -2227,61 +2213,26 @@ SELECT M.K AS K, M.RENAMED AS RENAMED FROM T AS T MATCH_RECOGNIZE (PARTITION BY 
 SELECT ts, n FROM t MATCH_RECOGNIZE (PARTITION BY u + 1, ts ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a) DEFINE a AS TRUE) AS m;
 SELECT M.TS AS TS, M.N AS N FROM T AS T MATCH_RECOGNIZE (PARTITION BY U + 1, TS ORDER BY TS MEASURES COUNT(*) AS N PATTERN (a) DEFINE A AS TRUE) M;
 
-# title: MATCH_RECOGNIZE without an alias: the input's name reads the clause before an outer source
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) WHERE s.u = 1);
-SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE _0.u = 1);
-
 # title: MATCH_RECOGNIZE with an alias: the input's name reads the outer source
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) AS m WHERE s.u = 5);
-SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) m WHERE s.u = 5);
-
-# title: MATCH_RECOGNIZE without an alias: the input's name reads a column before a struct field
-# dialect: databricks
-# execute: false
-# schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
-SELECT s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
-SELECT _0.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
-
-# title: MATCH_RECOGNIZE without an alias: struct field through the input's name
-# dialect: databricks
-# execute: false
-# schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
-SELECT s.s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
-SELECT _0.s.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
+SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM t AS s MATCH_RECOGNIZE (PARTITION BY s.u ORDER BY s.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) m WHERE s.u = 5);
 
 # title: MATCH_RECOGNIZE without an alias: Trino reads the struct field
 # dialect: trino
 # execute: false
 # schema: {"src": {"s": "STRUCT<f INT>", "f": "INT"}}
 SELECT s.f FROM src AS s MATCH_RECOGNIZE (ORDER BY f ALL ROWS PER MATCH PATTERN (a) DEFINE a AS TRUE);
-SELECT _0.s.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY f ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
-
-# title: MATCH_RECOGNIZE without an alias over unknown input columns: the input's name reads the clause
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT s.u FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias over unknown input columns: an outer source's name reads the outer source
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT s.w FROM c2 AS s WHERE EXISTS (SELECT 1 FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) WHERE s.u = 1);
-SELECT s.w AS w FROM c2 AS s WHERE EXISTS(SELECT 1 AS `1` FROM zz AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE s.u = 1);
+SELECT _0.s.f AS f FROM src AS s MATCH_RECOGNIZE (ORDER BY s.f ALL ROWS PER MATCH PATTERN (a) DEFINE A AS TRUE) _0;
 
 # title: MATCH_RECOGNIZE without an alias: another outer source's column stays with the outer source
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
 SELECT c2.w FROM c2 WHERE EXISTS (SELECT 1 FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) WHERE c2.u = 5);
-SELECT c2.w AS w FROM c2 AS c2 WHERE EXISTS(SELECT 1 AS `1` FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE c2.u = 5);
+SELECT c2.w AS w FROM c2 AS c2 WHERE EXISTS(SELECT 1 AS `1` FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 WHERE c2.u = 5);
 
 # title: MATCH_RECOGNIZE column alias list over unknown input columns keeps the star
 # dialect: snowflake
@@ -2290,86 +2241,44 @@ SELECT c2.w AS w FROM c2 AS c2 WHERE EXISTS(SELECT 1 AS `1` FROM t AS t MATCH_RE
 SELECT * FROM zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (strt up+) DEFINE up AS amt > LAG(amt)) AS m(a, b, c, d);
 SELECT * FROM ZZ AS ZZ MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES COUNT(*) AS N ALL ROWS PER MATCH PATTERN (strt up+) DEFINE UP AS AMT > LAG(AMT)) M(A, B, C, D);
 
-# title: MATCH_RECOGNIZE without an alias: a star on the input's name leaves the measures out
+# title: MATCH_RECOGNIZE alias that reuses the name of its input
+# dialect: trino
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
+SELECT t.u, t.n FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) AS t;
+SELECT t.u AS u, t.n AS n FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES COUNT(*) AS n PATTERN (strt up+) DEFINE UP AS amt > PREV(amt)) t;
+
+# title: MATCH_RECOGNIZE over a join qualifies each key with its own input
 # dialect: databricks
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u, _0.ts AS ts, _0.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+SELECT m.u, m.x FROM t JOIN c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY u ORDER BY v MEASURES SUM(v) AS x PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT m.u AS u, m.x AS x FROM t AS t JOIN c AS c ON t.u = c.k MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY c.v MEASURES SUM(v) AS x PATTERN (a+) DEFINE A AS amt > 0) m;
 
-# title: MATCH_RECOGNIZE without an alias: a star on the input's name keeps its own exclusions
-# dialect: databricks
+# title: MATCH_RECOGNIZE input named like a pattern variable keeps its columns as written
+# dialect: trino
+# execute: false
+# schema: {"a": {"u": "INT", "ts": "INT", "amt": "INT"}}
+SELECT m.u, m.x FROM a MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES LAST(amt) AS x PATTERN (a b) DEFINE a AS amt > 0) AS m;
+SELECT m.u AS u, m.x AS x FROM a AS a MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES LAST(amt) AS x PATTERN (a b) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE keeps simple column names in Oracle
+# dialect: oracle
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT t.* EXCEPT (amt) FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u, _0.ts AS ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+SELECT m.u, m.total FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES SUM(amt) AS total PATTERN (strt up+) DEFINE up AS amt > PREV(amt)) m;
+SELECT M.U AS U, M.TOTAL AS TOTAL FROM T T MATCH_RECOGNIZE (PARTITION BY U ORDER BY TS MEASURES SUM(AMT) AS TOTAL PATTERN (strt up+) DEFINE UP AS AMT > PREV(AMT)) M;
 
-# title: MATCH_RECOGNIZE without an alias over unknown input columns: a star on the input's name excludes the measures
-# dialect: databricks
+# title: MATCH_RECOGNIZE keeps the table name on every column in BigQuery
+# dialect: bigquery
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT zz.* FROM zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.* EXCEPT (n) FROM zz AS zz MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
+SELECT m.u, m.la FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES SUM(amt) AS total, LAST(a.amt) AS la PATTERN (strt a+) DEFINE strt AS TRUE, a AS amt > PREV(amt)) AS m;
+SELECT m.u AS u, m.la AS la FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES SUM(t.amt) AS total, LAST(A.amt) AS la PATTERN (strt a+) DEFINE STRT AS TRUE, A AS t.amt > PREV(t.amt)) m;
 
-# title: MATCH_RECOGNIZE without an alias: a star on another source stays with that source
-# dialect: databricks
+# title: MATCH_RECOGNIZE over a parenthesized join in BigQuery
+# dialect: bigquery
 # execute: false
 # schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT c.*, s.u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > 0) JOIN c ON c.k = s.u;
-SELECT c.k AS k, c.v AS v, _0.u AS u FROM t AS s MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE A AS amt > 0) _0 JOIN c AS c ON c.k = _0.u;
-
-# title: MATCH_RECOGNIZE without an alias: a measure named like an input column gets a new name
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u, _0.ts AS ts, _0.amt AS amt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: a star in the projections gives a renamed measure its name back
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT *, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT _0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: STRUCT(*) is written out to give a renamed measure its name back
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT TO_JSON(STRUCT(*)) AS j, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT TO_JSON(STRUCT(_0.u AS u, _0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt)) AS j, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: a written-out STRUCT(*) keeps the star's exclusions
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT TO_JSON(STRUCT(* EXCEPT (u))) AS j, t.ts AS input_ts FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT TO_JSON(STRUCT(_0.ts AS ts, _0.ts_2 AS ts, _0.amt AS amt)) AS j, _0.ts AS input_ts FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under STRUCT(*) that excludes a struct field
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT", "d": "STRUCT<x INT, y INT>"}}
-SELECT TO_JSON(STRUCT(* EXCEPT (d.x))) AS j, t.u AS input_u FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT TO_JSON(STRUCT(* EXCEPT (_0.d.x))) AS j, _0.u AS input_u FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star in another function
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT HASH(*) AS h FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0);
-SELECT HASH(*) AS h FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0;
-
-# title: MATCH_RECOGNIZE without an alias: a measure named like an input column keeps its name under a star over two sources
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) JOIN c ON c.k = u;
-SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 JOIN c AS c ON c.k = _0.u;
-
-# title: MATCH_RECOGNIZE without an alias: COUNT(*) does not keep a measure from being renamed
-# dialect: databricks
-# execute: false
-# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT"}, "c": {"k": "INT", "v": "INT"}, "c2": {"u": "INT", "w": "INT"}}
-SELECT t.ts, COUNT(*) AS cnt FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) GROUP BY t.ts;
-SELECT _0.ts AS ts, COUNT(*) AS cnt FROM t AS t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES COUNT(*) AS ts_2 ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) _0 GROUP BY _0.ts;
+SELECT * FROM (t JOIN c ON t.u = c.k) MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES SUM(v) AS x PATTERN (a+) DEFINE a AS amt > 0);
+SELECT _0.u AS u, _0.x AS x FROM (t AS t JOIN c AS c ON t.u = c.k) MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES SUM(c.v) AS x PATTERN (a+) DEFINE A AS t.amt > 0) _0;

@@ -2427,19 +2427,57 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             sql,
         )
 
-        self.assertEqual(
-            optimizer.qualify.qualify(
-                parse_one(
-                    "SELECT *, x.a AS ia FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0)",
-                    read="databricks",
-                ),
-                schema=self.schema,
-                dialect="databricks",
-                expand_stars=False,
-                identify=False,
-            ).sql("databricks"),
-            "SELECT *, _0.a AS ia FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS b ALL ROWS PER MATCH PATTERN (p+) DEFINE P AS b > 0) _0",
+        expression = optimizer.qualify.qualify(
+            parse_one(f"SELECT m.a FROM x {clause} m", read="oracle"),
+            schema=self.schema,
+            dialect="oracle",
         )
+        match = expression.args["from_"].this
+        self.assertEqual(
+            sorted(column.sql("oracle") for column in traverse_scope(expression)[0].columns),
+            ['"X"."A"', '"X"."B"', '"X"."B"', '"X"."B"'],
+        )
+        self.assertEqual(match.args["define"][0].this.sql("oracle"), '"X"."B" > PREV("X"."B")')
+        self.assertEqual(
+            match.sql("oracle"),
+            '"X" "X" MATCH_RECOGNIZE (PARTITION BY "A" ORDER BY "B" MEASURES COUNT(*) AS "N" PATTERN (s u+) DEFINE "U" AS "B" > PREV("B")) "M"',
+        )
+
+        for sql, dialect, expected in (
+            (
+                "SELECT m.c FROM x MATCH_RECOGNIZE (ORDER BY b MEASURES CLASSIFIER(u) AS c PATTERN (u+) DEFINE u AS b > 0) AS m",
+                "trino",
+                'ORDER BY "x"."b" MEASURES CLASSIFIER("U") AS "c"',
+            ),
+            (
+                "SELECT * FROM x PIVOT(SUM(b) FOR a IN (1 AS k)) MATCH_RECOGNIZE (ORDER BY k MEASURES COUNT(*) AS n PATTERN (u+) DEFINE u AS k > 0) AS m",
+                "databricks",
+                "ORDER BY `k` MEASURES COUNT(*) AS `n`",
+            ),
+        ):
+            match = (
+                optimizer.qualify.qualify(
+                    parse_one(sql, read=dialect), schema=self.schema, dialect=dialect
+                )
+                .args["from_"]
+                .this
+            )
+            self.assertEqual(
+                f"{match.args['order'].sql(dialect)} MEASURES {match.args['measures'][0].sql(dialect)}",
+                expected,
+            )
+
+        clause = "MATCH_RECOGNIZE (PARTITION BY b ORDER BY c MEASURES COUNT(*) AS n PATTERN (s u+) DEFINE u AS c > PREV(c))"
+        for projection in ("x.b", "x.*"):
+            with self.assertRaises(OptimizeError):
+                optimizer.qualify.qualify(
+                    parse_one(
+                        f"SELECT x.a FROM x WHERE EXISTS (SELECT {projection} FROM y AS x {clause})",
+                        read="databricks",
+                    ),
+                    schema=self.schema,
+                    dialect="databricks",
+                )
 
     def test_unnest_trino_group_by_auto(self):
         for query in (

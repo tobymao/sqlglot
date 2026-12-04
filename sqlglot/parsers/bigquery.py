@@ -198,15 +198,18 @@ class BigQueryParser(parser.Parser):
     ADJACENT_STRINGS_CANNOT_BE_CONNECTED: t.ClassVar = True
     SUPPORTS_DIGIT_PREFIXED_FIELD_NAMES: t.ClassVar = True
 
-    # BigQuery does not allow ASC/DESC to be used as an identifier, allows GRANT as an identifier
+    # BigQuery does not allow ASC/DESC to be used as an identifier, allows GRANT and
+    # MATCH_RECOGNIZE as identifiers
     ID_VAR_TOKENS: t.ClassVar = {
         *parser.Parser.ID_VAR_TOKENS,
         TokenType.GRANT,
+        TokenType.MATCH_RECOGNIZE,
     } - {TokenType.ASC, TokenType.DESC}
 
     ALIAS_TOKENS: t.ClassVar = {
         *parser.Parser.ALIAS_TOKENS,
         TokenType.GRANT,
+        TokenType.MATCH_RECOGNIZE,
     } - {TokenType.ASC, TokenType.DESC, *parser.Parser.JOIN_SIDES}
 
     TABLE_ALIAS_TOKENS: t.ClassVar = {

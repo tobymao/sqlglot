@@ -100,24 +100,25 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
 
         if isinstance(node, exp.Identifier):
             if pattern_variables and id(node) in pattern_variables:
+                # Engines fold an unquoted pattern variable to upper case, whatever they do to
+                # other names: once quoted, Trino rejects PATTERN (a) DEFINE "a" AS ...
                 if not node.quoted:
                     node.set("this", node.name.upper())
             else:
                 dialect.normalize_identifier(node)
-        elif type(node) is exp.MatchRecognize:
-            pattern_variables.update(id(variable) for variable in _pattern_variables(node, dialect))
+        elif isinstance(node, exp.MatchRecognize):
+            pattern_variables.update(id(variable) for variable in _pattern_variables(node))
 
     return expression
 
 
-def _pattern_variables(match: exp.MatchRecognize, dialect: Dialect) -> list[exp.Identifier]:
+def _pattern_variables(match: exp.MatchRecognize) -> list[exp.Identifier]:
     variables: list[exp.Identifier] = []
     for definition in (*(match.args.get("define") or []), *(match.args.get("subset") or [])):
         alias = definition.args.get("alias")
         variables.extend([alias] if alias else definition.find_all(exp.Identifier))
 
-    names = {variable.name.upper() for variable in variables}
-    names.update(token.text.upper() for token in dialect.tokenize(match.text("pattern")))
+    names = match.pattern_variables
 
     for key in ("measures", "define"):
         for expression in match.args.get(key) or []:

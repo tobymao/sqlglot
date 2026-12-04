@@ -218,9 +218,6 @@ class Scope:
             elif type(node) is exp.Column:
                 self._column_index.add(id(node))
 
-                if is_match_recognize and _is_pattern_column(node):
-                    continue
-
                 if isinstance(node.this, exp.Star):
                     self._stars.append(node)
                 else:
@@ -274,10 +271,12 @@ class Scope:
             ):
                 self._scans_all_subscope_columns = True
 
+        self._collected = True
+
         if is_match_recognize:
             self._scans_all_subscope_columns = True
-
-        self._collected = True
+            sources = {name for name, _ in self.references}
+            self._raw_columns = [c for c in self._raw_columns if not _is_pattern_column(c, sources)]
 
     def _ensure_collected(self) -> None:
         if not self._collected:
@@ -962,19 +961,29 @@ def _is_from_or_join(expression: exp.Expr) -> bool:
 
     # Subqueries can be arbitrarily nested
     while type(parent) is exp.Subquery:
-        expression = parent
         parent = parent.parent
 
-    return type(parent) in (exp.From, exp.Join) or (
-        type(parent) is exp.MatchRecognize and expression.arg_key == "this"
-    )
+    return type(parent) in (exp.From, exp.Join, exp.MatchRecognize)
 
 
-def _is_pattern_column(column: exp.Column) -> bool:
+def _is_pattern_column(column: exp.Column, sources: set[str]) -> bool:
+    """
+    Whether a MEASURES / DEFINE column is something other than a column of the input: it names a
+    pattern variable, e.g. CLASSIFIER(up), or is qualified by anything but the input, e.g. up.amt
+    """
     node: exp.Expr = column
     while node.parent and type(node.parent) is not exp.MatchRecognize:
         node = node.parent
-    return node.arg_key in ("measures", "define")
+
+    if node.arg_key not in ("measures", "define"):
+        return False
+
+    parent = column.parent
+    if isinstance(parent, exp.Anonymous) and parent.name.upper() == "CLASSIFIER":
+        return True
+
+    table = column.table
+    return bool(table) and table not in sources
 
 
 def _is_semi_or_anti_join_rhs(node: exp.Expr, root: exp.Expr) -> bool:

@@ -320,6 +320,81 @@ class TestBigQuery(Validator):
             "SELECT DATE_ADD(TIMESTAMP_SUB(CURRENT_DATETIME(), INTERVAL '1' HOUR), INTERVAL '1' MONTH)"
         )
 
+    def test_date_diff_timestamp(self):
+        # DATE_DIFF only takes DATE or DATETIME operands for units longer than DAY
+        for unit in ("WEEK", "WEEK(MONDAY)", "ISOWEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"):
+            with self.subTest(unit):
+                self.validate_identity(
+                    f"SELECT DATE_DIFF(CURRENT_TIMESTAMP(), TIMESTAMP_SECONDS(t), {unit})",
+                    f"SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(TIMESTAMP_SECONDS(t) AS DATETIME), {unit})",
+                )
+
+        # Both operands are cast, as BigQuery rejects a DATETIME and TIMESTAMP pair
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(t AS DATETIME), MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, t, CURRENT_TIMESTAMP())"},
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CAST(s AS TIMESTAMP) AS DATETIME), CAST(CAST(t AS TIMESTAMP) AS DATETIME), MONTH)",
+            read={
+                "snowflake": "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_LTZ), CAST(s AS TIMESTAMP_LTZ))"
+            },
+        )
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST((TIMESTAMP(DATETIME(CAST((TIMESTAMP_TRUNC(CAST(t AS DATETIME), MONTH)) AS TIMESTAMP), 'America/Los_Angeles'))) AS DATETIME), CAST((TIMESTAMP(DATETIME(CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), 'America/Los_Angeles'))) AS DATETIME), MONTH)",
+            read={
+                "trino": "SELECT DATE_DIFF('month', (NOW() AT TIME ZONE 'America/Los_Angeles'), ((DATE_TRUNC('MONTH', CAST(t AS TIMESTAMP))) AT TIME ZONE 'America/Los_Angeles'))",
+            },
+        )
+
+        # A DATE operand next to a TIMESTAMP is cast too, so both sides are DATETIME
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(CURRENT_TIMESTAMP() AS DATETIME), CAST(CAST(t AS DATE) AS DATETIME), MONTH)",
+            read={"snowflake": "SELECT DATEDIFF(month, CAST(t AS DATE), CURRENT_TIMESTAMP())"},
+        )
+
+        # Without a TIMESTAMP operand, and for units up to DAY, DATE_DIFF is left as it is
+        self.validate_identity("SELECT DATE_DIFF(dt.MonthStart, dt.CohortMonth, MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, dt.CohortMonth, MONTH)")
+        self.validate_all(
+            "SELECT DATE_DIFF(CAST(s AS DATETIME), CAST(t AS DATETIME), MONTH)",
+            read={
+                "snowflake": "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_NTZ), CAST(s AS TIMESTAMP_NTZ))",
+                "trino": "SELECT DATE_DIFF('month', CAST(t AS TIMESTAMP), CAST(s AS TIMESTAMP))",
+                "tsql": "SELECT DATEDIFF(month, t, s)",
+            },
+        )
+        self.validate_identity("SELECT DATE_DIFF(DATETIME(CURRENT_TIMESTAMP()), DATE(t), MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_DATE, '2024-01-31', MONTH)")
+        self.validate_identity("SELECT DATE_DIFF(CURRENT_TIMESTAMP(), CAST(t AS TIMESTAMP), DAY)")
+
+        # A zoned value is read in UTC, and some dialects count whole weeks rather than Sundays
+        for sql, read, error in (
+            (
+                "SELECT DATEDIFF(month, '2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ, '2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ)",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, CAST(t AS TIMESTAMP_LTZ), CAST(s AS TIMESTAMP_LTZ))",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, ('2024-01-31 23:30:00-08:00'::TIMESTAMP_TZ), ('2024-02-01 00:30:00-08:00'::TIMESTAMP_TZ))",
+                "snowflake",
+                "in UTC",
+            ),
+            (
+                "SELECT DATEDIFF(month, (CAST(t AS TIMESTAMP_LTZ)), (CAST(s AS TIMESTAMP_LTZ)))",
+                "snowflake",
+                "in UTC",
+            ),
+            ("SELECT DATE_DIFF('week', CAST(t AS DATE), CAST(s AS DATE))", "trino", "whole weeks"),
+        ):
+            with self.subTest(sql), self.assertRaisesRegex(UnsupportedError, error):
+                parse_one(sql, read=read).sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+
     def test_bigquery(self):
         # Presto's SHA512 takes VARBINARY, so annotated string args are wrapped in TO_UTF8
         expr = self.parse_one("SELECT SHA512('foo')")

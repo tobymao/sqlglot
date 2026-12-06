@@ -126,6 +126,7 @@ class MySQLGenerator(generator.Generator):
     INTERVAL_ALLOWS_PLURAL_FORM = False
     LOCKING_READS_SUPPORTED = True
     CAST_TO_INT_ROUNDS = True
+    INT_DIV_OPERATOR: str | None = "DIV"
     NULL_ORDERING_SUPPORTED: bool | None = None
     JOIN_HINTS = False
     TABLE_HINTS = True
@@ -672,20 +673,6 @@ class MySQLGenerator(generator.Generator):
 
     def dpipe_sql(self, expression: exp.DPipe) -> str:
         return self.func("CONCAT", *expression.flatten())
-
-    def intdiv_sql(self, expression: exp.IntDiv) -> str:
-        this = self.sql(exp._wrap(expression.this, exp.Binary))
-        divisor = self.sql(exp._wrap(expression.expression, exp.Binary))
-        sql = f"{this} {self.maybe_comment('DIV', comments=expression.comments)} {divisor}"
-
-        parent = expression.parent
-        if isinstance(parent, (exp.Neg, exp.BitwiseNot)) or (
-            isinstance(parent, (exp.Mul, exp.Div, exp.IntDiv, exp.Mod))
-            and parent.expression is expression
-        ):
-            return f"({sql})"
-
-        return sql
 
     def extract_sql(self, expression: exp.Extract) -> str:
         unit = expression.name

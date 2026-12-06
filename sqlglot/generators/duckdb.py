@@ -295,6 +295,22 @@ def _to_boolean_sql(self: DuckDBGenerator, expression: exp.ToBoolean) -> str:
     return self.sql(case_expr)
 
 
+def _normalize_timezone_offset(zone: exp.Expr) -> exp.Expr:
+    # DuckDB needs the GMT prefix to preserve minutes in offsets like UTC+05:30.
+    offset_prefix = r"^(?:UTC)?([+-])"
+    replacement = r"GMT\1"
+    if zone.is_string:
+        name = re.sub(offset_prefix, replacement, zone.name)
+        return exp.Literal.string(name) if name != zone.name else zone
+
+    return exp.RegexpReplace(
+        this=zone,
+        expression=exp.Literal.string(offset_prefix),
+        replacement=exp.Literal.string(replacement),
+        single_replace=True,
+    )
+
+
 # BigQuery -> DuckDB conversion for the DATE function
 def _date_sql(self: DuckDBGenerator, expression: exp.Date) -> str:
     this = expression.this
@@ -1162,6 +1178,15 @@ def _day_navigation_sql(self: DuckDBGenerator, expression: exp.NextDay | exp.Pre
     return self.sql(exp.cast(date_with_offset, exp.DType.DATE))
 
 
+def _arg_max_or_min_sql(self: DuckDBGenerator, expression: exp.ArgMax | exp.ArgMin) -> str:
+    if not expression.args.get("include_nulls"):
+        return self.function_fallback_sql(expression)
+
+    return self._arg_max_or_min_with_count_sql(expression) or self.func(
+        f"{expression.sql_name()}_NULL", expression.this, expression.expression
+    )
+
+
 def _anyvalue_sql(self: DuckDBGenerator, expression: exp.AnyValue) -> str:
     # Transform ANY_VALUE(expr HAVING MAX/MIN having_expr) to ARG_MAX_NULL/ARG_MIN_NULL
     having = expression.this
@@ -1455,13 +1480,16 @@ def _regr_val_sql(
     )
 
 
+def _unwrap_aggregate_modifiers(expression: exp.Expr) -> exp.Expr:
+    while isinstance(expression, (exp.Window, exp.Filter)):
+        expression = expression.this
+    return expression
+
+
 def _maybe_corr_null_to_false(
     expression: exp.Filter | exp.Window | exp.Corr,
 ) -> exp.Filter | exp.Window | exp.Corr | None:
-    corr = expression
-    while isinstance(corr, (exp.Window, exp.Filter)):
-        corr = corr.this
-
+    corr = _unwrap_aggregate_modifiers(expression)
     if not isinstance(corr, exp.Corr) or not corr.args.get("null_on_zero_variance"):
         return None
 
@@ -1624,6 +1652,7 @@ class DuckDBGenerator(generator.Generator):
     SEMI_ANTI_JOIN_WITH_SIDE = False
     CAST_TO_INT_ROUNDS = True
     SAFE_INT_DIVISION = True
+    INT_DIV_OPERATOR: str | None = "//"
     TABLESAMPLE_KEYWORDS = "USING SAMPLE"
     TABLESAMPLE_SEED_KEYWORD = "REPEATABLE"
     LAST_DAY_SUPPORTS_DATE_PART = False
@@ -1659,6 +1688,8 @@ class DuckDBGenerator(generator.Generator):
         **generator.Generator.TRANSFORMS,
         exp.AnyValue: _anyvalue_sql,
         exp.ApproxDistinct: approx_count_distinct_sql,
+        exp.ArgMax: _arg_max_or_min_sql,
+        exp.ArgMin: _arg_max_or_min_sql,
         exp.Boolnot: _boolnot_sql,
         exp.Booland: _booland_sql,
         exp.Boolor: _boolor_sql,
@@ -1761,7 +1792,6 @@ class DuckDBGenerator(generator.Generator):
         exp.Getbit: getbit_sql,
         exp.Explode: rename_func("UNNEST"),
         exp.IcebergProperty: lambda *_: "",
-        exp.IntDiv: lambda self, e: self.binary(e, "//"),
         exp.IsInf: rename_func("ISINF"),
         exp.IsNan: rename_func("ISNAN"),
         exp.IsNullValue: lambda self, e: self.sql(
@@ -1820,7 +1850,6 @@ class DuckDBGenerator(generator.Generator):
         exp.TimeSub: _date_delta_to_binary_interval_op(),
         exp.Time: no_time_sql,
         exp.TimeDiff: _timediff_sql,
-        exp.Timestamp: no_timestamp_sql,
         exp.TimestampAdd: _date_delta_to_binary_interval_op(),
         exp.TimestampSub: _date_delta_to_binary_interval_op(),
         exp.TimeStrToDate: lambda self, e: self.sql(exp.cast(e.this, exp.DType.DATE)),
@@ -2979,6 +3008,12 @@ class DuckDBGenerator(generator.Generator):
         )
         return self.sql(expr)
 
+    def currentdatetime_sql(self, expression: exp.CurrentDatetime) -> str:
+        zone = expression.this or exp.Literal.string("UTC")
+        return self.sql(
+            exp.AtTimeZone(this=exp.CurrentTimestamp(), zone=_normalize_timezone_offset(zone))
+        )
+
     def checkjson_sql(self, expression: exp.CheckJson) -> str:
         arg = expression.this
         return self.sql(
@@ -3211,6 +3246,17 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def timestamp_sql(self, expression: exp.Timestamp) -> str:
+        zone = expression.args.get("zone")
+        if expression.args.get("with_tz") and zone:
+            return self.sql(
+                exp.AtTimeZone(
+                    this=exp.cast(expression.this, exp.DType.TIMESTAMP),
+                    zone=_normalize_timezone_offset(zone),
+                )
+            )
+        return no_timestamp_sql(self, expression)
 
     def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
         # Check if this is the date/time expression form: TIMESTAMP_FROM_PARTS(date_expr, time_expr)
@@ -5115,13 +5161,35 @@ class DuckDBGenerator(generator.Generator):
         ):
             return self._corr_sql(expression)
 
-        return super().window_sql(expression)
+        return self._arg_max_or_min_with_count_sql(expression) or super().window_sql(expression)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         if isinstance(expression.this, exp.Corr):
             return self._corr_sql(expression)
 
-        return super().filter_sql(expression)
+        return self._arg_max_or_min_with_count_sql(expression) or super().filter_sql(expression)
+
+    def _arg_max_or_min_with_count_sql(self, expression: exp.Expr) -> str | None:
+        agg = _unwrap_aggregate_modifiers(expression)
+        if not (
+            isinstance(agg, (exp.ArgMax, exp.ArgMin))
+            and agg.args.get("count")
+            and agg.args.get("include_nulls")
+        ):
+            return None
+
+        # DuckDB's three-argument aggregate skips NULL values. Rank singleton lists
+        # so [NULL] participates, then unwrap them after any FILTER or OVER clause.
+        expression = expression.copy()
+        expression.comments = None
+        agg = _unwrap_aggregate_modifiers(expression)
+        value = agg.this
+        if isinstance(value, exp.Distinct):
+            value.set("expressions", [exp.array(value.expressions[0], copy=False)])
+        else:
+            agg.set("this", exp.array(value, copy=False))
+        agg.set("include_nulls", None)
+        return self.func("FLATTEN", expression)
 
     def _corr_sql(
         self,

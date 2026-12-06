@@ -449,6 +449,21 @@ class TestLineage(unittest.TestCase):
         self.assertEqual(node.name, "_0.a")
         self.assertEqual(node.reference_node_name, "_0")
 
+    def test_parenthesized_query(self) -> None:
+        schema = {"t": {"a": "INT"}, "u": {"b": "INT"}}
+        for sql, expected in (
+            ("(SELECT a FROM t)", ["t.a"]),
+            ("((SELECT a FROM t)) ORDER BY (SELECT MAX(b) FROM u)", ["t.a"]),
+            ("CREATE VIEW v AS (WITH c AS (SELECT a FROM t) SELECT a FROM c)", ["t.a"]),
+            ("CREATE VIEW v AS ((SELECT a FROM t) UNION ALL (SELECT b FROM u))", ["t.a", "u.b"]),
+        ):
+            with self.subTest(sql=sql):
+                node = lineage("a", sql, schema=schema)
+                leaves = [n for n in node.walk() if not n.downstream]
+                self.assertEqual([leaf.name for leaf in leaves], expected)
+                for leaf in leaves:
+                    self.assertIsInstance(leaf.expression, sqlglot.exp.Table)
+
     def test_lineage_cte_union(self) -> None:
         query = """
         WITH dataset AS (

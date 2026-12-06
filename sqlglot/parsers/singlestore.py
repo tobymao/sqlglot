@@ -22,6 +22,11 @@ def cast_to_time6(expression: exp.Expr | None, time_type: exp.DType = exp.DType.
 
 
 class SingleStoreParser(MySQLParser):
+    UNARY_PARSERS = {
+        **MySQLParser.UNARY_PARSERS,
+        TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
+    }
+
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.HIGH
 
     FUNCTIONS = {

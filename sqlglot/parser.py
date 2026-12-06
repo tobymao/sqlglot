@@ -103,6 +103,19 @@ def binary_range_parser(
     return _parse_binary_range
 
 
+def build_arg_max_or_min_with_nulls(
+    func: type[exp.ArgMax] | type[exp.ArgMin],
+) -> t.Callable[[BuilderArgs], exp.ArgMax | exp.ArgMin]:
+    return lambda args: func.from_arg_list(args).set_kwargs({"include_nulls": True})
+
+
+def parse_distinct_arg_functions(*names: str) -> dict[str, t.Callable]:
+    return {
+        name: lambda self, name=name: self.FUNCTIONS[name](self._parse_distinct_args())
+        for name in names
+    }
+
+
 def build_logarithm(args: BuilderArgs, dialect: Dialect) -> exp.Func:
     # Default argument order is base, expression
     this = seq_get(args, 0)
@@ -1606,14 +1619,7 @@ class Parser:
     EXTRACT_FUNCTIONS: t.ClassVar[dict[str, t.Callable[[list], exp.Expr]]] = {}
 
     FUNCTION_PARSERS: t.ClassVar[dict[str, t.Callable]] = {
-        **{
-            name: lambda self: self._parse_distinct_arg_function(exp.ArgMax)
-            for name in exp.ArgMax.sql_names()
-        },
-        **{
-            name: lambda self: self._parse_distinct_arg_function(exp.ArgMin)
-            for name in exp.ArgMin.sql_names()
-        },
+        **parse_distinct_arg_functions(*exp.ArgMax.sql_names(), *exp.ArgMin.sql_names()),
         "CAST": lambda self: self._parse_cast(self.STRICT_CAST),
         "CEIL": lambda self: self._parse_ceil_floor(exp.Ceil),
         "CONVERT": lambda self: self._parse_convert(self.STRICT_CAST),
@@ -6757,16 +6763,17 @@ class Parser:
             except ValueError:
                 self.raise_error(f"Invalid numeric interval literal: {this.name!r}")
         elif this and this.is_string:
-            parts = exp.INTERVAL_STRING_RE.findall(this.name)
-            if parts and unit:
+            match = exp.INTERVAL_STRING_RE.search(this.name)
+            if unit and match:
                 # Unconsume the eagerly-parsed unit, since the real unit was part of the string
                 unit = None
                 self._retreat(unit_index)
 
-            if len(parts) == 1:
-                this = exp.Literal.string(parts[0][0])
-                unit = self.expression(exp.Var(this=parts[0][1].upper()))
-                fraction_in_string = "." in parts[0][0]
+            if match and match[0] == this.name:
+                sign, value, unit_name = match.groups()
+                this = exp.Literal.string(f"-{value}" if sign == "-" else value)
+                unit = self.expression(exp.Var(this=unit_name.upper()))
+                fraction_in_string = "." in value
 
         if self.INTERVAL_SPANS and self._match_text_seq("TO"):
             unit = self.expression(
@@ -8518,7 +8525,9 @@ class Parser:
             )
         )
 
-    def _parse_bracket_key_value(self, is_map: bool = False) -> exp.Expr | None:
+    def _parse_bracket_key_value(
+        self, is_map: bool = False, is_subscript: bool = False
+    ) -> exp.Expr | None:
         return self._parse_slice(self._parse_alias(self._parse_disjunction(), explicit=True))
 
     def _parse_odbc_datetime_literal(self) -> exp.Expr:
@@ -8556,8 +8565,16 @@ class Parser:
         ):
             return self._parse_odbc_datetime_literal()
 
+        constructor_type = self.ARRAY_CONSTRUCTORS.get(this.name.upper()) if this else None
         expressions = self._parse_csv(
-            lambda: self._parse_bracket_key_value(is_map=bracket_kind == TokenType.L_BRACE)
+            lambda: self._parse_bracket_key_value(
+                is_map=bracket_kind == TokenType.L_BRACE,
+                is_subscript=(
+                    bracket_kind == TokenType.L_BRACKET
+                    and this is not None
+                    and constructor_type is None
+                ),
+            )
         )
 
         if bracket_kind == TokenType.L_BRACKET and not self._match(TokenType.R_BRACKET):
@@ -8577,7 +8594,6 @@ class Parser:
                 exp.Array, args=expressions, bracket_kind=bracket_kind, dialect=self.dialect
             )
         else:
-            constructor_type = self.ARRAY_CONSTRUCTORS.get(this.name.upper())
             if constructor_type:
                 return build_array_constructor(
                     constructor_type,
@@ -10893,6 +10909,9 @@ class Parser:
         )
 
     def _parse_distinct_arg_function(self, func: type[F], distinct_index: int = 0) -> F:
+        return func.from_arg_list(self._parse_distinct_args(distinct_index))
+
+    def _parse_distinct_args(self, distinct_index: int = 0) -> list[exp.Expr | None]:
         is_distinct = self._match(TokenType.DISTINCT)
         if not is_distinct:
             self._match(TokenType.ALL)
@@ -10905,7 +10924,7 @@ class Parser:
         if is_distinct and target:
             args[distinct_index] = self.expression(exp.Distinct(expressions=[target]))
 
-        return func.from_arg_list(args)
+        return args
 
     def _identifier_expression(
         self, token: Token | None = None, quoted: bool | None = None

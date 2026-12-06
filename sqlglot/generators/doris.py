@@ -5,6 +5,7 @@ import typing as t
 from sqlglot import exp, transforms
 from sqlglot.dialects.dialect import (
     approx_count_distinct_sql,
+    groupconcat_sql,
     map_date_part,
     no_filter_sql,
     property_sql,
@@ -48,7 +49,7 @@ class DorisGenerator(MySQLGenerator):
         exp.DType.INT128: "LARGEINT",
         exp.DType.TEXT: "STRING",
         exp.DType.TIMESTAMP: "DATETIME",
-        exp.DType.TIMESTAMPTZ: "DATETIME",
+        exp.DType.TIMESTAMPTZ: "TIMESTAMPTZ",
     }
 
     PROPERTIES_LOCATION = {
@@ -66,7 +67,14 @@ class DorisGenerator(MySQLGenerator):
         **{
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
-            if k not in (exp.ArrayAgg, exp.DateDiff, exp.JSONExtractScalar, exp.TryCast)
+            if k
+            not in (
+                exp.ArrayAgg,
+                exp.CurrentCatalog,
+                exp.DateDiff,
+                exp.JSONExtractScalar,
+                exp.TryCast,
+            )
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),
         exp.ApproxDistinct: approx_count_distinct_sql,
@@ -83,8 +91,8 @@ class DorisGenerator(MySQLGenerator):
             "DATE_TRUNC", e.this, weekstart_unit_to_str(self, e)
         ),
         exp.EuclideanDistance: rename_func("L2_DISTANCE"),
-        exp.GroupConcat: lambda self, e: self.func(
-            "GROUP_CONCAT", e.this, e.args.get("separator") or exp.Literal.string(",")
+        exp.GroupConcat: lambda self, e: groupconcat_sql(
+            self, e, func_name="GROUP_CONCAT", within_group=False
         ),
         exp.Lag: _lag_lead_sql,
         exp.Lead: _lag_lead_sql,
@@ -684,6 +692,13 @@ class DorisGenerator(MySQLGenerator):
         if has_single_query_arg and not expression.args.get("value_constructor"):
             self.unsupported("Doris does not support ARRAY constructors from a query")
         return self.func("ARRAY", *args)
+
+    def datatype_sql(self, expression: exp.DataType) -> str:
+        if self.dialect.version < (4, 0, 3) and expression.is_type(exp.DType.TIMESTAMPTZ):
+            self.unsupported("TIMESTAMPTZ requires Doris 4.0.3 or later")
+            expression = expression.copy()
+            expression.set("this", exp.DType.DATETIME)
+        return super().datatype_sql(expression)
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
         parent = expression.parent

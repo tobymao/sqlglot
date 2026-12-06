@@ -2345,6 +2345,139 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             self.conn.execute(simplified).fetchall(), self.conn.execute(sql).fetchall()
         )
 
+    def test_simplify_date_interval_without_types(self):
+        for dialect, sql, expected in (
+            (
+                "duckdb",
+                "DATE '2024-01-31' + INTERVAL 12 HOUR",
+                "CAST('2024-01-31 12:00:00' AS TIMESTAMP)",
+            ),
+            (
+                "duckdb",
+                "INTERVAL 1 MINUTE + DATE '2024-01-31'",
+                "CAST('2024-01-31 00:01:00' AS TIMESTAMP)",
+            ),
+            ("duckdb", "DATE '2024-01-31' - INTERVAL 24 HOUR", "CAST('2024-01-30' AS TIMESTAMP)"),
+            (
+                "mysql",
+                "DATE_SUB(DATE '2024-01-31', INTERVAL 1 SECOND)",
+                "CAST('2024-01-30 23:59:59' AS DATETIME)",
+            ),
+            (
+                "mysql",
+                "DATE_ADD(DATE '2024-01-31', INTERVAL 1 MICROSECOND)",
+                "DATE_ADD(CAST('2024-01-31' AS DATE), INTERVAL '1' MICROSECOND)",
+            ),
+            (
+                "snowflake",
+                "DATEADD(HOUR, 12, TO_DATE('2024-01-31'))",
+                "CAST('2024-01-31 12:00:00' AS TIMESTAMPNTZ)",
+            ),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                simplified = optimizer.simplify.simplify(
+                    parse_one(sql, read=dialect), dialect=dialect
+                )
+                self.assertEqual(simplified.sql(dialect), expected)
+
+        sql = (
+            "SELECT ts FROM (VALUES (TIMESTAMP '2024-01-31 06:00:00'), "
+            "(TIMESTAMP '2024-01-31 18:00:00')) AS t(ts) "
+            "WHERE ts < DATE '2024-01-31' + INTERVAL 12 HOUR"
+        )
+        optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
+        self.assertEqual(self.conn.execute(optimized).fetchall(), self.conn.execute(sql).fetchall())
+
+    def test_duckdb_timestamp_precision_in_interval_arithmetic(self):
+        sql = """
+            SELECT
+                TIMESTAMP_MS '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                TIMESTAMP_S '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                TIMESTAMP_NS '2024-01-31 00:00:00.123456' + INTERVAL '0' SECOND,
+                INTERVAL '1' MILLISECOND + TIMESTAMP_S '2024-01-31 00:00:00.123456'
+        """
+        expected = self.conn.sql(sql)
+        for rewrite in (optimizer.simplify.simplify, optimizer.optimize):
+            with self.subTest(rewrite=rewrite.__name__):
+                result = rewrite(parse_one(sql, dialect="duckdb"), dialect="duckdb")
+                actual = self.conn.sql(result.sql("duckdb"))
+                self.assertEqual(actual.types, expected.types)
+                self.assertEqual(actual.fetchall(), expected.fetchall())
+
+    def test_date_interval_dialects(self):
+        day = "DATE '2024-01-31'"
+        local_date = "CAST(TIMESTAMPTZ '2024-01-31 23:00:00-05:00' AS DATE)"
+        rounded_ts = "TIMESTAMP(0) '2024-01-31 23:59:59.9'"
+        for dialect, sql, expected in (
+            ("duckdb", f"{local_date} + INTERVAL '0' DAY", None),
+            ("postgres", f"INTERVAL '1' DAY + {local_date}", None),
+            ("postgres", f"CAST({rounded_ts} AS DATE) + INTERVAL '0' DAY", None),
+            ("postgres", f"{rounded_ts} + INTERVAL '100 millisecond'", None),
+            ("presto", f"{day} + INTERVAL '24' HOUR", "DATE '2024-02-01'"),
+            ("trino", f"INTERVAL '-48' HOUR + {day}", "DATE '2024-01-29'"),
+            ("presto", f"{day} - INTERVAL '1440' MINUTE", "DATE '2024-01-30'"),
+            ("trino", f"{day} + INTERVAL '86400' SECOND", "DATE '2024-02-01'"),
+            ("presto", f"{day} + INTERVAL '0' HOUR", day),
+            ("presto", f"{day} + INTERVAL '25' HOUR", None),
+            ("trino", f"{day} - INTERVAL '1439' MINUTE", None),
+            ("presto", f"DATE_ADD('hour', 24, {day})", None),
+            ("tsql", "DATEADD(HOUR, 24, CAST('2024-01-31' AS DATE))", None),
+            ("spark2", f"{day} + INTERVAL 25 HOUR", None),
+            ("dremio", f"{day} + INTERVAL '1' HOUR", None),
+            ("spark", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("databricks", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("clickhouse", "DATE '2024-03-10' + INTERVAL 12 HOUR", None),
+            ("bigquery", f"{day} + INTERVAL 1 DAY", "DATETIME '2024-02-01'"),
+            ("bigquery", f"DATE_ADD({day}, INTERVAL 1 DAY)", "DATE '2024-02-01'"),
+            ("bigquery", f"DATE_ADD({day}, INTERVAL 24 HOUR)", None),
+            ("hive", f"{day} + INTERVAL '1' DAY", "TIMESTAMP '2024-02-01'"),
+            ("drill", f"{day} + INTERVAL '1' DAY", "TIMESTAMP '2024-02-01'"),
+            ("starrocks", f"{day} + INTERVAL 1 DAY", "CAST('2024-02-01' AS DATETIME)"),
+            ("starrocks", f"DATE_SUB({day}, INTERVAL 1 DAY)", "CAST('2024-01-30' AS DATETIME)"),
+            (
+                "mysql",
+                "DATE_ADD(CAST('2024-01-31 00:00:00.123' AS DATETIME(3)), INTERVAL 1 MICROSECOND)",
+                None,
+            ),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                expr = parse_one(sql, read=dialect)
+                want = parse_one(expected, read=dialect) if expected is not None else expr
+                simplified = optimizer.simplify.simplify(expr.copy(), dialect=dialect)
+                optimized = optimizer.optimize(exp.select(expr.copy()), dialect=dialect)
+                self.assertEqual(simplified.sql(dialect), want.sql(dialect))
+                self.assertEqual(optimized.selects[0].unalias().sql(dialect), want.sql(dialect))
+
+    def test_date_interval_column(self):
+        sql = "SELECT DATE '2024-01-31' + t.i FROM t"
+        for dialect, expected in (
+            ("spark", exp.DType.UNKNOWN),
+            ("presto", exp.DType.DATE),
+            ("bigquery", exp.DType.TIMESTAMP),
+        ):
+            with self.subTest(dialect=dialect):
+                result = optimizer.optimize(sql, dialect=dialect, schema={"t": {"i": "INTERVAL"}})
+                self.assertTrue(result.find(exp.Add).is_type(expected))
+
+        sql = (
+            "WITH t AS (SELECT INTERVAL 1 MONTH AS i) "
+            "SELECT CAST(DATE '2024-01-31' + i AS TIMESTAMP) FROM t"
+        )
+        result = optimizer.optimize(sql, dialect="spark")
+        self.assertIsInstance(result.selects[0].unalias(), exp.Cast)
+
+    def test_presto_date_interval_predicate(self):
+        sql = "SELECT d FROM t WHERE d + INTERVAL '1' HOUR = TIMESTAMP '2024-01-31 01:00:00'"
+        optimized = optimizer.optimize(sql, schema={"t": {"d": "DATE"}}, dialect="presto")
+        self.assertIsInstance(optimized.find(exp.Where).this.left, exp.Add)
+
+        sql = "SELECT d FROM t WHERE d + INTERVAL '1440' MINUTE = DATE '2024-02-01'"
+        optimized = optimizer.optimize(sql, schema={"t": {"d": "DATE"}}, dialect="presto")
+        self.assertEqual(
+            optimized.find(exp.Where).sql("presto"),
+            """WHERE "t"."d" = CAST('2024-01-31' AS DATE)""",
+        )
+
     def test_simplify_temporal_comparison_without_types(self):
         expr = parse_one("TO_DATE('2024-02-01') < TO_DATE('2024-02-02')", read="databricks")
         self.assertEqual(optimizer.simplify.simplify(expr.copy(), dialect="databricks"), expr)
@@ -3959,6 +4092,38 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             annotate_types(exp.Literal.number(f"1E{MAX_EMAX + 1}")).type,
             exp.DataType.build("DOUBLE"),
         )
+
+    def test_mysql_family_integer_overflow(self):
+        # Rejected literals have no result type. For DECIMAL results, only the base
+        # type is inferred until parameterized decimal coercion is supported.
+        for dialect, sql, expected in (
+            ("mysql", str(2**64), exp.DType.DECIMAL),
+            ("singlestore", str(2**64), exp.DType.DECIMAL),
+            ("mysql", "-9223372036854775809", exp.DType.DECIMAL),
+            ("singlestore", "-9223372036854775809", exp.DType.DECIMAL),
+            ("mysql", "-(9223372036854775809)", exp.DType.DECIMAL),
+            ("singlestore", "-(9223372036854775809)", exp.DType.BIGINT),
+            ("mysql", "-(-2147483648)", exp.DType.DECIMAL),
+            ("mysql", "-(-0)", exp.DType.BIGINT),
+            ("doris", str(2**127), exp.DType.UNKNOWN),
+            ("starrocks", str(2**127), exp.DType.UNKNOWN),
+            ("starrocks", str(2**127 + 1), exp.DType.DECIMAL),
+            ("starrocks", f"-(-{2**127})", exp.DType.UNKNOWN),
+        ):
+            with self.subTest(dialect=dialect, sql=sql):
+                result = annotate_types(parse_one(sql, dialect=dialect), dialect=dialect)
+                self.assertTrue(result.is_type(expected), result.type)
+
+    def test_date_interval_custom_coercions(self):
+        coercions = TypeAnnotator.BINARY_COERCIONS.copy()
+        schema = MappingSchema(dialect="mysql")
+        expr = parse_one("DATE '2024-01-31' + INTERVAL 1 HOUR", dialect="mysql")
+        annotator = TypeAnnotator(schema, binary_coercions=coercions)
+        self.assertTrue(annotator.annotate(expr.copy()).is_type(exp.DType.DATETIME))
+
+        coercions[(exp.DType.DATE, exp.DType.INTERVAL)] = lambda l, r: exp.DType.TIMESTAMP
+        annotator = TypeAnnotator(schema, binary_coercions=coercions)
+        self.assertTrue(annotator.annotate(expr).is_type(exp.DType.TIMESTAMP))
 
     def test_annotate_types_reuse(self):
         annotator = TypeAnnotator(MappingSchema())

@@ -174,6 +174,36 @@ class TestPostgres(Validator):
                     },
                 )
 
+    def test_single_unit_interval(self):
+        for literal, value in (("@ 1 day", "1"), ("+ 1 day", "1"), ("- 1 day", "-1")):
+            with self.subTest(literal=literal):
+                self.validate_all(
+                    f"SELECT DATE '2024-01-10' + INTERVAL '{literal}'",
+                    write={"mysql": f"SELECT CAST('2024-01-10' AS DATE) + INTERVAL '{value}' DAY"},
+                )
+
+    def test_single_unit_iso_interval(self):
+        for literal, unit in (
+            ("P1Y", "YEAR"),
+            ("P1M", "MONTH"),
+            ("P1W", "WEEK"),
+            ("P1D", "DAY"),
+            ("PT1H", "HOUR"),
+            ("PT1M", "MINUTE"),
+            ("PT1S", "SECOND"),
+        ):
+            with self.subTest(literal=literal):
+                self.validate_all(
+                    f"SELECT DATE '2024-01-10' + INTERVAL '{literal}' AS delta",
+                    write={
+                        "mysql": f"SELECT CAST('2024-01-10' AS DATE) + INTERVAL '1' {unit} AS delta"
+                    },
+                )
+
+        self.validate_identity("SELECT INTERVAL 'PT1.S'", "SELECT INTERVAL '1 SECOND'")
+        self.validate_identity("SELECT INTERVAL 'PT-.5S'", "SELECT INTERVAL '-0.5 SECOND'")
+        self.validate_identity("SELECT INTERVAL 'PT1.S' DAY TO HOUR")
+
     def test_interval_positive_fraction(self):
         self.validate_all(
             "SELECT TIMESTAMP '2024-01-01 00:00:00' - INTERVAL '+1.5 hours' AS r",
@@ -2252,6 +2282,32 @@ FROM json_data, field_ids""",
             "SELECT ARRAY(VALUES (1), (2))",
         ):
             self.validate_all(sql, write={"doris": UnsupportedError})
+
+    def test_struct(self):
+        self.validate_identity("WITH t AS (SELECT 7 AS struct) SELECT STRUCT(t) FROM t")
+
+        self.validate_all(
+            "SELECT ROW(1, 2)",
+            read={
+                "bigquery": "SELECT STRUCT(1 AS x, 2 AS y)",
+                "clickhouse": "SELECT tuple(1 AS x, 2 AS y)",
+                "trino": "SELECT ROW(1, 2)",
+            },
+        )
+
+        for read, sql in (
+            ("bigquery", "SELECT STRUCT(1 AS x, 2 AS y)"),
+            ("clickhouse", "SELECT tuple(1 AS x, 2 AS y)"),
+        ):
+            with self.subTest(read=read), self.assertRaises(UnsupportedError):
+                parse_one(sql, read=read).sql(self.dialect, unsupported_level=ErrorLevel.RAISE)
+
+        self.assertEqual(
+            parse_one("SELECT ROW(1, 2)", read="trino").sql(
+                self.dialect, unsupported_level=ErrorLevel.RAISE
+            ),
+            "SELECT ROW(1, 2)",
+        )
 
     def test_array_offset(self):
         with self.assertLogs(helper_logger) as cm:

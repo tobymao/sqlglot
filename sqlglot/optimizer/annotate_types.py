@@ -33,6 +33,8 @@ if t.TYPE_CHECKING:
 
 logger = logging.getLogger("sqlglot")
 
+DATE_INTERVAL_PAIRS = {(exp.DType.DATE, exp.DType.INTERVAL), (exp.DType.INTERVAL, exp.DType.DATE)}
+
 # EXTRACT/DATE_PART specifiers that return BIGINT instead of INT
 BIGINT_EXTRACT_DATE_PARTS = {
     "EPOCH_SECOND",
@@ -102,6 +104,21 @@ def _coerce_date(l: exp.Expr, unit: exp.Expr | None) -> exp.DataType | exp.DType
     if l.is_type(exp.DType.DATE) and not is_date_unit(unit):
         return exp.DType.DATETIME
     return l.type or exp.DType.UNKNOWN
+
+
+def _date_interval_type(interval: exp.Expr, dialect: Dialect) -> exp.DType:
+    if not dialect.DATE_INTERVAL_DATE_UNITS or dialect.DATE_INTERVAL_TYPE == exp.DType.DATE:
+        return dialect.DATE_INTERVAL_TYPE
+
+    unit = interval.unnest().args.get("unit")
+    if isinstance(unit, exp.IntervalSpan):
+        unit = unit.expression
+
+    if unit is None:
+        return exp.DType.UNKNOWN
+    if unit.name.lower().removesuffix("s") in dialect.DATE_INTERVAL_DATE_UNITS:
+        return exp.DType.DATE
+    return dialect.DATE_INTERVAL_TYPE
 
 
 def _is_div_literal_operand(expression: exp.Expr) -> bool:
@@ -191,13 +208,6 @@ class TypeAnnotator:
                 )
                 for text in exp.DataType.TEXT_TYPES
                 for numeric in exp.DataType.NUMERIC_TYPES
-            }
-        ),
-        **swap_all(
-            {
-                (exp.DType.DATE, exp.DType.INTERVAL): lambda l, r: _coerce_date(
-                    l, r.args.get("unit")
-                ),
             }
         ),
     }
@@ -848,13 +858,18 @@ class TypeAnnotator:
         left_type = left.type.this if left.type else exp.DType.UNKNOWN
         right_type = right.type.this if right.type else exp.DType.UNKNOWN
 
+        operand_types = (left_type, right_type)
+
         # TODO (mypyc): should be isinstance(expression, (exp.Connector, exp.Predicate)) but
         # mypyc narrows the variable to the first type in a tuple/or isinstance check when
         # the types are sibling @trait classes, rejecting instances of the second type.
         if issubclass(type(expression), (exp.Connector, exp.Predicate)):
             self._set_type(expression, exp.DType.BOOLEAN)
-        elif (left_type, right_type) in self.binary_coercions:
-            self._set_type(expression, self.binary_coercions[(left_type, right_type)](left, right))
+        elif (coercion := self.binary_coercions.get(operand_types)) is not None:
+            self._set_type(expression, coercion(left, right))
+        elif operand_types in DATE_INTERVAL_PAIRS:
+            interval = right if right_type == exp.DType.INTERVAL else left
+            self._set_type(expression, _date_interval_type(interval, self.dialect))
         else:
             self._annotate_by_args(expression, left, right)
 

@@ -215,7 +215,11 @@ class Scope:
 
             if isinstance(node, exp.Dot) and node.is_star:
                 self._stars.append(node)
-            elif type(node) is exp.Column:
+            elif type(node) is exp.Column or (
+                type(node) is exp.Pseudocolumn
+                and node.table
+                and node.meta_get("table_pseudocolumn")
+            ):
                 self._column_index.add(id(node))
 
                 if isinstance(node.this, exp.Star):

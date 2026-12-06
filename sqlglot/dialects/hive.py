@@ -17,6 +17,8 @@ from sqlglot.typing.hive import EXPRESSION_METADATA
 
 
 class Hive(Dialect):
+    DATE_INTERVAL_DATE_UNITS = {"year", "quarter", "month", "year_month"}
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMP
     # Hive types the magnitude before applying a unary sign. Keep the INT fallback
     # for values that need a parameterized DECIMAL until decimal coercion is supported.
     INT_LITERAL_TYPES: tuple[tuple[int | None, exp.DType], ...] = (

@@ -17,6 +17,8 @@ from sqlglot.typing.presto import EXPRESSION_METADATA
 
 
 class Presto(Dialect):
+    DATE_INTERVAL_TYPE = exp.DType.DATE
+    FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     INDEX_OFFSET = 1
     NULL_ORDERING = "nulls_are_last"
     TIME_FORMAT = MySQL.TIME_FORMAT
@@ -43,9 +45,8 @@ class Presto(Dialect):
     TIME_MAPPING = MySQL.TIME_MAPPING
 
     # FORMAT_DATETIME's Joda patterns, which DATE_FORMAT's MySQL codes can't always express, e.g. SSS.
-    # Fields that would format differently elsewhere are left out: fractions of a second other than
-    # ss.SSS (Joda keeps only milliseconds, and BigQuery writes them only with seconds), z and Z
-    # (other dialects don't keep the zone) and d (BigQuery pads it with a space).
+    # Unmapped fields include fractions other than ss.SSS (Joda keeps only milliseconds, and
+    # BigQuery writes them only with seconds), zone names (z), and d (BigQuery space-pads it).
     # https://www.joda.org/joda-time/apidocs/org/joda/time/format/DateTimeFormat.html
     JODA_TIME_MAPPING = {
         "yyyy": "%Y",
@@ -70,6 +71,7 @@ class Presto(Dialect):
         "ss": "%S",
         "s": "%-S",
         "ss.SSS": "%S.%f_three",
+        "Z": "%z",
     }
     JODA_TIME_TRIE = new_trie(JODA_TIME_MAPPING)
     INVERSE_JODA_TIME_MAPPING = {v: k for k, v in JODA_TIME_MAPPING.items()}

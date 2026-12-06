@@ -4,6 +4,7 @@ import typing as t
 
 from sqlglot import alias, exp
 from sqlglot.errors import OptimizeError
+from sqlglot.optimizer.helpers import is_table_pseudocolumn
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import ensure_schema
 
@@ -20,8 +21,16 @@ def isolate_table_selects(
 ) -> E:
     schema = ensure_schema(schema, dialect=dialect)
 
+    table_pseudocolumns = schema.dialect.TABLE_PSEUDOCOLUMNS if schema.dialect else set()
+
     for scope in traverse_scope(expression):
         if len(scope.selected_sources) == 1:
+            continue
+
+        # A SELECT * wrapper hides pseudocolumns supplied by the underlying table.
+        if table_pseudocolumns and any(
+            is_table_pseudocolumn(c, table_pseudocolumns) for c in scope.columns
+        ):
             continue
 
         for _, source in scope.selected_sources.values():

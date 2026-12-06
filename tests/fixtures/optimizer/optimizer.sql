@@ -1470,8 +1470,8 @@ JOIN `date_dim` AS `date_dim`
   ON `cs1`.`cs_ship_date_sk` = `date_dim`.`d_date_sk`
   AND `date_dim`.`d_date` >= '2002-02-01'
   AND (
-    CAST(CAST('2002-02-01' AS DATE) AS TIMESTAMP) + INTERVAL '60' DAYS
-  ) >= CAST(`date_dim`.`d_date` AS TIMESTAMP)
+    CAST('2002-02-01' AS DATE) + INTERVAL '60' DAYS
+  ) >= CAST(`date_dim`.`d_date` AS DATE)
 JOIN `customer_address` AS `customer_address`
   ON `cs1`.`cs_ship_addr_sk` = `customer_address`.`ca_address_sk`
   AND `customer_address`.`ca_state` = 'GA'

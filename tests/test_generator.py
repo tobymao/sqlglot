@@ -94,6 +94,9 @@ class TestGenerator(unittest.TestCase):
         sql = "SELECT 'foo'" + (" || 'foo'" * 1000)
         self.assertEqual(parse_one(sql).sql(copy=False), sql)
 
+        sql = "SELECT a" + (" // a" * 1000)
+        self.assertEqual(parse_one(sql, read="duckdb").sql("duckdb", copy=False), sql)
+
     def test_overlap_operator(self):
         for op in ("&<", "&>"):
             with self.subTest(op=op):

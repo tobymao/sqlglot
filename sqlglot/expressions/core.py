@@ -1782,7 +1782,7 @@ class Literal(Expression, Condition):
         try:
             to_py = lit.to_py()
             if not isinstance(to_py, str) and to_py < 0:
-                lit.set("this", str(abs(to_py)))
+                lit.set("this", str(to_py.copy_abs() if isinstance(to_py, Decimal) else abs(to_py)))
                 return Neg(this=lit)
         except Exception:
             pass

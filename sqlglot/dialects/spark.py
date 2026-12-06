@@ -5,6 +5,7 @@ import typing as t
 from sqlglot import exp
 from sqlglot.dialects.dialect import AliasPrecedence
 from sqlglot.dialects.spark2 import Spark2
+from sqlglot.helper import DATE_UNITS
 from sqlglot.generators.spark import SparkGenerator
 from sqlglot.parsers.spark import SparkParser
 from sqlglot.tokens import TokenType
@@ -12,6 +13,8 @@ from sqlglot.typing.spark import EXPRESSION_METADATA
 
 
 class Spark(Spark2):
+    DATE_INTERVAL_DATE_UNITS = DATE_UNITS
+    DATE_INTERVAL_TYPE = exp.DType.TIMESTAMPTZ
     COLUMN_ALIAS_PRECEDENCE = {
         **Spark2.COLUMN_ALIAS_PRECEDENCE,
         exp.Having: AliasPrecedence.GROUPED_SOURCE,

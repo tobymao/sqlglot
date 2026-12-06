@@ -790,3 +790,9 @@ class PrestoGenerator(generator.Generator):
             self.func("ARRAY_AGG", expression.this),
             expression.args.get("separator"),
         )
+
+    def execute_sql(self, expression: exp.Execute) -> str:
+        self._warn_unsupported_arg(expression, "return_status")
+        using = self.expressions(expression, flat=True)
+        using = f" USING {using}" if using else ""
+        return f"EXECUTE {self.sql(expression, 'this')}{using}"

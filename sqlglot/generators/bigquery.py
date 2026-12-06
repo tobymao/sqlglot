@@ -33,6 +33,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.errors import ErrorLevel
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import seq_get
+from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.typing import TIMESTAMP_EXPRESSIONS
 
 if t.TYPE_CHECKING:
@@ -57,6 +58,60 @@ FIRST_ARG_TYPED = (
 
 # Expressions BigQuery writes as a TIMESTAMP, e.g. AT TIME ZONE as TIMESTAMP(DATETIME(x, zone))
 TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
+
+# Types BigQuery writes as DATETIME and as TIMESTAMP
+ZONELESS_TYPES = {exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ}
+ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
+
+
+def _cast_zoneless_operand(expression: exp.Binary) -> None:
+    # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
+    # zoneless side in the session time zone. When both sides' types are known, e.g. from
+    # annotate_types, the DATETIME side is cast to TIMESTAMP, which BigQuery reads as UTC
+    left, right = expression.this, expression.expression
+    left_type, right_type = left.type, right.type
+    if left_type is None or right_type is None:
+        return
+
+    if left_type.this in ZONELESS_TYPES and right_type.this in ZONED_TYPES:
+        expression.set("this", exp.cast(left, exp.DType.TIMESTAMPTZ, copy=False))
+    elif left_type.this in ZONED_TYPES and right_type.this in ZONELESS_TYPES:
+        expression.set("expression", exp.cast(right, exp.DType.TIMESTAMPTZ, copy=False))
+
+
+def _comparison_sql(op: str) -> t.Callable[[BigQueryGenerator, exp.Binary], str]:
+    def _sql(self: BigQueryGenerator, expression: exp.Binary) -> str:
+        _cast_zoneless_operand(expression)
+        return self.binary(expression, op)
+
+    return _sql
+
+
+# DATE_DIFF parts that BigQuery only takes for DATE or DATETIME operands
+DATE_DIFF_DATETIME_UNITS = {"WEEK", "ISOWEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"}
+
+# Expressions BigQuery writes as a DATETIME, e.g. DATETIME(x)
+DATETIME_TYPED = (exp.CurrentDatetime, exp.TsOrDsToDatetime)
+
+
+def _is_timestamp(node: exp.Expr) -> bool:
+    while isinstance(node, FIRST_ARG_TYPED):
+        node = node.this
+    # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
+    if isinstance(node, exp.TimeStrToTime):
+        return bool(node.args.get("zone"))
+    return isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
+
+
+def _datetime_operand(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
+    if (
+        isinstance(expression, DATETIME_TYPED)
+        or expression.is_type(exp.DType.DATETIME)
+        # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone
+        or (isinstance(expression, exp.TimeStrToTime) and not expression.args.get("zone"))
+    ):
+        return expression
+    return exp.cast(expression, exp.DType.DATETIME, dialect=dialect)
 
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
@@ -209,6 +264,26 @@ def _unnest_explode_generate_series(expression: exp.Expr) -> exp.Expr:
                     expression.join(table, copy=False, join_type="CROSS")
                 else:
                     expression.set("from_", exp.From(this=table))
+
+    return expression
+
+
+def _add_single_row_source(expression: exp.Expr) -> exp.Expr:
+    """
+    BigQuery rejects a query without a FROM clause when it has a WHERE, GROUP BY, HAVING, QUALIFY,
+    ORDER BY or WINDOW clause, SELECT DISTINCT, or an aggregate or analytic function, so we add a
+    single-row source, e.g. `SELECT COUNT(*)` becomes `SELECT COUNT(*) FROM (SELECT 1)`. The
+    source must stay unaliased, otherwise it captures correlated references meant for the outer
+    query.
+    """
+    if not isinstance(expression, exp.Select) or expression.args.get("from_"):
+        return expression
+
+    if any(
+        expression.args.get(arg)
+        for arg in ("where", "group", "having", "qualify", "order", "distinct", "windows")
+    ) or any(find_in_scope(p, exp.AggFunc, exp.Window) for p in expression.expressions):
+        expression.set("from_", exp.From(this=exp.select("1").subquery()))
 
     return expression
 
@@ -509,7 +584,6 @@ class BigQueryGenerator(generator.Generator):
         exp.CountIf: rename_func("COUNTIF"),
         exp.Create: _create_sql,
         exp.CTE: transforms.preprocess([_pushdown_cte_column_names]),
-        exp.DateDiff: lambda self, e: self.func("DATE_DIFF", e.this, e.expression, unit_to_var(e)),
         exp.DateFromParts: rename_func("DATE"),
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
@@ -527,6 +601,8 @@ class BigQueryGenerator(generator.Generator):
         exp.GroupConcat: lambda self, e: groupconcat_sql(
             self, e, func_name="STRING_AGG", within_group=False, sep=None
         ),
+        exp.GT: _comparison_sql(">"),
+        exp.GTE: _comparison_sql(">="),
         exp.Hex: lambda self, e: self.func("UPPER", self.func("TO_HEX", self.sql(e, "this"))),
         exp.HexString: lambda self, e: self.hexstring_sql(e, binary_function_repr="FROM_HEX"),
         exp.Hour: _extract_part("HOUR"),
@@ -546,16 +622,21 @@ class BigQueryGenerator(generator.Generator):
         exp.JSONKeysAtDepth: rename_func("JSON_KEYS"),
         exp.JSONValueArray: rename_func("JSON_VALUE_ARRAY"),
         exp.Levenshtein: _levenshtein_sql,
+        exp.LT: _comparison_sql("<"),
+        exp.LTE: _comparison_sql("<="),
         exp.Max: max_or_greatest,
         exp.MD5: lambda self, e: self.func("TO_HEX", self.func("MD5", e.this)),
         exp.MD5Digest: rename_func("MD5"),
         exp.Min: min_or_least,
         exp.Month: _extract_part("MONTH"),
+        exp.NEQ: _comparison_sql("<>"),
         exp.Normalize: lambda self, e: self.func(
             "NORMALIZE_AND_CASEFOLD" if e.args.get("is_casefold") else "NORMALIZE",
             e.this,
             e.args.get("form"),
         ),
+        exp.NullSafeEQ: _comparison_sql("IS NOT DISTINCT FROM"),
+        exp.NullSafeNEQ: _comparison_sql("IS DISTINCT FROM"),
         exp.PartitionedByProperty: lambda self, e: f"PARTITION BY {self.sql(e, 'this')}",
         exp.Quarter: _extract_part("QUARTER"),
         exp.RegexpExtract: lambda self, e: self.func(
@@ -581,6 +662,7 @@ class BigQueryGenerator(generator.Generator):
                 _alias_ordered_group,
                 lambda e: transforms.eliminate_window_clause(e, _inline_value_window_order),
                 transforms.eliminate_semi_and_anti_joins,
+                _add_single_row_source,
             ]
         ),
         exp.SHA: rename_func("SHA1"),
@@ -862,28 +944,46 @@ class BigQueryGenerator(generator.Generator):
     def dateadd_sql(self, expression: exp.DateAdd | exp.DateSub) -> str:
         kind = "SUB" if isinstance(expression, exp.DateSub) else "ADD"
         this = expression.this
-        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR"):
-            node = this
-            while isinstance(node, FIRST_ARG_TYPED):
-                node = node.this
-            # TIME_STR_TO_TIME is written as CAST(x AS DATETIME) without a zone, whatever its type
-            if (
-                node.args.get("zone")
-                if isinstance(node, exp.TimeStrToTime)
-                else isinstance(node, TIMESTAMP_TYPED) or node.is_type(exp.DType.TIMESTAMPTZ)
-            ):
-                # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
-                shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
-                    this=exp.TsOrDsToDatetime(this=this),
-                    expression=expression.expression,
-                    unit=expression.unit,
-                )
-                return self.func("TIMESTAMP", shifted)
+        if expression.text("unit") in ("WEEK", "MONTH", "QUARTER", "YEAR") and _is_timestamp(this):
+            # TIMESTAMP arithmetic only takes units up to DAY, so use the UTC DATETIME instead
+            shifted = (exp.DatetimeSub if kind == "SUB" else exp.DatetimeAdd)(
+                this=exp.TsOrDsToDatetime(this=this),
+                expression=expression.expression,
+                unit=expression.unit,
+            )
+            return self.func("TIMESTAMP", shifted)
 
         return date_add_interval_sql("DATE", kind)(self, expression)
 
     def datesub_sql(self, expression: exp.DateSub) -> str:
         return self.dateadd_sql(expression)
+
+    def datediff_sql(self, expression: exp.DateDiff) -> str:
+        this = expression.this
+        expr = expression.expression
+        unit = expression.text("unit")
+        if not isinstance(expression.unit, exp.WeekStart) and unit not in DATE_DIFF_DATETIME_UNITS:
+            return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
+
+        zoned_types = (exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ)
+        zoned = this.unnest().is_type(*zoned_types) or expr.unnest().is_type(*zoned_types)
+        if zoned:
+            self.unsupported("DATE_DIFF reads TIMESTAMP WITH TIME ZONE values in UTC")
+
+        if unit == "WEEK" and not expression.args.get("date_part_boundary"):
+            self.unsupported("DATE_DIFF counts the Sundays crossed, not whole weeks")
+
+        if not zoned and not (_is_timestamp(this) or _is_timestamp(expr)):
+            return self.func("DATE_DIFF", this, expr, unit_to_var(expression))
+
+        # These units only take DATE or DATETIME operands, so both sides are cast to DATETIME,
+        # which reads a TIMESTAMP in UTC
+        return self.func(
+            "DATE_DIFF",
+            _datetime_operand(this, self.dialect),
+            _datetime_operand(expr, self.dialect),
+            unit_to_var(expression),
+        )
 
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
         self._warn_unsupported_arg(expression, "century_from_zero")
@@ -950,6 +1050,7 @@ class BigQueryGenerator(generator.Generator):
             if not isinstance(expression.parent, exp.Update):
                 return "NULL"
 
+        _cast_zoneless_operand(expression)
         return self.binary(expression, "=")
 
     def escape_sql(self, expression: exp.Escape) -> str:

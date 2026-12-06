@@ -38,6 +38,11 @@ def _build_named_struct(args: list[exp.Expr]) -> exp.Struct | exp.Anonymous:
 
 
 class DorisParser(MySQLParser):
+    UNARY_PARSERS = {
+        **MySQLParser.UNARY_PARSERS,
+        TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
+    }
+
     # Unlike MySQL, dropping a column requires the COLUMN keyword
     ALTER_DROP_REQUIRES_COLUMN = True
 
@@ -85,7 +90,8 @@ class DorisParser(MySQLParser):
     }
 
     FUNCTION_PARSERS = {
-        k: v for k, v in MySQLParser.FUNCTION_PARSERS.items() if k != "GROUP_CONCAT"
+        **MySQLParser.FUNCTION_PARSERS,
+        "GROUP_CONCAT": lambda self: self._parse_string_agg(),
     }
 
     NO_PAREN_FUNCTIONS = {

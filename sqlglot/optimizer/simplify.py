@@ -11,7 +11,7 @@ from functools import reduce, wraps
 
 import sqlglot
 from sqlglot import Dialect, exp
-from sqlglot.helper import first, merge_ranges, to_int, while_changing
+from sqlglot.helper import first, is_date_unit, merge_ranges, to_int, while_changing
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
 from sqlglot.parser import Parser
@@ -443,14 +443,21 @@ def extract_date(cast: exp.Expr, *, for_comparison: bool = False) -> date | None
     else:
         return None
 
-    # Zoned timestamps can depend on the session time zone, and casts with an
-    # explicit precision can round. Only fold known, unparameterized civil types.
-    if for_comparison and (to.expressions or not cast.is_type(*COMPARABLE_TEMPORAL_TYPES)):
+    # Let the database round the timestamp before taking the date.
+    if to.expressions:
+        return None
+    if for_comparison:
+        if not cast.is_type(*COMPARABLE_TEMPORAL_TYPES):
+            return None
+    elif to.is_type(exp.DType.TIMESTAMP_S, exp.DType.TIMESTAMP_MS, exp.DType.TIMESTAMP_NS):
         return None
 
     if isinstance(cast.this, exp.Literal):
         value: t.Any = cast.this.name
     elif isinstance(cast.this, (exp.Cast, exp.TsOrDsToDate)):
+        # The local date and time of a zoned timestamp depend on the session time zone.
+        if cast.this.is_type(exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ):
+            return None
         value = extract_date(cast.this, for_comparison=for_comparison)
     else:
         return None
@@ -484,12 +491,23 @@ def extract_interval(expression: exp.Expr) -> relativedelta | None:
         return None
 
 
-def _is_exact_interval_move(op: exp.Expr, literal: exp.Expr, interval: exp.Interval) -> bool:
+def _is_exact_interval_move(
+    op: exp.Expr, operand: exp.Expr, literal: exp.Expr, interval: exp.Interval, dialect: Dialect
+) -> bool:
     delta = extract_interval(interval)
     value = extract_date(literal)
 
     if delta is None or value is None:
         return False
+
+    # Moving a sub-day interval across a comparison can bypass a DATE overload or
+    # change the clock time across a DST transition.
+    if not is_date_unit(interval.unit):
+        if not isinstance(op, dialect.FOLD_SUBDAY_DATE_INTERVALS) or operand.type != literal.type:
+            return False
+        if operand.is_type(exp.DType.DATE):
+            return op.is_type(exp.DType.DATE) and not isinstance(value + delta, datetime)
+        return operand.is_type(exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ)
 
     if not (delta.months or delta.years):
         return True
@@ -1287,7 +1305,9 @@ class Simplifier:
             else:
                 return expression
 
-            if isinstance(b, exp.Interval) and not _is_exact_interval_move(l, r, b):
+            if isinstance(b, exp.Interval) and not _is_exact_interval_move(
+                l, a, r, b, self.dialect
+            ):
                 return expression
 
             return expression.__class__(
@@ -1395,28 +1415,46 @@ class Simplifier:
 
             if boolean:
                 return boolean
-        elif isinstance(b, exp.Interval) and _is_date_literal(a):
-            date, b = extract_date(a), extract_interval(b)
-            if date and b:
-                target_type = (
-                    expression.type
-                    if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
-                    else extract_type(a)
-                )
-                if isinstance(expression, (exp.Add, exp.DateAdd, exp.DatetimeAdd)):
-                    return date_literal(date + b, target_type)
-                if isinstance(expression, (exp.Sub, exp.DateSub, exp.DatetimeSub)):
-                    return date_literal(date - b, target_type)
-        elif isinstance(a, exp.Interval) and _is_date_literal(b):
-            a, date = extract_interval(a), extract_date(b)
-            # you cannot subtract a date from an interval
-            if a and b and isinstance(expression, exp.Add):
-                target_type = (
-                    expression.type
-                    if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
-                    else extract_type(b)
-                )
-                return date_literal(a + date, target_type)
+        elif isinstance(b, exp.Interval) or (
+            isinstance(a, exp.Interval) and isinstance(expression, exp.Add)
+        ):
+            if isinstance(a, exp.Interval):
+                a, b = b, a
+
+            if (date := extract_date(a)) is None or (delta := extract_interval(b)) is None:
+                return None
+
+            if isinstance(expression, (exp.Add, exp.DateAdd, exp.DatetimeAdd)):
+                result = date + delta
+            elif isinstance(expression, (exp.Sub, exp.DateSub, exp.DatetimeSub)):
+                result = date - delta
+            else:
+                return None
+
+            # DATE arithmetic can return a timestamp even when the result falls at midnight.
+            if not isinstance(date, datetime):
+                if not is_date_unit(b.unit) and not isinstance(
+                    expression, self.dialect.FOLD_SUBDAY_DATE_INTERVALS
+                ):
+                    return None
+                self._annotator.annotate_expression(expression)
+                # An exact multiple of a day produces a Python date, and a remainder produces
+                # a datetime. Presto rejects the latter for DATE +/- INTERVAL.
+                if expression.is_type(exp.DType.DATE) and isinstance(result, datetime):
+                    return None
+            target_type = (
+                expression.type
+                if expression.is_type(*exp.DataType.TEMPORAL_TYPES)
+                else extract_type(a)
+            )
+            # A DATETIME cast can lose the interval's fractional precision, e.g. in MySQL.
+            if (
+                b.text("unit").upper() in ("MILLISECOND", "MICROSECOND")
+                and target_type
+                and target_type.is_type(exp.DType.DATETIME)
+            ):
+                return None
+            return date_literal(result, target_type)
         elif isinstance(expression, self.COMPARISONS) and (
             datetimes := _comparable_datetimes(a, b, self.dialect)
         ):

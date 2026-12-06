@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.typing import EXPRESSION_METADATA
+from sqlglot.typing import EXPRESSION_METADATA, annotate_signed_integer_literal
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -34,6 +34,33 @@ COMPRESS_VARBINARY_TYPES = {
     exp.DType.DATE,
     exp.DType.DATETIME,
 }
+
+
+def _annotate_neg(self: TypeAnnotator, expression: exp.Neg) -> exp.Expr:
+    operand = expression.this.unnest()
+    if isinstance(operand, exp.Literal):
+        return annotate_signed_integer_literal(self, expression, negated_operand=operand)
+
+    self._annotate_unary(expression)
+    if isinstance(operand, exp.Neg) and operand.is_type(exp.DType.BIGINT):
+        literal = operand.this.unnest()
+        # MySQL represents a second negation of a nonzero integer literal as DECIMAL.
+        if isinstance(literal, exp.Literal) and literal.is_number and literal.to_py():
+            return self._set_type(expression, exp.DType.DECIMAL)
+    return expression
+
+
+def _annotate_integer_arithmetic(self: TypeAnnotator, expression: exp.Binary) -> exp.Expr:
+    self._annotate_binary(expression)
+    if (
+        expression.left.is_type(exp.DType.UBIGINT)
+        and expression.right.is_type(*exp.DataType.INTEGER_TYPES)
+    ) or (
+        expression.right.is_type(exp.DType.UBIGINT)
+        and expression.left.is_type(*exp.DataType.INTEGER_TYPES)
+    ):
+        return self._set_type(expression, exp.DType.UBIGINT)
+    return expression
 
 
 def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Reverse:
@@ -94,6 +121,9 @@ def _annotate_bit_func(self: TypeAnnotator, expression: exp.Expression) -> exp.E
 
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
+    exp.Literal: {"annotator": annotate_signed_integer_literal},
+    exp.Neg: {"annotator": _annotate_neg},
+    **dict.fromkeys((exp.Add, exp.Sub, exp.Mul), {"annotator": _annotate_integer_arithmetic}),
     **{
         expr_type: {"returns": exp.DType.DOUBLE}
         for expr_type in {

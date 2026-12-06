@@ -2074,6 +2074,20 @@ SELECT * FROM t AS t CROSS JOIN c2 AS c2 MATCH_RECOGNIZE (PARTITION BY t.u ORDER
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
 SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.s.f MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
 
+# title: MATCH_RECOGNIZE with all rows per match: a star that excludes a struct field is not expanded
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT", "details": "STRUCT<x INT, y INT>"}}
+SELECT * EXCEPT (details.x) FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS mn ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT * EXCEPT (m.details.x) FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES MATCH_NUMBER() AS mn ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+
+# title: MATCH_RECOGNIZE with all rows per match: a qualified star that excludes a struct field is not expanded
+# dialect: databricks
+# execute: false
+# schema: {"t": {"u": "INT", "ts": "INT", "amt": "INT", "details": "STRUCT<x INT, y INT>"}}
+SELECT m.* EXCEPT (details.x) FROM t MATCH_RECOGNIZE (PARTITION BY u ORDER BY ts MEASURES MATCH_NUMBER() AS mn ALL ROWS PER MATCH PATTERN (a+) DEFINE a AS amt > 0) AS m;
+SELECT m.* EXCEPT (m.details.x) FROM t AS t MATCH_RECOGNIZE (PARTITION BY t.u ORDER BY t.ts MEASURES MATCH_NUMBER() AS mn ALL ROWS PER MATCH PATTERN (a+) DEFINE A AS amt > 0) m;
+
 # title: MATCH_RECOGNIZE joined inside parentheses
 # dialect: trino
 # execute: false

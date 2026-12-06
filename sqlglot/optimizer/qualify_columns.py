@@ -1385,7 +1385,7 @@ def _expand_stars(
         if is_unqualified_star:
             # Only a string literal ILIKE pattern can filter the expansion at optimization time
             ilike = expression.args.get("ilike")
-            if ilike and not ilike.is_string:
+            if (ilike and not ilike.is_string) or _excludes_struct_field(expression):
                 new_selections.append(expression)
                 continue
 
@@ -1397,7 +1397,7 @@ def _expand_stars(
         elif expression.is_star:
             if isinstance(expression, exp.Column):
                 ilike = expression.this.args.get("ilike")
-                if ilike and not ilike.is_string:
+                if (ilike and not ilike.is_string) or _excludes_struct_field(expression.this):
                     new_selections.append(expression)
                     continue
 
@@ -1611,6 +1611,12 @@ def _add_ilike_columns(expression: exp.Expr, dialect: Dialect) -> str | None:
         i += 1
 
     return "".join(chars)
+
+
+def _excludes_struct_field(star: exp.Expr) -> bool:
+    # A list of columns cannot leave out part of one, so such a star is not expanded, e.g.
+    # SELECT * EXCEPT (s.f) FROM t
+    return any(isinstance(e, exp.Dot) for e in star.args.get("except_") or [])
 
 
 def _add_except_columns(expression: exp.Expr, tables, except_columns: dict[int, set[str]]) -> None:

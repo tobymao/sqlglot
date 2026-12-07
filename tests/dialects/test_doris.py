@@ -50,6 +50,14 @@ class TestDoris(Validator):
             read={"spark": "SELECT PERCENTILE(x, 0.25) FROM t"},
             write={"": "SELECT QUANTILE(x, 0.25) FROM t"},
         )
+        self.validate_all(
+            "SELECT PERCENTILE_APPROX(x, 0.9), PERCENTILE_APPROX(x, 0.5) FROM t",
+            read={"clickhouse": "SELECT quantile(0.9)(x), median(x) FROM t"},
+        )
+        self.validate_all(
+            "SELECT PERCENTILE_APPROX_WEIGHTED(x, w, 0.9) FROM t",
+            read={"trino": "SELECT APPROX_PERCENTILE(x, w, 0.9) FROM t"},
+        )
 
     def test_aggregate_filter(self):
         for func in ("COUNT", "SUM", "AVG", "MIN", "MAX", "ANY_VALUE"):
@@ -332,6 +340,12 @@ class TestDoris(Validator):
         self.validate_identity("DATE_TRUNC(event_date, 'DAY')")
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")
+
+    def test_day_of_week_iso(self):
+        self.validate_all(
+            "SELECT 2 * (WEEKDAY(d) + 1) FROM t",
+            read={"clickhouse": "SELECT 2 * toDayOfWeek(d) FROM t"},
+        )
 
     def test_timestamptz(self):
         sql = "CREATE TABLE t (ts TIMESTAMPTZ, ts0 TIMESTAMPTZ(0), ts6 TIMESTAMPTZ(6))"

@@ -1281,12 +1281,7 @@ class Parser:
             ),
             token,
         ),
-        TokenType.HEX_STRING: lambda self, token: self.expression(
-            exp.HexString(
-                this=token.text, is_integer=self.dialect.HEX_STRING_IS_INTEGER_TYPE or None
-            ),
-            token,
-        ),
+        TokenType.HEX_STRING: lambda self, token: self._parse_hex_string(token),
         TokenType.NUMBER: lambda self, token: self.expression(
             exp.Literal(this=token.text, is_string=False), token
         ),
@@ -9492,6 +9487,14 @@ class Parser:
         output = exp.to_identifier(self._prev.text, quoted=True)
         output.update_positions(self._prev)
         return output
+
+    def _parse_hex_string(self, token: Token) -> exp.Expr:
+        return self.expression(
+            exp.HexString(
+                this=token.text, is_integer=self.dialect.HEX_STRING_IS_INTEGER_TYPE or None
+            ),
+            token,
+        )
 
     def _parse_number(self) -> exp.Expr | None:
         if self._match_set(self.NUMERIC_PARSERS):

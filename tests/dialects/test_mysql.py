@@ -1147,7 +1147,7 @@ class TestMySQL(Validator):
             "hive": "SELECT 204",
             "mysql": "SELECT x'CC'",
             "oracle": "SELECT 204",
-            "postgres": "SELECT x'CC'",
+            "postgres": "SELECT DECODE('CC', 'hex')",
             "presto": "SELECT x'CC'",
             "redshift": "SELECT 204",
             "snowflake": "SELECT x'CC'",
@@ -1168,7 +1168,7 @@ class TestMySQL(Validator):
             "hive": "SELECT 204",
             "mysql": "SELECT x'0000CC'",
             "oracle": "SELECT 204",
-            "postgres": "SELECT x'0000CC'",
+            "postgres": "SELECT DECODE('0000CC', 'hex')",
             "presto": "SELECT x'0000CC'",
             "redshift": "SELECT 204",
             "snowflake": "SELECT x'0000CC'",
@@ -1182,6 +1182,7 @@ class TestMySQL(Validator):
         }
 
         self.validate_all("SELECT X'1A'", write={"mysql": "SELECT x'1A'"})
+        self.validate_all("SELECT 0xF", write={"postgres": "SELECT DECODE('0F', 'hex')"})
         self.validate_all("SELECT 0xz", write={"mysql": "SELECT `0xz`"})
         self.validate_all("SELECT 0xCC", write=write_CC)
         self.validate_all("SELECT 0xCC ", write=write_CC)

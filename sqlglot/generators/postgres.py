@@ -542,6 +542,21 @@ class PostgresGenerator(generator.Generator):
             exp.Literal.string("hex"),
         )
 
+    def hexstring_sql(
+        self, expression: exp.HexString, binary_function_repr: str | None = None
+    ) -> str:
+        # PostgreSQL's X'...' syntax denotes bits, even when the digits form whole bytes.
+        if (
+            self.dialect.HEX_START
+            and not binary_function_repr
+            and expression.literal_type == exp.DType.BINARY
+        ):
+            digits = expression.this
+            if len(digits) % 2:
+                digits = f"0{digits}"
+            return self.func("DECODE", exp.Literal.string(digits), exp.Literal.string("hex"))
+        return super().hexstring_sql(expression, binary_function_repr)
+
     def encode_sql(self, expression: exp.Encode) -> str:
         charset = expression.args.get("charset")
         # PostgreSQL ENCODE takes a binary output format. CONVERT_TO encodes text as bytes.
@@ -549,12 +564,19 @@ class PostgresGenerator(generator.Generator):
             return self.func("CONVERT_TO", expression.this, charset)
         return self.function_fallback_sql(expression)
 
-    def hex_sql(self, expression: exp.Hex) -> str:
-        self._warn_unsupported_arg(expression, "case")
+    def _hex_md5_sql(self, expression: exp.Hex) -> str | None:
         digest = expression.this.unnest()
         if isinstance(digest, exp.MD5Digest) and not digest.expressions:
-            return self.func("UPPER", self.func("MD5", digest.this))
-        return super().hex_sql(expression)
+            return self.func("MD5", digest.this)
+        return None
+
+    def hex_sql(self, expression: exp.Hex) -> str:
+        self._warn_unsupported_arg(expression, "case")
+        md5 = self._hex_md5_sql(expression)
+        return self.func("UPPER", md5) if md5 else super().hex_sql(expression)
+
+    def lowerhex_sql(self, expression: exp.LowerHex) -> str:
+        return self._hex_md5_sql(expression) or super().lowerhex_sql(expression)
 
     def jsonobjectagg_sql(self, expression: exp.JSONObjectAgg) -> str:
         args = expression.expressions

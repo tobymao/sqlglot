@@ -76,11 +76,6 @@ class SQLiteParser(parser.Parser):
         TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
     }
 
-    PRIMARY_PARSERS = {
-        **parser.Parser.PRIMARY_PARSERS,
-        TokenType.HEX_STRING: lambda self, token: self._parse_hex_string(token),
-    }
-
     STRING_ALIASES = True
     ALTER_RENAME_REQUIRES_COLUMN = False
     JOINS_HAVE_EQUAL_PRECEDENCE = True

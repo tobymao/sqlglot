@@ -16,6 +16,7 @@ class TestMaterialize(Validator):
         )
 
     def test_materialize(self):
+        self.validate_identity("SELECT 1_000", "SELECT 1 AS _000")
         self.validate_all(
             "CREATE TABLE example (id INT PRIMARY KEY, name TEXT)",
             write={

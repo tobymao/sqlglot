@@ -4779,6 +4779,7 @@ FROM subquery2""",
                     "redshift": f"MEDIAN(x){suffix}",
                     "oracle": f"MEDIAN(x){suffix}",
                     "clickhouse": f"median(x){suffix}",
+                    "mysql": UnsupportedError,
                     "postgres": f"PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x){suffix}",
                 },
             )
@@ -5919,7 +5920,7 @@ FROM subquery2""",
         self.assertEqual(parsed_expr.this.args.get("zone").sql("postgres"), "INTERVAL '3 HOURS'")
 
     def test_underscore_scientific_notation(self):
-        for dialect in ("duckdb", "clickhouse", "sqlite"):
+        for dialect in ("duckdb", "clickhouse", "postgres", "sqlite"):
             for notation in ("e", "E"):
                 for sign in ("", "-", "+"):
                     with self.subTest(f"Testing notation: {notation}, sign: {sign} for {dialect}"):

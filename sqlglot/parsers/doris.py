@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import typing as t
 
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import build_array_lambda_func, build_date_delta_with_interval
-from sqlglot.helper import seq_get
+from sqlglot.errors import ParseError
+from sqlglot.helper import ensure_list, seq_get
 from sqlglot.parsers.mysql import MySQLParser
 from sqlglot.tokens import TokenType
+
+if t.TYPE_CHECKING:
+    from sqlglot.dialects.dialect import Dialect
 
 
 # Accept both DATE_TRUNC(datetime, unit) and DATE_TRUNC(unit, datetime)
@@ -22,6 +27,12 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
     unit, this = (a0, a1) if _is_unit_like(a0) else (a1, a0)
 
     return exp.TimestampTrunc(this=this, unit=unit)
+
+
+def _build_get_json_string(args: list[exp.Expr], dialect: Dialect) -> exp.JSONExtractScalar:
+    if len(args) > 2:
+        raise ParseError("GET_JSON_STRING requires exactly two arguments")
+    return parser.build_extract_json_with_path(exp.JSONExtractScalar)(args, dialect)
 
 
 def _build_named_struct(args: list[exp.Expr]) -> exp.Struct | exp.Anonymous:
@@ -78,7 +89,7 @@ class DorisParser(MySQLParser):
         "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
         "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "DATE_TRUNC": _build_date_trunc,
-        "GET_JSON_STRING": parser.build_extract_json_with_path(exp.JSONExtractScalar),
+        "GET_JSON_STRING": _build_get_json_string,
         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
         "MAP": parser.build_var_map,
         "MONTHS_ADD": exp.AddMonths.from_arg_list,
@@ -114,6 +125,28 @@ class DorisParser(MySQLParser):
         "BUILD": lambda self: self._parse_build_property(),
         "REFRESH": lambda self: self._parse_refresh_property(),
     }
+
+    def _parse_alter_table_modify(self, rename: bool = False) -> exp.Expr | None:
+        if not rename and self._match(TokenType.COMMENT):
+            action: exp.Expr = self.expression(exp.SchemaCommentProperty(this=self._parse_string()))
+            value = action.this
+        else:
+            modify = super()._parse_alter_table_modify(rename=rename)
+            if rename or not isinstance(modify, exp.ModifyColumn) or modify.this.kind:
+                return modify
+            comment = modify.this.find(exp.CommentColumnConstraint)
+            if not comment:
+                return modify
+            action, value = modify, comment.this
+
+        # Table comments are raw text. Doris versions differ on escapes in column
+        # comments, so keep their original spelling for a Doris round trip.
+        if self.sql and isinstance(value, exp.Literal) and value.is_string:
+            literal = self.sql[value.meta["start"] : value.meta["end"] + 1]
+            if isinstance(action, exp.SchemaCommentProperty):
+                value.set("this", literal[1:-1])
+            value.meta["doris_modify_comment"] = (value.this, literal)
+        return action
 
     def _parse_types(
         self,
@@ -230,6 +263,37 @@ class DorisParser(MySQLParser):
 
     def _parse_build_property(self) -> exp.BuildProperty:
         return self.expression(exp.BuildProperty(this=self._parse_var(upper=True)))
+
+    def _parse_refresh(self) -> exp.Refresh | exp.Command:
+        if not self._match_text_seq("MATERIALIZED", "VIEW"):
+            return super()._parse_refresh()
+
+        this = self._parse_table_parts()
+        method = None
+        partitions = None
+        if self._match_texts(("AUTO", "COMPLETE")):
+            method = self._prev.text.upper()
+        elif self._match_texts(("PARTITION", "PARTITIONS")):
+
+            def parse_partition_name() -> exp.Expr | None:
+                name = self._parse_id_var(any_token=False)
+                if name is None:
+                    self.raise_error("Expected a partition name")
+                return name
+
+            if (
+                self._prev.token_type == TokenType.PARTITION
+                and self._curr.token_type != TokenType.L_PAREN
+            ):
+                partitions = ensure_list(parse_partition_name())
+            else:
+                partitions = self._parse_wrapped_csv(parse_partition_name)
+        else:
+            self.raise_error("Expected AUTO, COMPLETE, or a partition list")
+
+        return self.expression(
+            exp.Refresh(this=this, kind="MATERIALIZED VIEW", method=method, partitions=partitions)
+        )
 
     def _parse_refresh_property(self) -> exp.RefreshTriggerProperty:
         method = self._parse_var(upper=True)

@@ -51,6 +51,7 @@ install-devc:
 		echo "Building sqlglotc (log: .sqlglotc-build.log)"; \
 		(cd sqlglotc && MYPYC_OPT=0 python setup.py build_ext --inplace -j $(NPROC)) > .sqlglotc-build.log 2>&1 || { \
 			status=$$?; \
+			tail -n 50 .sqlglotc-build.log >&2; \
 			echo "sqlglotc build failed. See .sqlglotc-build.log for details." >&2; \
 			exit $$status; \
 		}; \
@@ -63,6 +64,7 @@ install-devc-release: clean
 		echo "Building sqlglotc (log: .sqlglotc-build.log)"; \
 		(cd sqlglotc && python setup.py build_ext --inplace -j $(NPROC)) > .sqlglotc-build.log 2>&1 || { \
 			status=$$?; \
+			tail -n 50 .sqlglotc-build.log >&2; \
 			echo "sqlglotc build failed. See .sqlglotc-build.log for details." >&2; \
 			exit $$status; \
 		}; \

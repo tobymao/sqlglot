@@ -797,6 +797,14 @@ SELECT s.w AS w FROM (SELECT x.a AS a, ROW_NUMBER() OVER (ORDER BY x.a) AS w FRO
 SELECT s.w FROM (SELECT b, ROW_NUMBER() OVER (ORDER BY b) AS w FROM x) AS s JOIN y ON s.b = y.b;
 SELECT s.w AS w FROM (SELECT x.b AS b, ROW_NUMBER() OVER (ORDER BY x.b) AS w FROM x AS x) AS s JOIN y AS y ON s.b = y.b;
 
+# title: A correlated scalar subquery reads the row number from the derived table
+SELECT (SELECT q.rn FROM x AS u WHERE u.a = 1) AS n FROM (SELECT ROW_NUMBER() OVER (ORDER BY a) AS rn FROM x) AS q ORDER BY n;
+SELECT (SELECT q.rn AS rn FROM x AS u WHERE u.a = 1) AS n FROM (SELECT ROW_NUMBER() OVER (ORDER BY x.a) AS rn FROM x AS x) AS q ORDER BY n;
+
+# title: A correlated VALUES subquery reads the row number from the CTE
+WITH q AS (SELECT ROW_NUMBER() OVER () AS rn FROM x) SELECT (VALUES (q.rn)) AS n FROM q ORDER BY n;
+WITH q AS (SELECT ROW_NUMBER() OVER () AS rn FROM x AS x) SELECT (VALUES (q.rn)) AS n FROM q AS q ORDER BY n;
+
 # title: Numeric-literal projection referenced in ORDER BY is not merged into a positional ORDER BY
 # execute: false
 SELECT s.b FROM (SELECT 6 AS a, b FROM x) AS s ORDER BY s.a;

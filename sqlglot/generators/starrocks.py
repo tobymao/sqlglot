@@ -13,7 +13,7 @@ from sqlglot.dialects.dialect import (
     property_sql,
     var_map_sql,
 )
-from sqlglot.generator import Generator
+from sqlglot.generator import Generator, unsupported_args
 from sqlglot.generators.mysql import MySQLGenerator
 
 
@@ -105,6 +105,7 @@ class StarRocksGenerator(MySQLGenerator):
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
             if k not in (exp.DateDiff, exp.DateTrunc, exp.Pivot, exp.ToMap, exp.Trim)
+            and k not in exp.PERCENTILES
         },
         exp.ArgMax: rename_func("MAX_BY"),
         exp.ArgMin: rename_func("MIN_BY"),
@@ -381,9 +382,8 @@ class StarRocksGenerator(MySQLGenerator):
 
         return f"REFRESH{method}{kind}{starts}{every}"
 
-    def refresh_sql(self, expression: exp.Refresh) -> str:
-        this = self.sql(expression, "this")
-        kind = "" if isinstance(expression.this, exp.Literal) else f"{expression.text('kind')} "
+    @unsupported_args("method", "partitions")
+    def refresh_options(self, expression: exp.Refresh) -> str:
         partition_start = self.sql(expression, "partition_start")
         partition_end = self.sql(expression, "partition_end")
         partition = (
@@ -393,7 +393,7 @@ class StarRocksGenerator(MySQLGenerator):
         mode = self.sql(expression, "mode")
         mode = f" WITH {mode} MODE" if mode else ""
 
-        return f"REFRESH {kind}{this}{partition}{force}{mode}"
+        return f"{partition}{force}{mode}"
 
     def datediff_sql(self, expression: exp.DateDiff) -> str:
         # DATEDIFF compares only the date parts, whereas DATE_DIFF counts elapsed units

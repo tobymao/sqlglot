@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import typing as t
 
 from sqlglot import exp, transforms
@@ -15,8 +16,15 @@ from sqlglot.dialects.dialect import (
     week_unit_to_dow,
     weekstart_unit_to_str,
 )
+from sqlglot.generator import unsupported_args
 from sqlglot.generators.mysql import MySQLGenerator
 from sqlglot.optimizer.scope import find_in_scope
+
+
+_COMMENT_TEXT = {
+    "'": re.compile(r"(?:[^'\\]|\\[^']|'')*"),
+    '"': re.compile(r'(?:[^"\\]|\\[^"]|"")*'),
+}
 
 
 def _lag_lead_sql(self, expression: exp.Lag | exp.Lead) -> str:
@@ -75,6 +83,7 @@ class DorisGenerator(MySQLGenerator):
                 exp.JSONExtractScalar,
                 exp.TryCast,
             )
+            and k not in exp.PERCENTILES
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),
         exp.ApproxDistinct: approx_count_distinct_sql,
@@ -85,11 +94,17 @@ class DorisGenerator(MySQLGenerator):
         exp.ArrayLast: lambda self, e: self.func("ARRAY_LAST", e.expression, e.this),
         exp.ArrayToString: rename_func("ARRAY_JOIN"),
         exp.ArrayUniqueAgg: rename_func("COLLECT_SET"),
+        exp.CommentColumnConstraint: lambda self, e: (
+            f"COMMENT {self._comment_value_sql(e.this)}"
+            if e.this and e.this.meta_get("doris_modify_comment")
+            else f"COMMENT {self.sql(e.this)}"
+        ),
         exp.CurrentDate: lambda self, _: self.func("CURRENT_DATE"),
         exp.CurrentTimestamp: lambda self, _: self.func("NOW"),
         exp.DateTrunc: lambda self, e: self.func(
             "DATE_TRUNC", e.this, weekstart_unit_to_str(self, e)
         ),
+        exp.DayOfWeekIso: lambda self, e: self.sql(exp.paren(exp.func("WEEKDAY", e.this) + 1)),
         exp.EuclideanDistance: rename_func("L2_DISTANCE"),
         exp.GroupConcat: lambda self, e: groupconcat_sql(
             self, e, func_name="GROUP_CONCAT", within_group=False
@@ -101,7 +116,6 @@ class DorisGenerator(MySQLGenerator):
         exp.Quantile: rename_func("PERCENTILE"),
         exp.RegexpLike: rename_func("REGEXP"),
         exp.RegexpSplit: rename_func("SPLIT_BY_STRING"),
-        exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
         exp.Select: transforms.preprocess(
             [
                 transforms.eliminate_distinct_on,
@@ -619,6 +633,48 @@ class DorisGenerator(MySQLGenerator):
             expression.set("side", "LEFT")
         return super().join_sql(expression, join_op=join_op)
 
+    def comment_sql(self, expression: exp.Comment) -> str:
+        self._warn_unsupported_arg(expression, "exists")
+        self._warn_unsupported_arg(expression, "materialized")
+        kind = expression.text("kind").upper()
+        target = expression.this
+        if kind == "TABLE":
+            table = self.sql(target)
+            column = ""
+        elif kind == "COLUMN" and isinstance(target, exp.Column) and target.table:
+            table = ".".join(self.sql(part) for part in target.parts[:-1])
+            column = f" COLUMN {self.sql(target, 'this')}"
+        else:
+            return super().comment_sql(expression)
+
+        comment = self._comment_value_sql(expression.expression, column=kind == "COLUMN")
+        return f"ALTER TABLE {table}{self.sep()}MODIFY{column} COMMENT {comment}"
+
+    def schemacommentproperty_sql(self, expression: exp.SchemaCommentProperty) -> str:
+        if isinstance(expression.parent, exp.Alter):
+            return f"MODIFY COMMENT {self._comment_value_sql(expression.this)}"
+        return self.naked_property(expression)
+
+    def _comment_value_sql(self, value: exp.Expr | None, column: bool = False) -> str:
+        if isinstance(value, exp.Literal) and value.is_string:
+            # Adding escapes would change the stored text. The delimiter must work
+            # both with and without backslash escapes enabled.
+            text = value.this
+            source = value.meta_get("doris_modify_comment")
+            if source and source[0] == text:
+                literal = source[1]
+                text = literal[1:-1]
+                double_quoted = literal.startswith('"') and ("'" in text or '"' in text)
+            else:
+                double_quoted = "'" in text
+            for quote in ('"', "'") if double_quoted else ("'", '"'):
+                if _COMMENT_TEXT[quote].fullmatch(text):
+                    if column and ("\\" in text or quote in text):
+                        self.unsupported("Doris versions differ on escapes in column comments")
+                    return f"{quote}{self._replace_line_breaks(text)}{quote}"
+            self.unsupported("Cannot preserve the comment text in Doris MODIFY COMMENT")
+        return self.sql(value)
+
     def filter_sql(self, expression: exp.Filter) -> str:
         agg = expression.this
         arg = agg.this
@@ -645,6 +701,16 @@ class DorisGenerator(MySQLGenerator):
         distinct = isinstance(cond, exp.Distinct)
         arg = exp.If(this=cond.expressions[0] if distinct else cond, true=exp.Literal.number(1))
         return self.func("COUNT", exp.Distinct(expressions=[arg]) if distinct else arg)
+
+    @unsupported_args("accuracy", "error_tolerance")
+    def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
+        weight = expression.args.get("weight")
+        return self.func(
+            "PERCENTILE_APPROX_WEIGHTED" if weight else "PERCENTILE_APPROX",
+            expression.this,
+            weight,
+            expression.args["quantile"],
+        )
 
     def jsonextractscalar_sql(self, expression: exp.JSONExtractScalar) -> str:
         value = self.func("GET_JSON_STRING", expression.this, expression.expression)
@@ -698,6 +764,16 @@ class DorisGenerator(MySQLGenerator):
             self.unsupported("TIMESTAMPTZ requires Doris 4.0.3 or later")
             expression = expression.copy()
             expression.set("this", exp.DType.DATETIME)
+        elif expression.is_type(exp.DType.STRUCT):
+            expression.set(
+                "expressions",
+                [
+                    exp.ColumnDef(this=exp.to_identifier(f"col{i}"), kind=field)
+                    if isinstance(field, exp.DataType)
+                    else field
+                    for i, field in enumerate(expression.expressions, 1)
+                ],
+            )
         return super().datatype_sql(expression)
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
@@ -793,6 +869,20 @@ class DorisGenerator(MySQLGenerator):
         if isinstance(this, exp.Schema):
             return f"PARTITION BY ({self.expressions(this, flat=True)})"
         return f"PARTITION BY ({self.sql(this)})"
+
+    @unsupported_args("partition_start", "partition_end", "force", "mode")
+    def refresh_options(self, expression: exp.Refresh) -> str:
+        if expression.text("kind") != "MATERIALIZED VIEW":
+            return ""
+        if partitions := self.expressions(expression, key="partitions", flat=True):
+            return f" PARTITIONS({partitions})"
+        if method := expression.text("method"):
+            return f" {method}"
+
+        self.unsupported(
+            "Doris requires a refresh method or partition list for a materialized view"
+        )
+        return " AUTO"
 
     def table_sql(self, expression: exp.Table, sep: str = " AS ") -> str:
         """Override table_sql to avoid AS keyword in UPDATE and DELETE statements."""

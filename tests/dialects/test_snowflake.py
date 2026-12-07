@@ -6183,6 +6183,23 @@ MATCH_RECOGNIZE (
         self.assertTrue(ast.args["restrict"])
         self.validate_identity("DROP ICEBERG TABLE IF EXISTS t RESTRICT")
 
+    def test_show_indexes(self):
+        ast = self.validate_identity("SHOW INDEXES")
+        self.assertIsInstance(ast, exp.Show)
+        self.assertEqual(ast.this, "INDEXES")
+
+        ast = self.validate_identity(
+            "SHOW TERSE INDEXES LIKE 'SYS%' IN ACCOUNT STARTS WITH 'SYS_' LIMIT 10 FROM 'SYS_A'"
+        )
+        self.assertTrue(ast.args["terse"])
+
+        self.validate_identity("SHOW INDEXES IN DATABASE SNOWFLAKE")
+        self.validate_identity("SHOW INDEXES IN SCHEMA SNOWFLAKE.INFORMATION_SCHEMA")
+        self.validate_identity("SHOW INDEXES IN TABLE SNOWFLAKE.INFORMATION_SCHEMA.TABLES")
+        self.validate_identity("SHOW INDEXES IN TABLE")
+        self.validate_identity("SHOW INDEXES IN TABLE STARTS WITH 'SYS_' LIMIT 10")
+        self.validate_identity("SHOW INDEXES IN TABLE LIMIT 10")
+
     def test_show_primary_keys(self):
         self.validate_identity("SHOW PRIMARY KEYS")
         self.validate_identity("SHOW PRIMARY KEYS IN ACCOUNT")

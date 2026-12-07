@@ -16,6 +16,7 @@ class RisingWave(Postgres):
         exp.Neg: {"annotator": annotate_negated_literal},
     }
     NORMALIZE_NOT_NULL = True
+    NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = False
     EXTRACT_DECIMAL_MIN_VERSION = (0,)
 
     REQUIRES_PARENTHESIZED_STRUCT_ACCESS = True

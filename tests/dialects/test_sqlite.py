@@ -214,8 +214,13 @@ class TestSQLite(Validator):
             "DATE(d, (n * 7) || ' DAY')",
             read={"mysql": "DATE_ADD(d, INTERVAL n WEEK)"},
         )
-        connection = sqlite3.connect(":memory:")
-        try:
+        with closing(sqlite3.connect(":memory:")) as connection:
+
+            def execute(source):
+                query = annotate_types(parse_one(source, read="mysql"), dialect="mysql")
+                sql = query.sql("sqlite", unsupported_level=ErrorLevel.RAISE)
+                return connection.execute(sql).fetchone()[0]
+
             for operation, amount, expected in (
                 ("ADD", "2", "2024-01-15"),
                 ("SUB", "2", "2023-12-18"),
@@ -224,23 +229,21 @@ class TestSQLite(Validator):
                 ("ADD", "0", "2024-01-01"),
             ):
                 with self.subTest(operation=operation, amount=amount):
-                    source = f"SELECT DATE_{operation}('2024-01-01', INTERVAL {amount} WEEK)"
-                    sql = parse_one(source, read="mysql").sql("sqlite")
-                    self.assertEqual(connection.execute(sql).fetchone()[0], expected)
+                    source = f"SELECT DATE_{operation}(DATE '2024-01-01', INTERVAL {amount} WEEK)"
+                    self.assertEqual(execute(source), expected)
 
             for operation, expected in (("ADD", "2024-01-15"), ("SUB", "2023-12-18")):
-                source = f"SELECT DATE_{operation}(d, INTERVAL n WEEK) FROM (SELECT '2024-01-01' AS d, 2 AS n) AS t"
-                sql = parse_one(source, read="mysql").sql("sqlite")
-                self.assertEqual(connection.execute(sql).fetchone()[0], expected)
+                source = (
+                    f"SELECT DATE_{operation}(t.d, INTERVAL t.n WEEK) "
+                    "FROM (SELECT DATE '2024-01-01' AS d, 2 AS n) AS t"
+                )
+                self.assertEqual(execute(source), expected)
             source = (
-                "SELECT DATE_ADD('2024-01-01', INTERVAL (n + 1) WEEK) FROM (SELECT 1 AS n) AS t"
+                "SELECT DATE_ADD(DATE '2024-01-01', INTERVAL (n + 1) WEEK) "
+                "FROM (SELECT 1 AS n) AS t"
             )
-            sql = parse_one(source, read="mysql").sql("sqlite")
-            self.assertEqual(connection.execute(sql).fetchone()[0], "2024-01-15")
-            sql = parse_one("SELECT DATE_ADD(NULL, INTERVAL 2 WEEK)", read="mysql").sql("sqlite")
-            self.assertIsNone(connection.execute(sql).fetchone()[0])
-        finally:
-            connection.close()
+            self.assertEqual(execute(source), "2024-01-15")
+            self.assertIsNone(execute("SELECT DATE_ADD(CAST(NULL AS DATE), INTERVAL 2 WEEK)"))
 
     def test_random(self):
         unit = "(CAST(RANDOM() & 9007199254740991 AS REAL) / 9007199254740992)"
@@ -450,7 +453,6 @@ class TestSQLite(Validator):
                     "2024-01-16 00:00:00",
                 ),
                 ("mysql", "SELECT CAST('2024-01-15' AS DATE) + INTERVAL 1 DAY", "2024-01-16"),
-                ("mysql", "SELECT CAST('2024-01-15' AS DATE) - INTERVAL 1 MONTH", "2023-12-15"),
                 (
                     "duckdb",
                     "SELECT INTERVAL 1 DAY + CAST('2024-01-15' AS DATE)",
@@ -542,6 +544,7 @@ class TestSQLite(Validator):
                     "2024-02-29 12:34:56",
                 ),
                 ("mysql", "SELECT DATE_ADD(DATE '2024-01-31', INTERVAL 1 QUARTER)", "2024-04-30"),
+                ("mysql", "SELECT DATE '2024-03-31' - INTERVAL 1 MONTH", "2024-02-29"),
                 (
                     "mysql",
                     "SELECT DATE_SUB(t.d, INTERVAL t.n QUARTER) "
@@ -556,13 +559,13 @@ class TestSQLite(Validator):
                     self.assertEqual(connection.execute(generated).fetchone(), (expected,))
 
     def test_month_end_interval_before_sqlite_3_46(self):
-        expression = parse_one("SELECT d - INTERVAL 1 MONTH FROM t", read="mysql")
-        with self.assertRaises(UnsupportedError):
+        expression = parse_one("SELECT DATE '2024-01-15' - INTERVAL 1 MONTH", read="mysql")
+        with self.assertRaisesRegex(UnsupportedError, "Clamping month-end"):
             expression.sql("sqlite, version=3.45", unsupported_level=ErrorLevel.RAISE)
-        self.assertEqual(
-            expression.sql("sqlite, version=3.45", unsupported_level=ErrorLevel.IGNORE),
-            "SELECT DATE(d, '-1 MONTH') FROM t",
-        )
+        sql = expression.sql("sqlite, version=3.45", unsupported_level=ErrorLevel.IGNORE)
+        self.assertEqual(sql, "SELECT DATE(DATE('2024-01-15'), '-1 MONTH')")
+        with closing(sqlite3.connect(":memory:")) as connection:
+            self.assertEqual(connection.execute(sql).fetchone(), ("2023-12-15",))
 
     def test_interval_arithmetic_unknown_type(self):
         for sql in (

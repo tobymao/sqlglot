@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from sqlglot.expressions.core import Expression, Func, AggFunc
-
+from sqlglot.expressions.core import AggFunc, Expression, Func
 
 # Trigonometric
 
@@ -201,6 +200,13 @@ class Sqrt(Expression, Func):
 class Trunc(Expression, Func):
     arg_types = {"this": True, "decimals": False, "fractions_supported": False}
     _sql_names = ["TRUNC", "TRUNCATE"]
+
+
+# IEEE 754 arithmetic
+
+
+class IeeeDivide(Expression, Func):
+    arg_types = {"this": True, "expression": True}
 
 
 # Safe arithmetic

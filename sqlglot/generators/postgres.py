@@ -539,6 +539,20 @@ class PostgresGenerator(generator.Generator):
             exp.Literal.string("hex"),
         )
 
+    def encode_sql(self, expression: exp.Encode) -> str:
+        charset = expression.args.get("charset")
+        # PostgreSQL ENCODE takes a binary output format. CONVERT_TO encodes text as bytes.
+        if charset and charset.is_string and charset.name.lower() in ("utf-8", "utf8"):
+            return self.func("CONVERT_TO", expression.this, charset)
+        return self.function_fallback_sql(expression)
+
+    @unsupported_args("case")
+    def hex_sql(self, expression: exp.Hex) -> str:
+        digest = expression.this.unnest()
+        if isinstance(digest, exp.MD5Digest) and not digest.expressions:
+            return self.func("UPPER", self.func("MD5", digest.this))
+        return super().hex_sql(expression)
+
     def jsonobjectagg_sql(self, expression: exp.JSONObjectAgg) -> str:
         args = expression.expressions
         pair = args[0] if len(args) == 1 else None

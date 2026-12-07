@@ -126,6 +126,14 @@ class TestDoris(Validator):
 
     def test_struct(self):
         self.validate_identity("CREATE TABLE t (id INT, s STRUCT<a: INT, b: STRUCT<c: STRING>>)")
+        self.validate_all(
+            "SELECT CAST(STRUCT('a', 1) AS STRUCT<col1: STRING, col2: BIGINT>)",
+            read={"clickhouse": "SELECT CAST(tuple('a', 1) AS Tuple(String, Int64))"},
+        )
+        self.validate_all(
+            "CREATE TABLE t (id INT, s STRUCT<n: BIGINT, v: STRUCT<col1: STRING>>)",
+            read={"clickhouse": "CREATE TABLE t (id Int32, s Tuple(n Int64, v Tuple(String)))"},
+        )
         self.validate_identity("SELECT STRUCT(1, 'x')")
         self.validate_all(
             "SELECT NAMED_STRUCT('a', 1, 'spaced key', 'x')",

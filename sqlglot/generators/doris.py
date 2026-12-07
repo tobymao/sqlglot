@@ -710,6 +710,16 @@ class DorisGenerator(MySQLGenerator):
             self.unsupported("TIMESTAMPTZ requires Doris 4.0.3 or later")
             expression = expression.copy()
             expression.set("this", exp.DType.DATETIME)
+        elif expression.is_type(exp.DType.STRUCT):
+            expression.set(
+                "expressions",
+                [
+                    exp.ColumnDef(this=exp.to_identifier(f"col{i}"), kind=field)
+                    if isinstance(field, exp.DataType)
+                    else field
+                    for i, field in enumerate(expression.expressions, 1)
+                ],
+            )
         return super().datatype_sql(expression)
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:

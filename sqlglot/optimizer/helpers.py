@@ -3,9 +3,50 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope, walk_in_scope
+from sqlglot.optimizer.scope import Scope, find_all_in_scope, find_in_scope, walk_in_scope
+
+if t.TYPE_CHECKING:
+    from collections.abc import Iterable
 
 WINDOW_HAS_AGGREGATE = "window_has_aggregate"
+
+# The args of a MATCH_RECOGNIZE that are not part of its body: the input relation and what
+# follows the closing parenthesis
+MATCH_RECOGNIZE_OUTER_ARGS = ("this", "alias", "sample", "joins")
+
+
+def in_match_recognize_body(node: exp.Expr) -> bool:
+    """
+    Whether `node` is in the body of a MATCH_RECOGNIZE, which the optimizer leaves as written.
+
+    For example, in `t MATCH_RECOGNIZE (PARTITION BY k DEFINE a AS a.v > 0) AS m` the body is
+    what the parentheses hold. A query nested in the body is not part of it.
+    """
+    parent = node.parent
+    while parent and not isinstance(parent, (exp.MatchRecognize, exp.Query)):
+        node = parent
+        parent = node.parent
+
+    return isinstance(parent, exp.MatchRecognize) and node.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
+
+
+def match_recognize_body_identifiers(match: exp.MatchRecognize) -> set[int]:
+    """The ids of the identifiers in the body of `match`, without those of nested queries."""
+    return {
+        id(identifier)
+        for part in match.iter_expressions()
+        if part.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
+        for identifier in find_all_in_scope(part, exp.Identifier)
+    }
+
+
+def has_match_recognize(scopes: Iterable[Scope]) -> bool:
+    """
+    Whether a statement has a MATCH_RECOGNIZE. The rules that move, prune or rename columns
+    skip such a statement, because the columns in the body of the clause are not qualified,
+    e.g. `SUM(v)` in MEASURES would be taken for the `v` of any other source.
+    """
+    return any(scope.is_match_recognize for scope in scopes)
 
 
 def is_table_pseudocolumn(column: exp.Column, names: set[str]) -> bool:

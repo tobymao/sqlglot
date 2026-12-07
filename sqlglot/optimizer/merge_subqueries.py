@@ -9,6 +9,7 @@ from sqlglot import expressions as exp
 from sqlglot.helper import find_new_name, seq_get
 from sqlglot.optimizer.helpers import (
     has_implicit_grouping,
+    has_match_recognize,
     is_implicit_group_by_all,
     projection_has_aggregate,
 )
@@ -106,6 +107,8 @@ def merge_subqueries(
     # doesn't mutate the AST; if it does, the scopes it was given are no longer valid, so the
     # scope tree needs to be rebuilt before merge_derived_tables runs.
     scopes = traverse_scope(expression)
+    if has_match_recognize(scopes):
+        return expression
 
     copy_budget = CopyBudget(
         expression, max_copy_factor=max_copy_factor, min_copy_budget=min_copy_budget

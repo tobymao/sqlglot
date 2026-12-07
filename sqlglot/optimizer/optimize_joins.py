@@ -20,7 +20,7 @@ def optimize_joins(expression: E) -> E:
     for select in expression.find_all(exp.Select):
         joins: list[exp.Join] = select.args.get("joins", [])
 
-        if not _is_reorderable(joins):
+        if not _is_reorderable(joins) or _star_follows_join_order(select, expression):
             continue
 
         references: dict[str, list[exp.Join]] = {}
@@ -72,7 +72,7 @@ def reorder_joins(expression: E) -> E:
             raise OptimizeError("FROM clause without parent expression")
         joins: list[exp.Join] = parent.args.get("joins", [])
 
-        if not _is_reorderable(joins):
+        if not _is_reorderable(joins) or _star_follows_join_order(parent, expression):
             continue
 
         joins_by_name = {join.alias_or_name: join for join in joins}
@@ -117,6 +117,15 @@ def normalize(expression: E) -> E:
             if not join.args.get("on") and not join.args.get("using"):
                 join.set("on", exp.true())
     return expression
+
+
+def _star_follows_join_order(select: exp.Expr, expression: exp.Expr) -> bool:
+    # A star that qualify couldn't expand selects the columns of the sources in the order they
+    # are joined. It is left for a MATCH_RECOGNIZE whose output columns aren't all known, e.g.
+    # SELECT * FROM x CROSS JOIN y JOIN t MATCH_RECOGNIZE (...) AS m ON x.a = m.a AND y.b = m.b
+    return any(isinstance(e, exp.Star) for e in select.expressions) and bool(
+        expression.find(exp.MatchRecognize)
+    )
 
 
 def other_table_names(join: exp.Join) -> set[str]:

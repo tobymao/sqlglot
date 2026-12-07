@@ -354,3 +354,29 @@ SELECT _1.id FROM c.db.deal AS _0, JSONB_TO_RECORDSET(CAST(_0.type AS JSONB)) AS
 # dialect: bigquery
 CREATE TEMPORARY FUNCTION f() RETURNS STRING AS ((((SELECT 'foo'))));
 CREATE TEMPORARY FUNCTION c.db.f() RETURNS STRING AS ((SELECT 'foo'));
+
+# title: MATCH_RECOGNIZE without an alias
+# dialect: trino
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0);
+SELECT * FROM c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0;
+
+# title: Two MATCH_RECOGNIZE without an alias
+# dialect: trino
+SELECT * FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0)) CROSS JOIN (y MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0));
+SELECT * FROM (c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0) CROSS JOIN (c.db.y AS y MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _1);
+
+# title: MATCH_RECOGNIZE without an alias next to a source named like a generated alias
+# dialect: trino
+SELECT * FROM y AS _0 CROSS JOIN x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0);
+SELECT * FROM c.db.y AS _0 CROSS JOIN c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0_2;
+
+# title: Aliases are kept with canonicalize_table_aliases when there is a MATCH_RECOGNIZE
+# dialect: trino
+# canonicalize_table_aliases: true
+SELECT m.total, t.c FROM x AS s MATCH_RECOGNIZE (PARTITION BY s.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m JOIN y AS t ON m.a = t.b;
+SELECT m.total, t.c FROM c.db.x AS s MATCH_RECOGNIZE (PARTITION BY s.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m JOIN c.db.y AS t ON m.a = t.b;
+
+# title: Alias generated for a MATCH_RECOGNIZE is not one that qualifies a column
+# dialect: trino
+SELECT (SELECT COUNT(*) FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) WHERE _0.b < total) AS seen FROM y AS _0;
+SELECT (SELECT COUNT(*) FROM c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0_2 WHERE _0.b < total) AS seen FROM c.db.y AS _0;

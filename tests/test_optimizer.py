@@ -1007,6 +1007,19 @@ class TestOptimizer(unittest.TestCase):
             "WITH `cte` AS (SELECT `base_table`.`id` AS `id`, `base_table`.`items` AS `items` FROM `base_table` AS `base_table`) SELECT (SELECT SUM(`item`.`price`) AS `_col_0` FROM UNNEST(`cte`.`items`) AS `item` WHERE `category` = 'electronics') AS `electronics_total` FROM `cte` AS `cte`",
         )
 
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one(
+                    'SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) AS m',
+                    dialect="snowflake",
+                ),
+                schema=self.schema,
+                dialect="snowflake",
+                quote_identifiers=False,
+            ).sql(dialect="snowflake"),
+            'SELECT M.A AS A, "M"."MiXeD" AS "MiXeD" FROM X AS X MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) M',
+        )
+
         self.check_file(
             "qualify_columns",
             qualify_columns,
@@ -4544,6 +4557,15 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertEqual(addition.type.this, exp.DataType.Type.FLOAT)
         self.assertEqual(addition.this.type.this, exp.DataType.Type.INT)
         self.assertEqual(addition.expression.type.this, exp.DataType.Type.FLOAT)
+
+        expression = annotate_types(
+            parse_one(
+                "SELECT m.total AS total FROM (SELECT 'x' AS total, 1 AS v) AS s MATCH_RECOGNIZE (ORDER BY v MEASURES SUM(v) AS total PATTERN (p+) DEFINE p AS TRUE) AS m",
+                dialect="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(expression.expressions[0].type.this, exp.DataType.Type.UNKNOWN)
 
     def test_cte_column_annotation(self):
         schema = {"x": {"cola": "CHAR"}, "y": {"colb": "TEXT", "colc": "BOOLEAN"}}

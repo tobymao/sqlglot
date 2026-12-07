@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import expressions as exp
+from sqlglot.optimizer.helpers import has_match_recognize
 from sqlglot.optimizer.normalize import normalized
 from sqlglot.optimizer.scope import Scope, find_in_scope, traverse_scope
 
@@ -29,7 +30,11 @@ def eliminate_joins(expression: E) -> E:
     Returns:
         The optimized expression
     """
-    for scope in traverse_scope(expression):
+    scopes = traverse_scope(expression)
+    if has_match_recognize(scopes):
+        return expression
+
+    for scope in scopes:
         joins: list[exp.Join] = scope.expression.args.get("joins", [])
         if not joins:
             continue

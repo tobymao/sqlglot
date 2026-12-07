@@ -4,7 +4,8 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
-from sqlglot.helper import name_sequence, seq_get, ensure_list
+from sqlglot.helper import find_new_name, name_sequence, seq_get, ensure_list
+from sqlglot.optimizer.helpers import has_match_recognize
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
@@ -42,7 +43,8 @@ def qualify_tables(
         on_qualify: Callback after a table has been qualified.
         dialect: The dialect to parse catalog and schema into.
         canonicalize_table_aliases: Whether to use canonical aliases (_0, _1, ...) for all sources
-            instead of preserving table names. Defaults to False.
+            instead of preserving table names. Defaults to False. It has no effect on a statement
+            that has a MATCH_RECOGNIZE.
 
     Returns:
         The qualified expression.
@@ -114,6 +116,10 @@ def qualify_tables(
     while any([_expand_join_construct(d) for scope in scopes for d in scope.derived_tables]):
         scopes = traverse_scope(expression)
 
+    # The body of a MATCH_RECOGNIZE is left as written, and it can name its input by alias,
+    # e.g. the t of t MATCH_RECOGNIZE (PARTITION BY t.k ...), so the aliases are kept as well
+    canonicalize_table_aliases = canonicalize_table_aliases and not has_match_recognize(scopes)
+
     for scope in scopes:
         parent = scope.parent
         local_columns = scope.local_columns
@@ -147,6 +153,30 @@ def qualify_tables(
             _set_alias(derived_table, canonical_aliases, scope=scope)
             if pivot := seq_get(derived_table.args.get("pivots") or [], -1):
                 _set_alias(pivot, canonical_aliases)
+
+        for table_scope in scope.table_scopes:
+            match = table_scope.expression
+            if not table_scope.is_match_recognize or match.alias:
+                continue
+
+            if dialect.MATCH_RECOGNIZE_KEEPS_INPUT_NAMES:
+                # In SELECT t.k FROM t MATCH_RECOGNIZE (...), t.k reads the output of the clause,
+                # and an alias on the clause would make the name t unknown
+                input_names = {name for name, _ in table_scope.references}
+                if any(c.text("table") in input_names for c in (*scope.columns, *scope.stars)):
+                    continue
+
+            # The alias must not be a name that a column of this query is qualified with, e.g. _0 in
+            # SELECT (SELECT COUNT(*) FROM t MATCH_RECOGNIZE (...) WHERE _0.b < n) FROM u AS _0
+            _set_alias(
+                match,
+                canonical_aliases,
+                target_alias=find_new_name(
+                    {*scope.sources, *(column.table for column in scope.columns)},
+                    next_alias_name(),
+                ),
+                scope=scope,
+            )
 
         table_aliases = {}
 
@@ -258,21 +288,21 @@ def qualify_tables(
 
 
 def _expand_join_construct(derived_table: exp.Subquery) -> bool:
-    # Expands e.g. ((a JOIN b) JOIN c) AS j into a SELECT *, collecting the joins of every
-    # unaliased wrapper
+    # Expands e.g. ((a JOIN b) JOIN c) AS j or (t MATCH_RECOGNIZE (...) AS m) AS j into a
+    # SELECT *, collecting the joins of every unaliased wrapper
     source = derived_table.this
     joins: list[exp.Expr] = []
-    while isinstance(source, (exp.Subquery, exp.Table)):
+    while isinstance(source, (exp.Subquery, exp.Table, exp.MatchRecognize)):
         joins[:0] = source.args.get("joins") or []
         if (
-            isinstance(source, exp.Table)
+            not isinstance(source, exp.Subquery)
             or source.alias
-            or not isinstance(source.this, (exp.Subquery, exp.Table))
+            or not isinstance(source.this, (exp.Subquery, exp.Table, exp.MatchRecognize))
         ):
             break
         source = source.this
 
-    if isinstance(source, exp.Table) or joins:
+    if isinstance(source, (exp.Table, exp.MatchRecognize)) or joins:
         source.set("joins", None)
         derived_table.this.replace(exp.select("*").from_(source.copy(), copy=False))
         derived_table.this.set("joins", joins or None)

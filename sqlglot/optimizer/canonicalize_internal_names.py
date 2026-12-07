@@ -4,6 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.helper import name_sequence
+from sqlglot.optimizer.helpers import has_match_recognize
 from sqlglot.optimizer.scope import Scope, find_all_in_scope, traverse_scope
 
 if t.TYPE_CHECKING:
@@ -69,7 +70,11 @@ def canonicalize_internal_names(expression: E) -> E:
     # Snapshot declarations before a correlated reference can rename them.
     udtf_aliases: dict[int, set[str]] = {}
 
-    for scope in traverse_scope(expression):
+    scopes = traverse_scope(expression)
+    if has_match_recognize(scopes):
+        return expression
+
+    for scope in scopes:
         scope_expr = scope.expression
         is_output_scope = id(scope_expr) in output_scope_exprs
 

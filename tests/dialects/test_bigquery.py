@@ -4902,6 +4902,14 @@ OPTIONS (
             },
         )
 
+    def test_match_recognize(self):
+        self.validate_identity(
+            "SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY ts MEASURES SUM(v) AS total, MIN(MATCH_NUMBER()) AS n AFTER MATCH SKIP PAST LAST ROW PATTERN (a b+) DEFINE a AS v > 0, b AS v > PREV(v)) AS m",
+            "SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY ts MEASURES SUM(v) AS total, MIN(MATCH_NUMBER()) AS n AFTER MATCH SKIP PAST LAST ROW PATTERN (a b+) DEFINE a AS v > 0, b AS v > PREV(v)) m",
+        )
+        self.validate_identity("SELECT `match_recognize` FROM t")
+        self.validate_identity("SELECT t.match_recognize FROM t")
+
     def test_pseudocolumns(self):
         schema = {
             "t": {

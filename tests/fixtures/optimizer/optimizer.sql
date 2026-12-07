@@ -1771,3 +1771,154 @@ ORDER BY
   "y"."b",
   "z"."b",
   "w"."c";
+
+# title: Databricks input names after two MATCH_RECOGNIZE without an alias
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a AS k FROM x), u AS (SELECT b AS j FROM y) SELECT t.k, u.j FROM (t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) CROSS JOIN (u MATCH_RECOGNIZE (PARTITION BY j ORDER BY j MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE));
+WITH `t` AS (
+  SELECT
+    `x`.`a` AS `k`
+  FROM `x` AS `x`
+), `u` AS (
+  SELECT
+    `y`.`b` AS `j`
+  FROM `y` AS `y`
+)
+SELECT
+  `t`.`k`,
+  `u`.`j`
+FROM (
+  `t`
+  MATCH_RECOGNIZE (
+    PARTITION BY k
+    ORDER BY
+      k
+    MEASURES
+      MATCH_NUMBER() AS n
+    PATTERN (p)
+    DEFINE
+      p AS TRUE
+  )
+)
+CROSS JOIN (
+  `u`
+  MATCH_RECOGNIZE (
+    PARTITION BY j
+    ORDER BY
+      j
+    MEASURES
+      MATCH_NUMBER() AS n
+    PATTERN (p)
+    DEFINE
+      p AS TRUE
+  )
+);
+
+# title: Join order is kept for a star over a MATCH_RECOGNIZE
+# dialect: trino
+# execute: false
+SELECT * FROM x CROSS JOIN y JOIN z MATCH_RECOGNIZE (PARTITION BY c ORDER BY c, a MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m ON x.a = m.a AND y.b = m.a JOIN y AS k ON k.b = x.a;
+SELECT
+  *
+FROM "x" AS "x"
+CROSS JOIN "y" AS "y"
+JOIN "z" AS "z"
+MATCH_RECOGNIZE (
+  PARTITION BY c
+  ORDER BY
+    c,
+    a
+  MEASURES
+    MATCH_NUMBER() AS n
+  ALL ROWS PER MATCH
+  PATTERN (p)
+  DEFINE
+    p AS TRUE
+) "m"
+  ON "m"."a" = "x"."a" AND "m"."a" = "y"."b"
+JOIN "y" AS "k"
+  ON "k"."b" = "x"."a";
+
+# title: Statement with a correlated MATCH_RECOGNIZE is left in place
+# dialect: bigquery
+# execute: false
+SELECT d.cutoff FROM (SELECT y.b AS v, y.c AS cutoff FROM y) AS d WHERE EXISTS (SELECT 1 FROM (SELECT total FROM (SELECT x.a AS k, x.b AS v FROM x) MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES SUM(v) AS total PATTERN (a+) DEFINE a AS v > d.cutoff)) AS s WHERE s.total > 0);
+SELECT
+  `d`.`cutoff` AS `cutoff`
+FROM (
+  SELECT
+    `y`.`b` AS `v`,
+    `y`.`c` AS `cutoff`
+  FROM `y` AS `y`
+) AS `d`
+WHERE
+  EXISTS(
+    SELECT
+      1 AS `1`
+    FROM (
+      SELECT
+        `_1`.`total` AS `total`
+      FROM (
+        SELECT
+          `x`.`a` AS `k`,
+          `x`.`b` AS `v`
+        FROM `x` AS `x`
+      ) AS `_0`
+      MATCH_RECOGNIZE (
+        PARTITION BY k
+        ORDER BY
+          v
+        MEASURES
+          SUM(v) AS total
+        PATTERN (a+)
+        DEFINE
+          a AS v > d.cutoff
+      ) `_1`
+    ) AS `s`
+    WHERE
+      `s`.`total` > 0
+  );
+
+# title: MATCH_RECOGNIZE body is left as written
+# dialect: trino
+# execute: false
+SELECT m.b FROM y MATCH_RECOGNIZE (PARTITION BY b ORDER BY c ASC MEASURES SUM(c + (1 + 1)) AS total PATTERN (p+) DEFINE p AS (c > 0 AND c < 4) OR c = 7) AS m WHERE (m.b = 1 AND m.total > 2) OR EXISTS (SELECT 1 FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (q+) DEFINE q AS b BETWEEN 1 AND 3) AS n WHERE n.total > m.b + (1 + 1));
+SELECT
+  "m"."b" AS "b"
+FROM "y" AS "y"
+MATCH_RECOGNIZE (
+  PARTITION BY b
+  ORDER BY
+    c ASC
+  MEASURES
+    SUM(c + (
+      1 + 1
+    )) AS total
+  PATTERN (p+)
+  DEFINE
+    p AS (
+      c > 0 AND c < 4
+    ) OR c = 7
+) "m"
+WHERE
+  (
+    "m"."b" = 1 AND "m"."total" > 2
+  )
+  OR EXISTS(
+    SELECT
+      1 AS "1"
+    FROM "x" AS "x"
+    MATCH_RECOGNIZE (
+      PARTITION BY a
+      ORDER BY
+        b
+      MEASURES
+        SUM(b) AS total
+      PATTERN (q+)
+      DEFINE
+        q AS b BETWEEN 1 AND 3
+    ) "n"
+    WHERE
+      "n"."total" > "m"."b" + 2
+  );

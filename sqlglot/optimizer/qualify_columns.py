@@ -10,7 +10,11 @@ from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, Usin
 from sqlglot.errors import OptimizeError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
+from sqlglot.optimizer.helpers import (
+    is_implicit_group_by_all,
+    is_table_pseudocolumn,
+    match_recognize_body_identifiers,
+)
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
     Scope,
@@ -79,6 +83,9 @@ def qualify_columns(
     unannotated_scopes: list[Scope] = []
 
     for scope in traverse_scope(expression):
+        if scope.is_match_recognize or _reads_match_recognize_input(scope):
+            continue
+
         if dialect.PREFER_CTE_ALIAS_COLUMN:
             pushdown_cte_alias_columns(scope)
 
@@ -158,7 +165,7 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     """Raise an `OptimizeError` if any columns aren't qualified"""
     all_unqualified_columns = []
     for scope in traverse_scope(expression):
-        if isinstance(scope.expression, exp.Select):
+        if isinstance(scope.expression, exp.Select) and not _reads_match_recognize_input(scope):
             unqualified_columns = scope.unqualified_columns
 
             if scope.external_columns and not scope.is_correlated_subquery and not scope.pivots:
@@ -197,6 +204,14 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
         raise OptimizeError(error_msg)
 
     return expression
+
+
+def _reads_match_recognize_input(scope: Scope) -> bool:
+    # In Databricks, SELECT t.k, t.* FROM t MATCH_RECOGNIZE (...) reads the output of the
+    # clause through the name of its input. Such a clause is given no alias, and the columns
+    # of the query that selects from it are left as written
+    source = scope.sources.get("")
+    return isinstance(source, Scope) and source.is_match_recognize
 
 
 def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
@@ -1504,7 +1519,8 @@ def _expand_stars(
                 else:
                     quoted = name in quoted_columns or (
                         # if it has characters that the dialect would have changed, infer that it was quoted.
-                        isinstance(source, exp.Table) and dialect.case_sensitive(name)
+                        (isinstance(source, exp.Table) or source.is_match_recognize)
+                        and dialect.case_sensitive(name)
                     )
                     selection = exp.column(name, table=table, quoted=quoted)
 
@@ -1690,9 +1706,15 @@ def quote_identifiers(expression: E, dialect: DialectType = None, identify: bool
 
     # `quote_identifier` only mutates identifiers in place, so we avoid `transform` here
     # because its node replacement machinery is wasteful for this case.
+    # The body of a MATCH_RECOGNIZE is left as written, e.g. Trino rejects DEFINE "a" AS ...
+    unquoted: set[int] = set()
+
     for node in expression.walk():
         if isinstance(node, exp.Identifier):
-            dialect.quote_identifier(node, identify=identify)
+            if not (unquoted and id(node) in unquoted):
+                dialect.quote_identifier(node, identify=identify)
+        elif isinstance(node, exp.MatchRecognize):
+            unquoted.update(match_recognize_body_identifiers(node))
 
     return expression
 

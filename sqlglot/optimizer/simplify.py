@@ -13,6 +13,7 @@ import sqlglot
 from sqlglot import Dialect, exp
 from sqlglot.helper import first, is_date_unit, merge_ranges, to_int, while_changing
 from sqlglot.optimizer.annotate_types import TypeAnnotator
+from sqlglot.optimizer.helpers import in_match_recognize_body
 from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
 from sqlglot.parser import Parser
 from sqlglot.schema import ensure_schema
@@ -762,6 +763,9 @@ class Simplifier:
                             break
 
             if isinstance(node, exp.Condition):
+                if in_match_recognize_body(node):
+                    continue
+
                 simplified = while_changing(
                     t.cast(exp.Expr, node),
                     lambda e: self._simplify(e, constant_propagation, coalesce_simplification),

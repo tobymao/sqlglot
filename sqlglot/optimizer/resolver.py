@@ -268,6 +268,8 @@ class Resolver:
                     columns = source_expr.this.named_selects
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
+            elif isinstance(source, Scope) and source.is_match_recognize:
+                columns = self._get_match_recognize_columns(source, only_visible)
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)
@@ -304,6 +306,51 @@ class Resolver:
             self._get_source_columns_cache[cache_key] = columns
 
         return self._get_source_columns_cache[cache_key]
+
+    def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> list[str]:
+        """
+        The names of the columns that a MATCH_RECOGNIZE outputs, with `*` in place of each one
+        that its text doesn't tell, e.g. `PARTITION BY k, k + 1 MEASURES SUM(v) AS total`
+        gives `k, *, total`. The clause is left as written, so its names are normalized here.
+        """
+        match = source.expression
+        keys = [self._match_recognize_key_name(key) for key in match.args.get("partition_by") or []]
+        measures = [
+            self.dialect.normalize_identifier(measure.this.args["alias"].copy()).name
+            for measure in match.args.get("measures") or []
+        ]
+
+        if not match.text("rows").startswith("ALL ROWS"):
+            return [*keys, *measures]
+
+        inputs: list[str] = []
+        if source.pivots:
+            inputs.append("*")
+        else:
+            resolver = Resolver(source, self.schema)
+            for name in source.selected_sources:
+                inputs.extend(resolver.get_source_columns(name, only_visible) or ["*"])
+
+        if self.dialect.MATCH_RECOGNIZE_ALL_ROWS_INPUT_COLUMNS_FIRST:
+            return [*inputs, *measures]
+
+        # E.g. for t(z, seq, k, v), `PARTITION BY k ORDER BY seq MEASURES ... AS n` outputs
+        # k, seq, n, z, v. Only an ORDER BY key that is a column is moved to the front
+        order = match.args.get("order")
+        for ordered in order.expressions if order else []:
+            if isinstance(ordered.this, exp.Column):
+                keys.append(self._match_recognize_key_name(ordered.this))
+
+        return [*keys, *measures, *(name for name in inputs if name not in keys)]
+
+    def _match_recognize_key_name(self, key: exp.Expr) -> str:
+        if not isinstance(key, exp.Column) or (
+            self.dialect.MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT
+            and (key.table or key.this.args.get("quoted"))
+        ):
+            return "*"
+
+        return self.dialect.normalize_identifier(key.this.copy()).name
 
     def _get_all_source_columns(self) -> dict[str, Sequence[str]]:
         if self._source_columns is None:

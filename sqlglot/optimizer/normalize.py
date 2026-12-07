@@ -6,6 +6,7 @@ import logging
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import while_changing
+from sqlglot.optimizer.helpers import in_match_recognize_body
 from sqlglot.optimizer.scope import find_all_in_scope
 from sqlglot.optimizer.simplify import Simplifier, flatten
 
@@ -33,7 +34,13 @@ def normalize(expression: exp.Expr, dnf: bool = False, max_distance: int = 128) 
 
     for node in tuple(expression.walk(prune=lambda e: isinstance(e, exp.Connector))):
         if isinstance(node, exp.Connector):
-            if normalized(node, dnf=dnf):
+            # The body of a MATCH_RECOGNIZE is left as written, and normalizing a predicate
+            # rewrites all of it, e.g. the BETWEEN of a DEFINE under x OR EXISTS (SELECT ...)
+            if (
+                normalized(node, dnf=dnf)
+                or in_match_recognize_body(node)
+                or node.find(exp.MatchRecognize)
+            ):
                 continue
             root = node is expression
             original = node.copy()

@@ -4,6 +4,7 @@ from sqlglot import exp
 from sqlglot.helper import name_sequence
 from sqlglot.optimizer.scope import Scope, ScopeType, find_in_scope, traverse_scope
 from sqlglot.optimizer.helpers import (
+    has_match_recognize,
     is_auto_grouping_element,
     is_implicit_group_by_all,
     projection_has_aggregate,
@@ -36,6 +37,9 @@ def unnest_subqueries(expression: E) -> E:
     next_alias_name = name_sequence("_u_")
 
     scopes = traverse_scope(expression)
+    if has_match_recognize(scopes):
+        return expression
+
     outer_aggregates = _outer_aggregate_scopes(scopes)
 
     for scope in scopes:

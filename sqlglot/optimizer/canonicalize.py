@@ -7,6 +7,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import is_date_unit, is_iso_date, is_iso_datetime
 from sqlglot.optimizer.annotate_types import TypeAnnotator
+from sqlglot.optimizer.helpers import in_match_recognize_body
 
 
 def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
@@ -22,7 +23,7 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
     _dialect = Dialect.get_or_raise(dialect)
 
     def _canonicalize(expression: exp.Expr) -> exp.Expr:
-        if not isinstance(expression, _CANONICALIZE_TYPES):
+        if not isinstance(expression, _CANONICALIZE_TYPES) or in_match_recognize_body(expression):
             return expression
         expression = add_text_to_concat(expression)
         expression = replace_date_funcs(expression, dialect=_dialect)

@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import alias, exp
 from sqlglot.errors import OptimizeError
-from sqlglot.optimizer.helpers import is_table_pseudocolumn
+from sqlglot.optimizer.helpers import has_match_recognize, is_table_pseudocolumn
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import ensure_schema
 
@@ -23,7 +23,11 @@ def isolate_table_selects(
 
     table_pseudocolumns = schema.dialect.TABLE_PSEUDOCOLUMNS if schema.dialect else set()
 
-    for scope in traverse_scope(expression):
+    scopes = traverse_scope(expression)
+    if has_match_recognize(scopes):
+        return expression
+
+    for scope in scopes:
         if len(scope.selected_sources) == 1:
             continue
 

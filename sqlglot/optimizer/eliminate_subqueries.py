@@ -5,6 +5,7 @@ import typing as t
 
 from sqlglot import expressions as exp
 from sqlglot.helper import find_new_name
+from sqlglot.optimizer.helpers import has_match_recognize
 from sqlglot.optimizer.scope import Scope, build_scope
 from sqlglot._typing import E
 
@@ -43,6 +44,10 @@ def eliminate_subqueries(expression: E) -> E:
     if not root:
         return expression
 
+    scopes = list(root.traverse())
+    if has_match_recognize(scopes):
+        return expression
+
     # Map of alias->Scope|Table
     # These are all aliases that are already used in the expression.
     # We don't want to create new CTEs that conflict with these names.
@@ -55,7 +60,7 @@ def eliminate_subqueries(expression: E) -> E:
             taken[parent.alias] = scope
 
     # All table names are taken
-    for scope in root.traverse():
+    for scope in scopes:
         taken.update(
             {
                 source.name: source

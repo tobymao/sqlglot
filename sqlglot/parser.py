@@ -1011,7 +1011,7 @@ class Parser:
         TokenType.PIPE: exp.BitwiseOr,
     }
 
-    TERM: t.ClassVar = {
+    TERM: t.ClassVar[dict[TokenType, t.Callable[..., exp.Expr]]] = {
         TokenType.DASH: exp.Sub,
         TokenType.PLUS: exp.Add,
         TokenType.COLLATE: exp.Collate,

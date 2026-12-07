@@ -241,6 +241,58 @@ class TestPostgres(Validator):
             },
         )
 
+    def test_date_minus_integer(self):
+        cast = "CAST('2026-01-01' AS DATE)"
+        date = "DATE('2026-01-01')"
+        dates = f"SELECT {cast} - 3, {date} - 3"
+        self.validate_all(
+            dates,
+            write={
+                "postgres": dates,
+                "duckdb": f"SELECT {cast} - 3, {cast} - 3",
+                "trino": f"SELECT DATE_ADD('DAY', -3, {cast}), DATE_ADD('DAY', -3, {date})",
+            },
+        )
+        chain = "CURRENT_DATE - 7 - -2"
+        self.validate_all(
+            f"{chain} - INTERVAL '1 DAY'",
+            write={
+                "postgres": f"{chain} - INTERVAL '1 DAY'",
+                "oracle": f"{chain} - INTERVAL '1' DAY",
+                "trino": "DATE_ADD('DAY', 2, DATE_ADD('DAY', -7, CURRENT_DATE)) - INTERVAL '1' DAY",
+            },
+        )
+        self.validate_all(
+            "CURRENT_DATE - /* adjustment */ 3 /* reporting lag */ - (-2 /* grace period */)",
+            write={
+                "trino": "DATE_ADD('DAY', 2 /* grace period */, "
+                "DATE_ADD('DAY', -3 /* adjustment */ /* reporting lag */, CURRENT_DATE))"
+            },
+        )
+        self.validate_all(
+            "CURRENT_DATE - CAST(-32768 AS SMALLINT)",
+            write={
+                "trino": "DATE_ADD('DAY', -CAST(CAST(-32768 AS SMALLINT) AS BIGINT), CURRENT_DATE)"
+            },
+        )
+        self.validate_all(
+            "SELECT d - 3, CURRENT_DATE - CURRENT_DATE, CURRENT_DATE - INTERVAL '3 DAY' FROM t",
+            write={
+                "trino": "SELECT d - 3, CURRENT_DATE - CURRENT_DATE, CURRENT_DATE - INTERVAL '3' DAY FROM t"
+            },
+        )
+
+    def test_date_minus_days_chain(self):
+        days = range(1, 201)
+        self.validate_all(
+            "CURRENT_DATE" + "".join(f" - {n}" for n in days),
+            write={
+                "trino": "".join(f"DATE_ADD('DAY', -{n}, " for n in reversed(days))
+                + "CURRENT_DATE"
+                + ")" * len(days)
+            },
+        )
+
     def test_create_tablespace(self):
         for sql in (
             "CREATE TABLE t (a INT PRIMARY KEY) TABLESPACE pg_default",

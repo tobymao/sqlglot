@@ -35,6 +35,23 @@ MAKE_INTERVAL_KWARGS = {
 }
 
 
+def _build_sub(this: exp.Expr | None, expression: exp.Expr | None) -> exp.Sub:
+    sub = exp.Sub(this=this, expression=expression)
+    if this and expression:
+        date = this.unnest()
+        if (
+            isinstance(date, (exp.CurrentDate, exp.Date))
+            or date.is_type(exp.DType.DATE)
+            or date.args.get("date_minus_days")
+        ):
+            days = expression.unnest()
+            if days.is_type(exp.DType.SMALLINT, exp.DType.INT) or (
+                days.is_int and -(2**31) <= days.to_py() < 2**31
+            ):
+                sub.set("date_minus_days", True)
+    return sub
+
+
 def _build_make_interval(args: list) -> exp.MakeInterval:
     return exp.MakeInterval(
         **{
@@ -222,6 +239,11 @@ class PostgresParser(parser.Parser):
         TokenType.HASH: exp.BitwiseXor,
         # Extensions define <=> for different operand types (e.g. pgvector and RUM).
         TokenType.LT_EQ_GT: partial(exp.Operator, operator="<=>"),
+    }
+
+    TERM = {
+        **parser.Parser.TERM,
+        TokenType.DASH: _build_sub,
     }
 
     EXPONENT = {

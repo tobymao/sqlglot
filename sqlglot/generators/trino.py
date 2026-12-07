@@ -102,6 +102,32 @@ class TrinoGenerator(PrestoGenerator):
     def currentschema_sql(self, expression: exp.CurrentSchema) -> str:
         return "CURRENT_SCHEMA"
 
+    def sub_sql(self, expression: exp.Sub) -> str:
+        if not expression.args.get("date_minus_days"):
+            return self.binary(expression, "-", op_arg="date_minus_days")
+
+        offsets = []
+        date: exp.Expr = expression
+        while isinstance(date, exp.Sub) and date.args.get("date_minus_days"):
+            days = date.expression.unnest()
+            if days.is_int:
+                offset: exp.Expr = exp.Literal.number(-days.to_py())
+                for node in date.expression.walk():
+                    if node.comments:
+                        offset.add_comments(node.comments)
+            else:
+                # Widen before negating the minimum signed value (e.g. SMALLINT -32768).
+                offset = -exp.cast(date.expression, exp.DType.BIGINT)
+            if date.comments:
+                offset.add_comments(date.comments, prepend=True)
+            offsets.append(offset)
+            date = date.this
+
+        sql = self.sql(date)
+        for offset in reversed(offsets):
+            sql = self.func("DATE_ADD", "'DAY'", offset, sql)
+        return sql
+
     def concatws_sql(self, expression: exp.ConcatWs) -> str:
         if expression.args.get("flatten"):
             arrays = []

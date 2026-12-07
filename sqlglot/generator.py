@@ -5066,12 +5066,12 @@ class Generator:
         this = f" {this}" if this else ""
         return f"USE{kind}{this}"
 
-    def binary(self, expression: exp.Binary, op: str) -> str:
+    def binary(self, expression: exp.Binary, op: str, op_arg: str = "negate") -> str:
         sqls: list[str] = []
         stack: list[None | str | exp.Expr] = [expression]
         binary_type = type(expression)
         is_is = binary_type is exp.Is and op in ("IS", "IS NOT")
-        negate = expression.args.get("negate")
+        op_value = expression.args.get(op_arg)
 
         while stack:
             node = stack.pop()
@@ -5079,7 +5079,7 @@ class Generator:
             if type(node) is binary_type and (
                 node is expression
                 or (is_is and not isinstance(node.expression, exp.Boolean))
-                or node.args.get("negate") == negate
+                or node.args.get(op_arg) == op_value
             ):
                 op_func = node.args.get("operator")
                 if op_func:

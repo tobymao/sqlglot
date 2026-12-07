@@ -8,7 +8,7 @@ from collections import Counter
 from sqlglot import alias, exp
 from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, UsingColumnOrder
 from sqlglot.errors import OptimizeError, highlight_sql
-from sqlglot.helper import tsort
+from sqlglot.helper import find_new_name, tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
 from sqlglot.optimizer.resolver import Resolver
@@ -90,7 +90,15 @@ def qualify_columns(
         resolver = Resolver(scope, schema)
 
         if isinstance(scope_expression, exp.MatchRecognize) and dialect == "bigquery":
+            _disambiguate_match_inputs(scope, scope_expression, dialect)
             for column in scope.pattern_columns:
+                if not isinstance(
+                    column.find_ancestor(exp.MatchRecognizeMeasure, exp.MatchRecognize),
+                    exp.MatchRecognizeMeasure,
+                ):
+                    raise OptimizeError(
+                        f"Cannot access pattern variable {column.parts[0].name} in DEFINE"
+                    )
                 field = column.parts[1].assert_is(exp.Identifier)
                 if (
                     not allow_partial_qualification
@@ -208,6 +216,40 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
         raise OptimizeError(error_msg)
 
     return expression
+
+
+def _disambiguate_match_inputs(scope: Scope, match: exp.MatchRecognize, dialect: Dialect) -> None:
+    symbols = {
+        dialect.normalize_identifier(d.args["alias"].copy()).name
+        for d in match.args.get("define") or []
+        if d.alias
+    }
+    # A range variable with the same name as a symbol would change SUM(amount)
+    # into a symbol-restricted aggregate when the qualifier is added.
+    conflicts = symbols.intersection(scope.selected_sources)
+    if not conflicts:
+        return
+
+    taken = symbols.union(scope.sources)
+    taken.update(i.name for i in scope.find_all(exp.Identifier))
+    for name in sorted(conflicts):
+        new_name = find_new_name(taken, name)
+        taken.add(new_name)
+        source, _ = scope.selected_sources[name]
+        relation = (
+            source.parent
+            if isinstance(source, exp.Query) and isinstance(source.parent, exp.Subquery)
+            else source
+        )
+        alias = relation.args.get("alias") or exp.TableAlias()
+        alias.set("this", exp.to_identifier(new_name))
+        relation.set("alias", alias)
+        for column in scope.columns:
+            if column.table and column.parts[0].name == name:
+                column.parts[0].set("this", new_name)
+        scope.rename_source(name, new_name)
+
+    scope.clear_cache()
 
 
 def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
@@ -870,14 +912,6 @@ def _convert_columns_to_dots(
             continue
 
         column_table: str | exp.Identifier | None = column.table
-        if (
-            column_table
-            and isinstance(scope.expression, exp.MatchRecognize)
-            and resolver.pattern_shadows_source(column.parts[0].name, column)
-        ):
-            # Symbol-qualified measures were collected separately. DEFINE sees the symbol
-            # here too, but cannot access its columns.
-            raise OptimizeError(f"Cannot access pattern variable {column.parts[0].name} in DEFINE")
         is_star = isinstance(column.this, exp.Star)
         dot_parts = column.meta.pop("dot_parts", [])
         if (
@@ -992,15 +1026,12 @@ def _convert_columns_to_dots(
 
                 # The column becomes the root of the Dots, so other scopes' references to it,
                 # e.g. a correlated subquery's, stay in the tree
-                shadowed = isinstance(
-                    scope.expression, exp.MatchRecognize
-                ) and resolver.pattern_shadows_source(exp.to_identifier(column_table).name, column)
                 placeholder = exp.Null()
                 column.replace(exp.Dot.build([placeholder, *parts]))
                 column.set("catalog", None)
                 column.set("db", None)
                 column.set("this", root)
-                column.set("table", None if shadowed else exp.to_identifier(column_table))
+                column.set("table", exp.to_identifier(column_table))
 
                 if dot_parts:
                     # Remove the actual column parts from the rest of dot parts
@@ -1157,8 +1188,6 @@ def _qualify_columns(
     for column in scope.columns:
         column_table = column.table
         column_name = column.name
-        if isinstance(scope.expression, exp.MatchRecognize) and column.meta_get("match_input"):
-            column.meta.pop("match_input")
 
         if column_table and column_table in scope.sources:
             column_source = scope.sources[column_table]
@@ -1224,12 +1253,6 @@ def _qualify_columns(
                 continue
 
             if table:
-                if isinstance(
-                    scope.expression, exp.MatchRecognize
-                ) and resolver.pattern_shadows_source(table.name, column):
-                    # In DEFINE and MEASURES this prefix would bind to a pattern variable.
-                    column.meta["match_input"] = True
-                    continue
                 if (
                     isinstance(source, Scope)
                     and isinstance(source.expression, exp.MatchRecognize)
@@ -1489,14 +1512,15 @@ def _expand_stars(
             # Preserve case-sensitivity of quoted source columns when expanding stars,
             # so the generated alias isn't folded by dialect normalization
             source_expression = source.expression if isinstance(source, Scope) else None
-            if isinstance(source_expression, exp.MatchRecognize):
-                output_identifiers = {i.name: i for i in source_expression.output_identifiers if i}
-            elif isinstance(source_expression, exp.Query):
-                output_identifiers = {
-                    i.name: i for s in source_expression.selects if (i := _output_identifier(s))
+            quoted_columns = (
+                {
+                    s.output_name
+                    for s in source_expression.selects
+                    if _is_output_identifier_quoted(s)
                 }
-            else:
-                output_identifiers = {}
+                if isinstance(source_expression, (exp.Query, exp.MatchRecognize))
+                else set()
+            )
 
             # The operators belong to a specific source, so a star over a source joined
             # alongside it must expand from that source's own columns
@@ -1532,7 +1556,6 @@ def _expand_stars(
                     continue
                 if ilike_pattern and not re.fullmatch(ilike_pattern, name, re.IGNORECASE):
                     continue
-                output = output_identifiers.get(name)
                 if (
                     is_unqualified_star
                     and (using_tables := using_column_tables.get(name))
@@ -1545,14 +1568,11 @@ def _expand_stars(
 
                     selection = alias(exp.func("coalesce", *coalesce_args), alias=name, copy=False)
                 else:
-                    quoted = bool(output and output.quoted) or (
+                    quoted = name in quoted_columns or (
                         # if it has characters that the dialect would have changed, infer that it was quoted.
                         isinstance(source, exp.Table) and dialect.case_sensitive(name)
                     )
                     selection = exp.column(name, table=table, quoted=quoted)
-
-                if output and output.meta_get("match_spelling"):
-                    selection = alias(selection, output.copy(), copy=False)
 
                 selection = replaced_columns.get(name) or selection
                 if alias_ := renamed_columns.get(name):
@@ -1581,6 +1601,12 @@ def _output_identifier(selection: exp.Expr | None) -> exp.Identifier | None:
         identifier = None
 
     return identifier if isinstance(identifier, exp.Identifier) else None
+
+
+def _is_output_identifier_quoted(selection: exp.Expr) -> bool:
+    """Whether a projection's output column name is a quoted (case-sensitive) identifier."""
+    identifier = _output_identifier(selection)
+    return bool(identifier and identifier.quoted)
 
 
 def _add_ilike_columns(expression: exp.Expr, dialect: Dialect) -> str | None:

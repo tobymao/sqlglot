@@ -86,6 +86,8 @@ def qualify_tables(
 
         if canonicalize_table_aliases:
             new_alias_name = next_alias_name()
+            while new_alias_name in pattern_symbols:
+                new_alias_name = next_alias_name()
             canonical_aliases[alias.name or target_alias or ""] = new_alias_name
         elif not alias.name:
             new_alias_name = target_alias or next_alias_name()
@@ -116,7 +118,14 @@ def qualify_tables(
 
     for scope in scopes:
         parent = scope.parent
+        pattern_symbols = (
+            scope.expression.pattern_symbols
+            if isinstance(scope.expression, exp.MatchRecognize)
+            else ()
+        )
         local_columns = scope.local_columns
+        if canonicalize_table_aliases:
+            local_columns = [*local_columns, *(s for s in scope.stars if isinstance(s, exp.Column))]
         canonical_aliases: dict[str, str] = {}
 
         queries: list[exp.Expr] = list(scope.subqueries)

@@ -900,20 +900,12 @@ class MatchRecognize(Expression, DerivedTable):
 
     @property
     def pattern_symbols(self) -> set[str]:
-        return {d.meta_get("match_symbol_key") or d.alias for d in self.args.get("define") or []}
+        return {d.alias for d in self.args.get("define") or []}
 
     @property
-    def output_identifiers(self) -> list[Identifier | None]:
-        identifiers: list[Identifier | None] = []
-        for selection in self.selects:
-            if isinstance(selection, Column):
-                identifier = selection.this
-            elif isinstance(selection, Dot):
-                identifier = selection.expression
-            else:
-                identifier = selection.args.get("alias") if isinstance(selection, Alias) else None
-            identifiers.append(identifier if isinstance(identifier, Identifier) else None)
-        return identifiers
+    def named_selects(self) -> list[str]:
+        # A computed partition key has an anonymous output column.
+        return [s.output_name if isinstance(s, (Column, Dot, Alias)) else "" for s in self.selects]
 
 
 class Final(Expression):

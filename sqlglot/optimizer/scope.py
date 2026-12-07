@@ -233,12 +233,7 @@ class Scope:
                     symbols
                     and node.table
                     and node.parts[0].name in symbols
-                    and isinstance(
-                        node.find_ancestor(
-                            exp.MatchRecognizeMeasure, exp.MatchRecognize, exp.Query
-                        ),
-                        exp.MatchRecognizeMeasure,
-                    )
+                    and _is_match_symbol_reference(node)
                 ):
                     self._pattern_columns.append(node)
                 else:
@@ -290,10 +285,8 @@ class Scope:
             ):
                 self._scans_all_subscope_columns = True
 
-        if match and (
-            self._pattern_columns or any(c.meta_get("match_input") for c in self._raw_columns)
-        ):
-            # These references do not carry the source alias in their SQL spelling.
+        if self._pattern_columns:
+            # Symbol-qualified measures still read the input relation.
             self._scans_all_subscope_columns = True
         self._collected = True
 
@@ -413,7 +406,7 @@ class Scope:
 
     @property
     def pattern_columns(self) -> list[exp.Column]:
-        """Symbol-qualified measure inputs in this match scope."""
+        """Column references qualified by a pattern symbol in this match scope."""
         self._ensure_collected()
         return self._pattern_columns
 
@@ -557,11 +550,7 @@ class Scope:
                 self._external_columns = [
                     c
                     for c in self.columns
-                    if not (
-                        isinstance(self.expression, exp.MatchRecognize)
-                        and c.meta_get("match_input")
-                    )
-                    and c.text("table") not in local_source_names
+                    if c.text("table") not in local_source_names
                     and c.text("table") not in self.semi_or_anti_join_tables
                 ]
 
@@ -591,12 +580,7 @@ class Scope:
         Returns:
              list[exp.Column]: Unqualified columns
         """
-        return [
-            c
-            for c in self.columns
-            if not c.text("table")
-            and not (isinstance(self.expression, exp.MatchRecognize) and c.meta_get("match_input"))
-        ]
+        return [c for c in self.columns if not c.text("table")]
 
     @property
     def join_hints(self) -> list[exp.JoinHint]:
@@ -984,6 +968,13 @@ def _is_derived_table(expression: exp.Expr) -> bool:
         or expression.args.get("pivots")
         or isinstance(expression.this, exp.UNWRAPPED_QUERIES)
     )
+
+
+def _is_match_symbol_reference(column: exp.Column) -> bool:
+    clause: exp.Expr = column
+    while clause.parent and not isinstance(clause.parent, (exp.MatchRecognize, exp.Query)):
+        clause = clause.parent
+    return clause.arg_key in ("measures", "define")
 
 
 def _is_from_or_join(expression: exp.Expr) -> bool:

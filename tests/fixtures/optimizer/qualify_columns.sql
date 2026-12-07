@@ -1981,3 +1981,74 @@ SELECT _1.subtotal AS subtotal, _0.z AS z FROM x AS x MATCH_RECOGNIZE (ORDER BY 
 # schema: {}
 SELECT m.n FROM events AS e MATCH_RECOGNIZE (ORDER BY e.seq MEASURES SUM(lo.amount) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
 SELECT m.n AS n FROM events AS e MATCH_RECOGNIZE (ORDER BY e.seq MEASURES SUM(lo.amount) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# title: Table inputs and pattern-qualified measures bind to different rows
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x AS lo MATCH_RECOGNIZE (
+  PARTITION BY lo.a ORDER BY lo.b
+  MEASURES SUM(b) AS total, SUM(LOW.b) AS subtotal
+  PATTERN (LoW+ Hi) DEFINE LoW AS b < 10, Hi AS lo.b >= 10
+) AS m;
+SELECT m.a AS a, m.total AS total, m.subtotal AS subtotal FROM x AS lo MATCH_RECOGNIZE (PARTITION BY lo.a ORDER BY lo.b MEASURES SUM(lo.b) AS total, SUM(LoW.b) AS subtotal PATTERN (LoW+ Hi) DEFINE LoW AS lo.b < 10, Hi AS lo.b >= 10) m;
+
+# title: An input alias that collides with a symbol is renamed before qualifying bare columns
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM (SELECT a, b FROM x) AS lo MATCH_RECOGNIZE (
+  ORDER BY lo.a MEASURES SUM(b) AS total, SUM(lo.b) AS subtotal
+  PATTERN (Lo+ Lo_2) DEFINE Lo AS b < 10, Lo_2 AS b >= 10
+) m;
+SELECT m.total AS total, m.subtotal AS subtotal FROM (SELECT x.a AS a, x.b AS b FROM x AS x) AS lo_3 MATCH_RECOGNIZE (ORDER BY lo_3.a MEASURES SUM(lo_3.b) AS total, SUM(Lo.b) AS subtotal PATTERN (Lo+ Lo_2) DEFINE Lo AS lo_3.b < 10, Lo_2 AS lo_3.b >= 10) m;
+
+# title: Only the partition keys and measures are visible to a following join
+# dialect: bigquery
+# execute: false
+WITH e AS (SELECT a, b FROM x) SELECT total FROM e MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y ON m.a = y.c;
+WITH e AS (SELECT x.a AS a, x.b AS b FROM x AS x) SELECT m.total AS total FROM e MATCH_RECOGNIZE (PARTITION BY e.a ORDER BY e.b MEASURES SUM(e.b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y AS y ON m.a = y.c;
+
+# title: A parenthesized join supplies both inputs to the match
+# dialect: bigquery
+# execute: false
+SELECT * FROM (x JOIN y ON x.b = y.b) MATCH_RECOGNIZE (ORDER BY a MEASURES SUM(lo.c) AS n PATTERN (lo+) DEFINE lo AS c > 0) m;
+SELECT m.n AS n FROM (x AS x JOIN y AS y ON x.b = y.b) MATCH_RECOGNIZE (ORDER BY x.a MEASURES SUM(lo.c) AS n PATTERN (lo+) DEFINE lo AS y.c > 0) m;
+
+# title: A star over an anonymous partition key must stay unexpanded
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a + 1 ORDER BY b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.* FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a + 1 ORDER BY x.b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# dialect: bigquery
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS A PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT * FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES COUNT(*) AS a PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n, COUNT(*) AS N PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.* FROM x AS x MATCH_RECOGNIZE (ORDER BY x.a MEASURES COUNT(*) AS n, COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# title: Nested fields resolve in both the input relation and the pattern symbol
+# dialect: bigquery
+# execute: false
+# schema: {"x": {"b": "INT", "s": "STRUCT<cost INT>"}}
+SELECT m.* FROM x AS low MATCH_RECOGNIZE (
+  PARTITION BY low.s.cost ORDER BY low.b
+  MEASURES SUM(`LOW`.s.cost) AS subtotal, SUM(s.cost) AS total
+  PATTERN (`lOw`+) DEFINE `LoW` AS s.cost > 0
+) m;
+SELECT m.cost AS cost, m.subtotal AS subtotal, m.total AS total FROM x AS low_2 MATCH_RECOGNIZE (PARTITION BY low_2.s.cost ORDER BY low_2.b MEASURES SUM(`LoW`.s.cost) AS subtotal, SUM(low_2.s.cost) AS total PATTERN (`lOw`+) DEFINE `LoW` AS low_2.s.cost > 0) m;
+
+# title: Canonical input aliases must also avoid pattern symbols
+# dialect: bigquery
+# execute: false
+# canonicalize_table_aliases: true
+SELECT m.* FROM x AS a MATCH_RECOGNIZE (ORDER BY a.b MEASURES SUM(_0.b) AS subtotal PATTERN (_0+) DEFINE _0 AS a.b > 0) m;
+SELECT _2.subtotal AS subtotal FROM x AS _1 MATCH_RECOGNIZE (ORDER BY _1.b MEASURES SUM(_0.b) AS subtotal PATTERN (_0+) DEFINE _0 AS _1.b > 0) _2;
+
+# title: Nested stars expose normalized partition names and measure aliases
+# dialect: bigquery
+# execute: false
+SELECT * FROM (SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY A ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (lo+) DEFINE lo AS TRUE) m) s;
+SELECT s.a AS a, s.total AS total FROM (SELECT m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES SUM(x.b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m) AS s;

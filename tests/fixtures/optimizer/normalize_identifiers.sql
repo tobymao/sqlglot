@@ -116,3 +116,8 @@ SELECT "foÄ" FROM "baÜ";
 # dialect: teradata
 SELECT "FOO" FROM BAR;
 SELECT "foo" FROM bar;
+
+# title: A BigQuery measure resolves a quoted pattern name to its DEFINE declaration
+# dialect: bigquery
+SELECT * FROM t MATCH_RECOGNIZE (ORDER BY Seq MEASURES SUM(`LOW`.`AMOUNT`) AS total PATTERN (`lOw`+) DEFINE `LoW` AS Amount > 1);
+SELECT * FROM t MATCH_RECOGNIZE (ORDER BY seq MEASURES SUM(`LoW`.`amount`) AS total PATTERN (`lOw`+) DEFINE `LoW` AS amount > 1);

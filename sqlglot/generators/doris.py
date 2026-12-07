@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import typing as t
 
 from sqlglot import exp, transforms
@@ -18,6 +19,12 @@ from sqlglot.dialects.dialect import (
 from sqlglot.generator import unsupported_args
 from sqlglot.generators.mysql import MySQLGenerator
 from sqlglot.optimizer.scope import find_in_scope
+
+
+_COMMENT_TEXT = {
+    "'": re.compile(r"(?:[^'\\]|\\[^']|'')*"),
+    '"': re.compile(r'(?:[^"\\]|\\[^"]|"")*'),
+}
 
 
 def _lag_lead_sql(self, expression: exp.Lag | exp.Lead) -> str:
@@ -87,6 +94,11 @@ class DorisGenerator(MySQLGenerator):
         exp.ArrayLast: lambda self, e: self.func("ARRAY_LAST", e.expression, e.this),
         exp.ArrayToString: rename_func("ARRAY_JOIN"),
         exp.ArrayUniqueAgg: rename_func("COLLECT_SET"),
+        exp.CommentColumnConstraint: lambda self, e: (
+            f"COMMENT {self._comment_value_sql(e.this)}"
+            if e.this and e.this.meta_get("doris_modify_comment")
+            else f"COMMENT {self.sql(e.this)}"
+        ),
         exp.CurrentDate: lambda self, _: self.func("CURRENT_DATE"),
         exp.CurrentTimestamp: lambda self, _: self.func("NOW"),
         exp.DateTrunc: lambda self, e: self.func(
@@ -104,7 +116,6 @@ class DorisGenerator(MySQLGenerator):
         exp.Quantile: rename_func("PERCENTILE"),
         exp.RegexpLike: rename_func("REGEXP"),
         exp.RegexpSplit: rename_func("SPLIT_BY_STRING"),
-        exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
         exp.Select: transforms.preprocess(
             [
                 transforms.eliminate_distinct_on,
@@ -621,6 +632,48 @@ class DorisGenerator(MySQLGenerator):
         if expression.is_semi_or_anti_join and not expression.side:
             expression.set("side", "LEFT")
         return super().join_sql(expression, join_op=join_op)
+
+    def comment_sql(self, expression: exp.Comment) -> str:
+        self._warn_unsupported_arg(expression, "exists")
+        self._warn_unsupported_arg(expression, "materialized")
+        kind = expression.text("kind").upper()
+        target = expression.this
+        if kind == "TABLE":
+            table = self.sql(target)
+            column = ""
+        elif kind == "COLUMN" and isinstance(target, exp.Column) and target.table:
+            table = ".".join(self.sql(part) for part in target.parts[:-1])
+            column = f" COLUMN {self.sql(target, 'this')}"
+        else:
+            return super().comment_sql(expression)
+
+        comment = self._comment_value_sql(expression.expression, column=kind == "COLUMN")
+        return f"ALTER TABLE {table}{self.sep()}MODIFY{column} COMMENT {comment}"
+
+    def schemacommentproperty_sql(self, expression: exp.SchemaCommentProperty) -> str:
+        if isinstance(expression.parent, exp.Alter):
+            return f"MODIFY COMMENT {self._comment_value_sql(expression.this)}"
+        return self.naked_property(expression)
+
+    def _comment_value_sql(self, value: exp.Expr | None, column: bool = False) -> str:
+        if isinstance(value, exp.Literal) and value.is_string:
+            # Adding escapes would change the stored text. The delimiter must work
+            # both with and without backslash escapes enabled.
+            text = value.this
+            source = value.meta_get("doris_modify_comment")
+            if source and source[0] == text:
+                literal = source[1]
+                text = literal[1:-1]
+                double_quoted = literal.startswith('"') and ("'" in text or '"' in text)
+            else:
+                double_quoted = "'" in text
+            for quote in ('"', "'") if double_quoted else ("'", '"'):
+                if _COMMENT_TEXT[quote].fullmatch(text):
+                    if column and ("\\" in text or quote in text):
+                        self.unsupported("Doris versions differ on escapes in column comments")
+                    return f"{quote}{self._replace_line_breaks(text)}{quote}"
+            self.unsupported("Cannot preserve the comment text in Doris MODIFY COMMENT")
+        return self.sql(value)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         agg = expression.this

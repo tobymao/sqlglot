@@ -126,6 +126,28 @@ class DorisParser(MySQLParser):
         "REFRESH": lambda self: self._parse_refresh_property(),
     }
 
+    def _parse_alter_table_modify(self, rename: bool = False) -> exp.Expr | None:
+        if not rename and self._match(TokenType.COMMENT):
+            action: exp.Expr = self.expression(exp.SchemaCommentProperty(this=self._parse_string()))
+            value = action.this
+        else:
+            modify = super()._parse_alter_table_modify(rename=rename)
+            if rename or not isinstance(modify, exp.ModifyColumn) or modify.this.kind:
+                return modify
+            comment = modify.this.find(exp.CommentColumnConstraint)
+            if not comment:
+                return modify
+            action, value = modify, comment.this
+
+        # Table comments are raw text. Doris versions differ on escapes in column
+        # comments, so keep their original spelling for a Doris round trip.
+        if self.sql and isinstance(value, exp.Literal) and value.is_string:
+            literal = self.sql[value.meta["start"] : value.meta["end"] + 1]
+            if isinstance(action, exp.SchemaCommentProperty):
+                value.set("this", literal[1:-1])
+            value.meta["doris_modify_comment"] = (value.this, literal)
+        return action
+
     def _parse_types(
         self,
         check_func: bool = False,

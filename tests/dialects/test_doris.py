@@ -516,6 +516,36 @@ class TestDoris(Validator):
         self.validate_identity("ANALYZE DATABASE db")
         self.validate_identity("ANALYZE TABLE TBL(c1, c2)")
 
+    def test_modify_comment(self):
+        table_comment = "ALTER TABLE db.t MODIFY COMMENT 'table desc'"
+        mysql_comment = "ALTER TABLE db.t COMMENT='table desc'"
+        self.validate_all(
+            table_comment,
+            read={"postgres": "COMMENT ON TABLE db.t IS 'table desc'", "mysql": mysql_comment},
+            write={"doris": table_comment, "mysql": mysql_comment},
+        )
+        column_comment = 'ALTER TABLE db.`order` MODIFY COLUMN `select` COMMENT "owner\'s note"'
+        self.validate_all(
+            column_comment,
+            read={"postgres": """comment on column db."order"."select" is 'owner''s note'"""},
+            write={"doris": column_comment},
+        )
+        table = self.validate_identity("ALTER TABLE t MODIFY COMMENT 'owner''s note'")
+        self.assertEqual(table.assert_is(exp.Alter).actions[0].this.this, "owner''s note")
+        column = self.validate_identity("ALTER TABLE t MODIFY COLUMN c COMMENT 'owner''s note'")
+        comment = column.find(exp.CommentColumnConstraint)
+        comment.this.set("this", "new note")
+        self.assertEqual(column.sql("doris"), "ALTER TABLE t MODIFY COLUMN c COMMENT 'new note'")
+
+        for kind, target, text in (
+            ("TABLE", exp.table_("t"), """It's marked "ready"."""),
+            ("COLUMN", exp.column("c", "t"), r"path\to\file"),
+        ):
+            with self.subTest(kind=kind), self.assertRaises(UnsupportedError):
+                exp.Comment(this=target, kind=kind, expression=exp.Literal.string(text)).sql(
+                    "doris", unsupported_level=ErrorLevel.RAISE
+                )
+
     def test_key(self):
         self.validate_identity("CREATE TABLE test_table (c1 INT, c2 INT) UNIQUE KEY (c1)")
         self.validate_identity("CREATE TABLE test_table (c1 INT, c2 INT) DUPLICATE KEY (c1)")

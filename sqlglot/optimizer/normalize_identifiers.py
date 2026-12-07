@@ -69,6 +69,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     if isinstance(expression, str):
         expression = exp.parse_identifier(expression, dialect=dialect)
 
+    preserve_symbol_case = dialect.MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE
     symbol_spellings = {}
     for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
         if node.meta_get("case_sensitive"):
@@ -97,7 +98,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
 
                 root.meta["dot_parts"] = dot_parts
 
-        if isinstance(node, exp.MatchRecognize) and dialect.MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE:
+        if preserve_symbol_case and isinstance(node, exp.MatchRecognize):
             # CLASSIFIER() returns the spelling in DEFINE. Use it for every
             # reference to that symbol, including references with different casing.
             names = {}

@@ -1771,3 +1771,27 @@ ORDER BY
   "y"."b",
   "z"."b",
   "w"."c";
+
+# title: A MATCH_RECOGNIZE joined inside parentheses is not turned into a CTE
+# dialect: bigquery
+# execute: false
+SELECT m.a, m.n, y.c FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) AS m JOIN y ON m.a = y.c);
+SELECT
+  `m`.`a` AS `a`,
+  `m`.`n` AS `n`,
+  `y`.`c` AS `c`
+FROM (
+  `x` AS `x`
+  MATCH_RECOGNIZE (
+    PARTITION BY `x`.`a`
+    ORDER BY
+      `x`.`b`
+    MEASURES
+      COUNT(*) AS `n`
+    PATTERN (lo+)
+    DEFINE
+      `lo` AS TRUE
+  ) `m`
+    JOIN `y` AS `y`
+      ON `m`.`a` = `y`.`c`
+);

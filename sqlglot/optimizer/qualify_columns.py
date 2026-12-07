@@ -210,7 +210,6 @@ def _disambiguate_match_inputs(scope: Scope, match: exp.MatchRecognize, dialect:
     symbols = {
         dialect.normalize_identifier(d.args["alias"].copy()).name
         for d in match.args.get("define") or []
-        if d.alias
     }
     # A range variable with the same name as a symbol would change SUM(amount)
     # into a symbol-restricted aggregate when the qualifier is added.

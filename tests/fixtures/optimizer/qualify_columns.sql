@@ -1971,11 +1971,13 @@ SELECT unp AS unp FROM (SELECT 7 AS unp, 1 AS a, 2 AS b) AS _0 UNPIVOT(v FOR k I
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
 
+# title: The alias generated for a MATCH_RECOGNIZE avoids the other sources
 # dialect: bigquery
 # execute: false
 SELECT * FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES SUM(lo.b) AS subtotal PATTERN (lo+) DEFINE lo AS b > 0) CROSS JOIN (SELECT 1 AS z) AS _0;
 SELECT _1.subtotal AS subtotal, _0.z AS z FROM x AS x MATCH_RECOGNIZE (ORDER BY x.a MEASURES SUM(lo.b) AS subtotal PATTERN (lo+) DEFINE lo AS x.b > 0) _1 CROSS JOIN (SELECT 1 AS z) AS _0;
 
+# title: Pattern-qualified columns need no schema
 # dialect: bigquery
 # execute: false
 # schema: {}
@@ -2019,11 +2021,13 @@ SELECT m.n AS n FROM (x AS x JOIN y AS y ON x.b = y.b) MATCH_RECOGNIZE (ORDER BY
 SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a + 1 ORDER BY b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
 SELECT m.* FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a + 1 ORDER BY x.b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
 
+# title: A star over a measure named like a partition key must stay unexpanded
 # dialect: bigquery
 # execute: false
 SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS A PATTERN (lo+) DEFINE lo AS TRUE) m;
 SELECT * FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES COUNT(*) AS a PATTERN (lo+) DEFINE lo AS TRUE) m;
 
+# title: A star over measures with the same normalized name must stay unexpanded
 # dialect: bigquery
 # execute: false
 SELECT m.* FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n, COUNT(*) AS N PATTERN (lo+) DEFINE lo AS TRUE) m;
@@ -2052,3 +2056,39 @@ SELECT _2.subtotal AS subtotal FROM x AS _1 MATCH_RECOGNIZE (ORDER BY _1.b MEASU
 # execute: false
 SELECT * FROM (SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY A ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (lo+) DEFINE lo AS TRUE) m) s;
 SELECT s.a AS a, s.total AS total FROM (SELECT m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES SUM(x.b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m) AS s;
+
+# title: A subquery used as a partition key is qualified in its own scope
+# dialect: bigquery
+# execute: false
+SELECT m.n FROM x MATCH_RECOGNIZE (PARTITION BY (SELECT MAX(c) FROM y) ORDER BY a MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.n AS n FROM x AS x MATCH_RECOGNIZE (PARTITION BY (SELECT MAX(y.c) AS _col_0 FROM y AS y) ORDER BY x.a MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# title: A join inside the parentheses sees the match output, not its input
+# dialect: bigquery
+# execute: false
+SELECT * FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) AS m JOIN y ON m.a = y.c);
+SELECT m.a AS a, m.n AS n, y.b AS b, y.c AS c FROM (x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y AS y ON m.a = y.c);
+
+# title: An input alias spelled like a symbol still names the input in PARTITION BY and ORDER BY
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x AS lo MATCH_RECOGNIZE (PARTITION BY lo.a ORDER BY lo.b MEASURES SUM(b) AS total, SUM(lo.b) AS subtotal PATTERN (lo+ hi) DEFINE lo AS b < 10, hi AS b >= 10) m;
+SELECT m.a AS a, m.total AS total, m.subtotal AS subtotal FROM x AS lo_2 MATCH_RECOGNIZE (PARTITION BY lo_2.a ORDER BY lo_2.b MEASURES SUM(lo_2.b) AS total, SUM(lo.b) AS subtotal PATTERN (lo+ hi) DEFINE lo AS lo_2.b < 10, hi AS lo_2.b >= 10) m;
+
+# title: Subqueries in MEASURES and DEFINE are qualified in their own scopes
+# dialect: bigquery
+# execute: false
+SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) + (SELECT MAX(c) FROM y) AS n PATTERN (lo+) DEFINE lo AS b > (SELECT MIN(b) FROM y)) m;
+SELECT m.n AS n FROM x AS x MATCH_RECOGNIZE (ORDER BY x.a MEASURES COUNT(*) + (SELECT MAX(y.c) AS _col_0 FROM y AS y) AS n PATTERN (lo+) DEFINE lo AS x.b > (SELECT MIN(y.b) AS _col_0 FROM y AS y)) m;
+
+# title: A star over a cast partition key must stay unexpanded
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY CAST(a AS STRING) ORDER BY b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.* FROM x AS x MATCH_RECOGNIZE (PARTITION BY CAST(x.a AS STRING) ORDER BY x.b MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# title: A star keeps the quotes of a measure alias
+# dialect: bigquery
+# execute: false
+SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS `my n` PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.a AS a, `m`.`my n` AS `my n` FROM x AS x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY x.b MEASURES COUNT(*) AS `my n` PATTERN (lo+) DEFINE lo AS TRUE) m;

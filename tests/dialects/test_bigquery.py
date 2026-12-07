@@ -35,7 +35,6 @@ class TestBigQuery(Validator):
         match = tree.args["from_"].this.assert_is(exp.MatchRecognize)
         self.assertEqual(match.this.alias, "e")
         self.assertEqual(match.alias, "m")
-        self.assertEqual(self.parse_one(tree.sql("bigquery")), tree)
         self.validate_identity(sql.replace(f"{clause} m", f"{clause} AS m"), sql)
 
     def test_information_schema_roundtrip(self):

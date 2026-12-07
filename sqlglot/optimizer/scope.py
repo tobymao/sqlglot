@@ -261,8 +261,6 @@ class Scope:
                 self._udtfs.append(node)
                 self._ordered_sources.append(node)
             elif isinstance(node, exp.MatchRecognize):
-                if _is_semi_or_anti_join_rhs(node):
-                    self._semi_anti_join_tables.add(node.alias)
                 self._ordered_sources.append(node)
             elif isinstance(node, exp.CTE):
                 self._ctes.append(node)
@@ -965,7 +963,7 @@ def _is_derived_table(expression: exp.Expr) -> bool:
 
 def _is_match_symbol_reference(column: exp.Column) -> bool:
     clause: exp.Expr = column
-    while clause.parent and not isinstance(clause.parent, (exp.MatchRecognize, exp.Query)):
+    while clause.parent and not isinstance(clause.parent, exp.MatchRecognize):
         clause = clause.parent
     return clause.arg_key in ("measures", "define")
 
@@ -978,6 +976,7 @@ def _is_from_or_join(expression: exp.Expr) -> bool:
 
     # Subqueries can be arbitrarily nested
     while type(parent) is exp.Subquery:
+        expression = parent
         parent = parent.parent
 
     return type(parent) in (exp.From, exp.Join) or (
@@ -1169,10 +1168,7 @@ def walk_in_scope(
             and isinstance(node, (exp.CTE, exp.Query, exp.MatchRecognize))
             and (
                 isinstance(node, (exp.CTE, exp.MatchRecognize))
-                or (
-                    isinstance(node.parent, (exp.From, exp.Join, exp.MatchRecognize))
-                    and _is_derived_table(node)
-                )
+                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
                 or isinstance(node.parent, exp.Lateral)
                 or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))

@@ -4,7 +4,6 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
-from sqlglot.optimizer.scope import find_all_in_scope
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
@@ -70,7 +69,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
         expression = exp.parse_identifier(expression, dialect=dialect)
 
     preserve_symbol_case = dialect.MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE
-    symbol_spellings = {}
+    define_names = set()
     for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
         if node.meta_get("case_sensitive"):
             continue
@@ -99,26 +98,10 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
                 root.meta["dot_parts"] = dot_parts
 
         if preserve_symbol_case and isinstance(node, exp.MatchRecognize):
-            # CLASSIFIER() returns the spelling in DEFINE. Use it for every
-            # reference to that symbol, including references with different casing.
-            names = {}
-            definitions = node.args.get("define") or []
-            for definition in definitions:
-                if identifier := definition.args.get("alias"):
-                    names[dialect.normalize_identifier(identifier.copy()).name] = identifier.name
-                    symbol_spellings[id(identifier)] = identifier.name
-            for clause in [*(node.args.get("measures") or []), *definitions]:
-                for column in find_all_in_scope(clause, exp.Column):
-                    if column.table:
-                        prefix = column.parts[0]
-                        name = dialect.normalize_identifier(prefix.copy()).name
-                        if name in names:
-                            symbol_spellings[id(prefix)] = names[name]
+            # CLASSIFIER() returns a symbol's name as it is spelled in DEFINE
+            define_names.update(id(d.args["alias"]) for d in node.args.get("define") or [])
 
-        if isinstance(node, exp.Identifier):
-            if symbol_spellings and id(node) in symbol_spellings:
-                node.set("this", symbol_spellings[id(node)])
-            else:
-                dialect.normalize_identifier(node)
+        if isinstance(node, exp.Identifier) and not (define_names and id(node) in define_names):
+            dialect.normalize_identifier(node)
 
     return expression

@@ -566,7 +566,7 @@ class Dialect(metaclass=_Dialect):
     """Whether qualified `$N` references the Nth column of their source."""
 
     MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE = False
-    """Whether pattern symbol references retain the spelling declared in DEFINE."""
+    """Whether symbol names in DEFINE keep their spelling, which CLASSIFIER() returns."""
 
     MATCH_RECOGNIZE_SYMBOLS_SHADOW_TABLE_ALIASES = False
     """Whether a pattern symbol takes precedence over an input table alias in MEASURES."""

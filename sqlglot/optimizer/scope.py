@@ -207,8 +207,9 @@ class Scope:
             self.expression.unnest() if isinstance(self.expression, exp.Subquery) else None
         )
 
+        # A DEFINE name can keep its spelling, so a reference may differ from it in case
         symbols = (
-            self.expression.pattern_symbols
+            {s.lower() for s in self.expression.pattern_symbols}
             if isinstance(self.expression, exp.MatchRecognize)
             else None
         )
@@ -233,7 +234,7 @@ class Scope:
                 elif (
                     symbols
                     and node.table
-                    and node.parts[0].name in symbols
+                    and node.parts[0].name.lower() in symbols
                     and _is_match_symbol_reference(node)
                 ):
                     # The symbol reads input columns without naming their source.

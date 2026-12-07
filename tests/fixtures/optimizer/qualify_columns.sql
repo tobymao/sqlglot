@@ -1992,7 +1992,7 @@ SELECT m.* FROM x AS lo MATCH_RECOGNIZE (
   MEASURES SUM(b) AS total, SUM(LOW.b) AS subtotal
   PATTERN (LoW+ Hi) DEFINE LoW AS b < 10, Hi AS lo.b >= 10
 ) AS m;
-SELECT m.a AS a, m.total AS total, m.subtotal AS subtotal FROM x AS lo MATCH_RECOGNIZE (PARTITION BY lo.a ORDER BY lo.b MEASURES SUM(lo.b) AS total, SUM(LoW.b) AS subtotal PATTERN (LoW+ Hi) DEFINE LoW AS lo.b < 10, Hi AS lo.b >= 10) m;
+SELECT m.a AS a, m.total AS total, m.subtotal AS subtotal FROM x AS lo MATCH_RECOGNIZE (PARTITION BY lo.a ORDER BY lo.b MEASURES SUM(lo.b) AS total, SUM(low.b) AS subtotal PATTERN (LoW+ Hi) DEFINE LoW AS lo.b < 10, Hi AS lo.b >= 10) m;
 
 # title: An input alias that collides with a symbol is renamed before qualifying bare columns
 # dialect: bigquery
@@ -2001,7 +2001,7 @@ SELECT m.* FROM (SELECT a, b FROM x) AS lo MATCH_RECOGNIZE (
   ORDER BY lo.a MEASURES SUM(b) AS total, SUM(lo.b) AS subtotal
   PATTERN (Lo+ Lo_2) DEFINE Lo AS b < 10, Lo_2 AS b >= 10
 ) m;
-SELECT m.total AS total, m.subtotal AS subtotal FROM (SELECT x.a AS a, x.b AS b FROM x AS x) AS lo_3 MATCH_RECOGNIZE (ORDER BY lo_3.a MEASURES SUM(lo_3.b) AS total, SUM(Lo.b) AS subtotal PATTERN (Lo+ Lo_2) DEFINE Lo AS lo_3.b < 10, Lo_2 AS lo_3.b >= 10) m;
+SELECT m.total AS total, m.subtotal AS subtotal FROM (SELECT x.a AS a, x.b AS b FROM x AS x) AS lo_3 MATCH_RECOGNIZE (ORDER BY lo_3.a MEASURES SUM(lo_3.b) AS total, SUM(lo.b) AS subtotal PATTERN (Lo+ Lo_2) DEFINE Lo AS lo_3.b < 10, Lo_2 AS lo_3.b >= 10) m;
 
 # title: Only the partition keys and measures are visible to a following join
 # dialect: bigquery
@@ -2042,7 +2042,7 @@ SELECT m.* FROM x AS low MATCH_RECOGNIZE (
   MEASURES SUM(`LOW`.s.cost) AS subtotal, SUM(s.cost) AS total
   PATTERN (`lOw`+) DEFINE `LoW` AS s.cost > 0
 ) m;
-SELECT m.cost AS cost, m.subtotal AS subtotal, m.total AS total FROM x AS low_2 MATCH_RECOGNIZE (PARTITION BY low_2.s.cost ORDER BY low_2.b MEASURES SUM(`LoW`.s.cost) AS subtotal, SUM(low_2.s.cost) AS total PATTERN (`lOw`+) DEFINE `LoW` AS low_2.s.cost > 0) m;
+SELECT m.cost AS cost, m.subtotal AS subtotal, m.total AS total FROM x AS low_2 MATCH_RECOGNIZE (PARTITION BY low_2.s.cost ORDER BY low_2.b MEASURES SUM(`low`.s.cost) AS subtotal, SUM(low_2.s.cost) AS total PATTERN (`lOw`+) DEFINE `LoW` AS low_2.s.cost > 0) m;
 
 # title: Canonical input aliases must also avoid pattern symbols
 # dialect: bigquery

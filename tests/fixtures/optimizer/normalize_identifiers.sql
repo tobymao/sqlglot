@@ -117,7 +117,7 @@ SELECT "foÄ" FROM "baÜ";
 SELECT "FOO" FROM BAR;
 SELECT "foo" FROM bar;
 
-# title: A BigQuery measure resolves a quoted pattern name to its DEFINE declaration
+# title: A BigQuery DEFINE name keeps its spelling
 # dialect: bigquery
 SELECT * FROM t MATCH_RECOGNIZE (ORDER BY Seq MEASURES SUM(`LOW`.`AMOUNT`) AS total PATTERN (`lOw`+) DEFINE `LoW` AS Amount > 1);
-SELECT * FROM t MATCH_RECOGNIZE (ORDER BY seq MEASURES SUM(`LoW`.`amount`) AS total PATTERN (`lOw`+) DEFINE `LoW` AS amount > 1);
+SELECT * FROM t MATCH_RECOGNIZE (ORDER BY seq MEASURES SUM(`low`.`amount`) AS total PATTERN (`lOw`+) DEFINE `LoW` AS amount > 1);

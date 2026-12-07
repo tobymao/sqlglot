@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import build_array_lambda_func, build_date_delta_with_interval
-from sqlglot.helper import seq_get
+from sqlglot.helper import ensure_list, seq_get
 from sqlglot.parsers.mysql import MySQLParser
 from sqlglot.tokens import TokenType
 
@@ -230,6 +230,37 @@ class DorisParser(MySQLParser):
 
     def _parse_build_property(self) -> exp.BuildProperty:
         return self.expression(exp.BuildProperty(this=self._parse_var(upper=True)))
+
+    def _parse_refresh(self) -> exp.Refresh | exp.Command:
+        if not self._match_text_seq("MATERIALIZED", "VIEW"):
+            return super()._parse_refresh()
+
+        this = self._parse_table_parts()
+        method = None
+        partitions = None
+        if self._match_texts(("AUTO", "COMPLETE")):
+            method = self._prev.text.upper()
+        elif self._match_texts(("PARTITION", "PARTITIONS")):
+
+            def parse_partition_name() -> exp.Expr | None:
+                name = self._parse_id_var(any_token=False)
+                if name is None:
+                    self.raise_error("Expected a partition name")
+                return name
+
+            if (
+                self._prev.token_type == TokenType.PARTITION
+                and self._curr.token_type != TokenType.L_PAREN
+            ):
+                partitions = ensure_list(parse_partition_name())
+            else:
+                partitions = self._parse_wrapped_csv(parse_partition_name)
+        else:
+            self.raise_error("Expected AUTO, COMPLETE, or a partition list")
+
+        return self.expression(
+            exp.Refresh(this=this, kind="MATERIALIZED VIEW", method=method, partitions=partitions)
+        )
 
     def _parse_refresh_property(self) -> exp.RefreshTriggerProperty:
         method = self._parse_var(upper=True)

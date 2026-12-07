@@ -613,3 +613,32 @@ class TestDoris(Validator):
         self.validate_identity(
             "CREATE MATERIALIZED VIEW mv BUILD DEFERRED REFRESH AUTO ON SCHEDULE EVERY 10 MINUTE AS SELECT 1"
         )
+
+    def test_refresh_materialized_view(self):
+        prefix = "REFRESH MATERIALIZED VIEW db.mv"
+        for clause in ("AUTO", "COMPLETE", "PARTITIONS(p1, `p-2`)"):
+            sql = f"{prefix} {clause}"
+            with self.subTest(clause=clause):
+                self.validate_all(
+                    sql,
+                    write={"doris": sql, "starrocks": UnsupportedError, "trino": UnsupportedError},
+                )
+
+        self.validate_identity(f"{prefix} PARTITION p1", f"{prefix} PARTITIONS(p1)")
+        self.validate_identity(f"{prefix} PARTITION (p1, p2)", f"{prefix} PARTITIONS(p1, p2)")
+        self.validate_all(f"{prefix} AUTO", read={"trino": prefix})
+        self.validate_identity("REFRESH TABLE db.t")
+        for clause in (
+            "",
+            "PARTITIONS()",
+            "PARTITION",
+            "PARTITIONS p1",
+            "PARTITIONS(p1,)",
+            "AUTO COMPLETE",
+        ):
+            with self.subTest(clause=clause), self.assertRaises(ParseError):
+                self.parse_one(f"{prefix} {clause}")
+
+        for sql in (prefix, f"{prefix} WITH SYNC MODE", f"{prefix} FORCE"):
+            with self.subTest(sql=sql), self.assertRaises(UnsupportedError):
+                parse_one(sql, read="starrocks").sql("doris", unsupported_level=ErrorLevel.RAISE)

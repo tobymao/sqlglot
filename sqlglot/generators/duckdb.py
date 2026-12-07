@@ -4160,7 +4160,9 @@ class DuckDBGenerator(generator.Generator):
 
         x_dot_key = exp.Dot(this=exp.to_identifier("x"), expression=exp.to_identifier("key"))
 
-        if len(keys_to_pick) == 1 and keys_to_pick[0].is_type(exp.DType.ARRAY):
+        if len(keys_to_pick) == 1 and (
+            isinstance(keys_to_pick[0], exp.Array) or keys_to_pick[0].is_type(exp.DType.ARRAY)
+        ):
             lambda_expr = exp.Lambda(
                 this=exp.func("ARRAY_CONTAINS", keys_to_pick[0], x_dot_key),
                 expressions=[exp.to_identifier("x")],

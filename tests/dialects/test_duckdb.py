@@ -4100,6 +4100,20 @@ class TestDuckDB(Validator):
             "SELECT MAP_FROM_ENTRIES(LIST_FILTER(MAP_ENTRIES(t.t_map), LAMBDA x : x.key IN (t.t_key1, t.t_key2))) FROM t",
         )
 
+    def test_map_pick_unannotated(self):
+        for key, predicate in (
+            ("['a', 'c']", "ARRAY_CONTAINS(['a', 'c'], x.key)"),
+            ("ARRAY_CONSTRUCT(TO_VARIANT('a'))", "ARRAY_CONTAINS([CAST('a' AS VARIANT)], x.key)"),
+            ("'a'", "x.key IN ('a')"),
+        ):
+            self.validate_all(
+                "SELECT MAP_FROM_ENTRIES(LIST_FILTER("
+                f"MAP_ENTRIES(CAST({{'a': 1, 'b': 2}} AS MAP(TEXT, DECIMAL(38, 0)))), LAMBDA x : {predicate}))",
+                read={
+                    "snowflake": f"SELECT MAP_PICK({{'a': 1, 'b': 2}}::MAP(VARCHAR, NUMBER), {key})",
+                },
+            )
+
     def test_to_array(self):
         for sql in (
             "SELECT TO_ARRAY([]) AS result",

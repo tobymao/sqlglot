@@ -817,6 +817,20 @@ class DorisGenerator(MySQLGenerator):
             return f"PARTITION BY ({self.expressions(this, flat=True)})"
         return f"PARTITION BY ({self.sql(this)})"
 
+    @unsupported_args("partition_start", "partition_end", "force", "mode")
+    def refresh_options(self, expression: exp.Refresh) -> str:
+        if expression.text("kind") != "MATERIALIZED VIEW":
+            return ""
+        if partitions := self.expressions(expression, key="partitions", flat=True):
+            return f" PARTITIONS({partitions})"
+        if method := expression.text("method"):
+            return f" {method}"
+
+        self.unsupported(
+            "Doris requires a refresh method or partition list for a materialized view"
+        )
+        return " AUTO"
+
     def table_sql(self, expression: exp.Table, sep: str = " AS ") -> str:
         """Override table_sql to avoid AS keyword in UPDATE and DELETE statements."""
         ancestor = expression.find_ancestor(exp.Update, exp.Delete, exp.Select)

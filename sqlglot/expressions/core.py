@@ -1620,6 +1620,8 @@ class Refresh(Expression):
         "partition_end": False,
         "force": False,
         "mode": False,
+        "method": False,
+        "partitions": False,
     }
 
 

@@ -63,6 +63,7 @@ class Doris(MySQL):
             "IPV4": TokenType.IPV4,
             "IPV6": TokenType.IPV6,
             "LARGEINT": TokenType.INT128,
+            "REFRESH": TokenType.REFRESH,
             "TIMESTAMP": TokenType.DATETIME,
         }
 

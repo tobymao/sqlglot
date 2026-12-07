@@ -74,6 +74,7 @@ class DorisGenerator(MySQLGenerator):
                 exp.DateDiff,
                 exp.JSONExtractScalar,
                 exp.TryCast,
+                *exp.PERCENTILES,
             )
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),

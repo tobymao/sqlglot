@@ -44,7 +44,7 @@ class SingleStoreGenerator(MySQLGenerator):
         **{
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
-            if k not in (exp.JSONExtractScalar, exp.CurrentDate)
+            if k not in (exp.JSONExtractScalar, exp.CurrentDate, *exp.PERCENTILES)
         },
         exp.TsOrDsToDate: lambda self, e: (
             self.func("TO_DATE", e.this, self.format_time(e))

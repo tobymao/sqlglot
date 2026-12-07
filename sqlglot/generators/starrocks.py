@@ -104,7 +104,8 @@ class StarRocksGenerator(MySQLGenerator):
         **{
             k: v
             for k, v in MySQLGenerator.TRANSFORMS.items()
-            if k not in (exp.DateDiff, exp.DateTrunc, exp.Pivot, exp.ToMap, exp.Trim)
+            if k
+            not in (exp.DateDiff, exp.DateTrunc, exp.Pivot, exp.ToMap, exp.Trim, *exp.PERCENTILES)
         },
         exp.ArgMax: rename_func("MAX_BY"),
         exp.ArgMin: rename_func("MIN_BY"),

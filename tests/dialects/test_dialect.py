@@ -4779,6 +4779,7 @@ FROM subquery2""",
                     "redshift": f"MEDIAN(x){suffix}",
                     "oracle": f"MEDIAN(x){suffix}",
                     "clickhouse": f"median(x){suffix}",
+                    "mysql": UnsupportedError,
                     "postgres": f"PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x){suffix}",
                 },
             )

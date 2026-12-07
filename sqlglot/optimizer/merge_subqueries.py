@@ -290,8 +290,8 @@ def _mergeable(
         subquery into the outer query is unsafe when:
           - the outer query filters or joins (WHERE/JOIN), which changes that row set,
           - the outer query infers grouping keys from its projections (GROUP BY ALL or AUTO), or
-          - a window column is referenced in an operation that isn't pushed down
-            (GROUP BY, ORDER BY, HAVING, aggregate).
+          - a window column is referenced in a correlated subquery or in an operation
+            that isn't pushed down (GROUP BY, ORDER BY, HAVING, aggregate).
         """
         if not window_aliases:
             return False
@@ -305,7 +305,8 @@ def _mergeable(
         return any(
             column.table == inner_name
             and column.name in window_aliases
-            and column.find_ancestor(exp.Group, exp.Order, exp.Having, exp.AggFunc)
+            and column.find_ancestor(exp.Query, exp.Group, exp.Order, exp.Having, exp.AggFunc)
+            is not outer
             for column in outer_scope.columns
         )
 

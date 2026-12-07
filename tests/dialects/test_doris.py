@@ -133,6 +133,21 @@ class TestDoris(Validator):
             read={"bigquery": "SELECT STRUCT(1, 'x' AS b)"},
         )
 
+    def test_get_json_string(self):
+        self.validate_all(
+            """SELECT GET_JSON_STRING('{"k:v":1}', '$.k:v')""",
+            write={
+                "doris": """SELECT GET_JSON_STRING('{"k:v":1}', '$."k:v"')""",
+                "duckdb": """SELECT '{"k:v":1}' ->> '$."k:v"'""",
+            },
+        )
+        self.validate_identity(
+            """SELECT GET_JSON_STRING('[{"1:2":3}]', '$[0].1:2')""",
+            """SELECT GET_JSON_STRING('[{"1:2":3}]', '$[0]."1:2"')""",
+        )
+        with self.assertRaisesRegex(ParseError, "GET_JSON_STRING requires exactly two arguments"):
+            self.parse_one("SELECT GET_JSON_STRING('{}', '$.a', 'x')")
+
     def test_doris(self):
         self.validate_identity("SELECT -+128, +-128")
         self.validate_all(

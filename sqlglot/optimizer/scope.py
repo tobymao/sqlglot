@@ -29,6 +29,7 @@ COLLECTIBLE_TYPES = (
     exp.Table,
     exp.Query,
     exp.UDTF,
+    exp.MatchRecognize,
     exp.CTE,
     exp.Star,
     exp.TableColumn,
@@ -44,6 +45,7 @@ class ScopeType(Enum):
     CTE = auto()
     SET_OPERATION = auto()
     UDTF = auto()
+    MATCH_RECOGNIZE = auto()
 
 
 @mypyc_attr(native_class=True)
@@ -81,6 +83,7 @@ class Scope:
 
     _collected: bool
     _scans_all_subscope_columns: bool
+    _pattern_columns: list[exp.Column]
     _raw_columns: list[exp.Column]
     _table_columns: list[exp.TableColumn]
     _stars: list[exp.Column | exp.Dot]
@@ -205,6 +208,10 @@ class Scope:
             self.expression.unnest() if isinstance(self.expression, exp.Subquery) else None
         )
 
+        match = self.expression if isinstance(self.expression, exp.MatchRecognize) else None
+        symbols = match.pattern_symbols if match else None
+        self._pattern_columns = []
+
         for node in self.walk():
             # Most nodes (identifiers, literals, operators etc.) aren't collectible, so a
             # single isinstance gate lets them skip the classification chain below.
@@ -222,6 +229,18 @@ class Scope:
 
                 if isinstance(node.this, exp.Star):
                     self._stars.append(node)
+                elif (
+                    symbols
+                    and node.table
+                    and node.parts[0].name in symbols
+                    and isinstance(
+                        node.find_ancestor(
+                            exp.MatchRecognizeMeasure, exp.MatchRecognize, exp.Query
+                        ),
+                        exp.MatchRecognizeMeasure,
+                    )
+                ):
+                    self._pattern_columns.append(node)
                 else:
                     self._raw_columns.append(node)
             elif isinstance(node, exp.Table) and not isinstance(node.parent, exp.JoinHint):
@@ -243,6 +262,10 @@ class Scope:
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._udtfs.append(node)
+                self._ordered_sources.append(node)
+            elif isinstance(node, exp.MatchRecognize):
+                if _is_semi_or_anti_join_rhs(node):
+                    self._semi_anti_join_tables.add(node.alias)
                 self._ordered_sources.append(node)
             elif isinstance(node, exp.CTE):
                 self._ctes.append(node)
@@ -267,6 +290,11 @@ class Scope:
             ):
                 self._scans_all_subscope_columns = True
 
+        if match and (
+            self._pattern_columns or any(c.meta_get("match_input") for c in self._raw_columns)
+        ):
+            # These references do not carry the source alias in their SQL spelling.
+            self._scans_all_subscope_columns = True
         self._collected = True
 
     def _ensure_collected(self) -> None:
@@ -382,6 +410,12 @@ class Scope:
         """
         self._ensure_collected()
         return self._column_index
+
+    @property
+    def pattern_columns(self) -> list[exp.Column]:
+        """Symbol-qualified measure inputs in this match scope."""
+        self._ensure_collected()
+        return self._pattern_columns
 
     @property
     def columns(self) -> list[exp.Column]:
@@ -523,7 +557,11 @@ class Scope:
                 self._external_columns = [
                     c
                     for c in self.columns
-                    if c.text("table") not in local_source_names
+                    if not (
+                        isinstance(self.expression, exp.MatchRecognize)
+                        and c.meta_get("match_input")
+                    )
+                    and c.text("table") not in local_source_names
                     and c.text("table") not in self.semi_or_anti_join_tables
                 ]
 
@@ -553,7 +591,12 @@ class Scope:
         Returns:
              list[exp.Column]: Unqualified columns
         """
-        return [c for c in self.columns if not c.text("table")]
+        return [
+            c
+            for c in self.columns
+            if not c.text("table")
+            and not (isinstance(self.expression, exp.MatchRecognize) and c.meta_get("match_input"))
+        ]
 
     @property
     def join_hints(self) -> list[exp.JoinHint]:
@@ -755,6 +798,9 @@ def _traverse_scope(scope: Scope) -> Iterator[Scope]:
             yield from _traverse_select(scope)
         else:
             yield from _traverse_subqueries(scope)
+    elif isinstance(expression, exp.MatchRecognize):
+        yield from _traverse_tables(scope)
+        yield from _traverse_subqueries(scope)
     elif isinstance(expression, exp.Table):
         yield from _traverse_tables(scope)
     elif isinstance(expression, exp.UDTF):
@@ -950,7 +996,9 @@ def _is_from_or_join(expression: exp.Expr) -> bool:
     while type(parent) is exp.Subquery:
         parent = parent.parent
 
-    return type(parent) in (exp.From, exp.Join)
+    return type(parent) in (exp.From, exp.Join) or (
+        isinstance(parent, exp.MatchRecognize) and expression.arg_key == "this"
+    )
 
 
 def _is_semi_or_anti_join_rhs(node: exp.Expr) -> bool:
@@ -971,8 +1019,10 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
     if from_:
         expressions.append(from_.this)
 
-    for join in scope.expression.args.get("joins") or []:
-        expressions.append(join.this)
+    if isinstance(scope.expression, exp.MatchRecognize):
+        expressions.append(scope.expression.this)
+    else:
+        expressions.extend(join.this for join in scope.expression.args.get("joins") or [])
 
     if isinstance(scope.expression, (exp.Table, exp.Subquery)):
         # A Subquery-rooted scope, e.g., the FROM clause of a DML statement, a DDL source or
@@ -1017,9 +1067,13 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
             lateral_sources = sources
             scope_type = ScopeType.UDTF
             scopes = scope.udtf_scopes
-        elif _is_derived_table(expression):
+        elif isinstance(expression, exp.MatchRecognize) or _is_derived_table(expression):
             lateral_sources = None
-            scope_type = ScopeType.DERIVED_TABLE
+            scope_type = (
+                ScopeType.MATCH_RECOGNIZE
+                if isinstance(expression, exp.MatchRecognize)
+                else ScopeType.DERIVED_TABLE
+            )
             scopes = scope.derived_table_scopes
             if node is not scope.expression:
                 # The scope expression's own joins were already added above
@@ -1125,21 +1179,23 @@ def walk_in_scope(
 
         yield node
 
-        # Only CTEs and Queries can start child scopes; checking that first lets all
-        # other nodes (the vast majority) skip the rest of the boundary checks.
+        # Check potential scope roots first so other nodes skip the boundary checks.
         if (
             node is not expression
-            and isinstance(node, (exp.CTE, exp.Query))
+            and isinstance(node, (exp.CTE, exp.Query, exp.MatchRecognize))
             and (
-                isinstance(node, exp.CTE)
-                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
+                isinstance(node, (exp.CTE, exp.MatchRecognize))
+                or (
+                    isinstance(node.parent, (exp.From, exp.Join, exp.MatchRecognize))
+                    and _is_derived_table(node)
+                )
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
                 or isinstance(node.parent, exp.Lateral)
                 or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
                 or isinstance(node, exp.UNWRAPPED_QUERIES)
             )
         ):
-            if isinstance(node, (exp.Subquery, exp.UDTF)):
+            if isinstance(node, (exp.Subquery, exp.UDTF, exp.MatchRecognize)):
                 for key in ("joins", "laterals", "pivots"):
                     for arg in node.args.get(key) or []:
                         yield from walk_in_scope(arg, include_udtfs=include_udtfs)
@@ -1156,7 +1212,11 @@ def walk_in_scope(
         if prune and prune(node):
             continue
 
-        for vs in reversed(node.args.values()):
+        args = node.args
+        if node is expression and isinstance(node, exp.MatchRecognize) and "joins" in args:
+            # Trailing joins are evaluated in the enclosing SELECT.
+            args = {k: v for k, v in args.items() if k != "joins"}
+        for vs in reversed(args.values()):
             if isinstance(vs, list):
                 for v in reversed(vs):
                     if isinstance(v, exp.Expr):

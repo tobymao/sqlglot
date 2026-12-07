@@ -1970,3 +1970,14 @@ SELECT unp AS unp FROM (SELECT 7 AS unp, 1 AS a, 2 AS b) AS _0 UNPIVOT(v FOR k I
 # execute: false
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
+
+# dialect: bigquery
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES SUM(lo.b) AS subtotal PATTERN (lo+) DEFINE lo AS b > 0) CROSS JOIN (SELECT 1 AS z) AS _0;
+SELECT _1.subtotal AS subtotal, _0.z AS z FROM x AS x MATCH_RECOGNIZE (ORDER BY x.a MEASURES SUM(lo.b) AS subtotal PATTERN (lo+) DEFINE lo AS x.b > 0) _1 CROSS JOIN (SELECT 1 AS z) AS _0;
+
+# dialect: bigquery
+# execute: false
+# schema: {}
+SELECT m.n FROM events AS e MATCH_RECOGNIZE (ORDER BY e.seq MEASURES SUM(lo.amount) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+SELECT m.n AS n FROM events AS e MATCH_RECOGNIZE (ORDER BY e.seq MEASURES SUM(lo.amount) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;

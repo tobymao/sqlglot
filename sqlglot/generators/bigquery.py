@@ -893,6 +893,12 @@ class BigQueryGenerator(generator.Generator):
             **self.dialect.ESCAPED_SEQUENCES,
         }
 
+    def identifier_sql(self, expression: exp.Identifier) -> str:
+        if (spelling := expression.meta_get("match_spelling")) and spelling[0] == expression.name:
+            expression = expression.copy()
+            expression.set("this", spelling[1])
+        return super().identifier_sql(expression)
+
     def frombase_sql(self, expression: exp.FromBase) -> str:
         # Hex is the only base BigQuery can cast from, and the sign goes before the prefix, e.g. -0xff
         if expression.expression.name != "16":

@@ -143,6 +143,15 @@ def qualify_tables(
                 else:
                     unwrapped.replace(subquery)
 
+        for child in scope.table_scopes:
+            if isinstance(child.expression, exp.MatchRecognize):
+                result_alias = child.expression.alias
+                if not result_alias:
+                    result_alias = next_alias_name()
+                    while result_alias in scope.sources:
+                        result_alias = next_alias_name()
+                _set_alias(child.expression, canonical_aliases, target_alias=result_alias)
+
         for derived_table in scope.derived_tables:
             _set_alias(derived_table, canonical_aliases, scope=scope)
             if pivot := seq_get(derived_table.args.get("pivots") or [], -1):

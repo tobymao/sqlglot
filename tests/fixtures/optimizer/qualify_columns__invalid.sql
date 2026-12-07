@@ -60,3 +60,9 @@ SELECT p.range FROM (VALUES (0), (6)) AS p(range) WHERE EXISTS (SELECT 1 FROM ra
 
 # dialect: clickhouse
 SELECT b + 1 AS a, a + 1 AS b;
+
+# dialect: bigquery
+SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES SUM(lo.missing) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
+
+# dialect: bigquery
+SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY lo.a MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;

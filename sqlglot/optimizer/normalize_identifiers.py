@@ -68,6 +68,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     if isinstance(expression, str):
         expression = exp.parse_identifier(expression, dialect=dialect)
 
+    declarations = []
     for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
         if node.meta_get("case_sensitive"):
             continue
@@ -95,7 +96,24 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
 
                 root.meta["dot_parts"] = dot_parts
 
+        if isinstance(node, exp.MatchRecognize) and dialect == "bigquery":
+            # CLASSIFIER() returns the spelling from DEFINE. Save the lookup key
+            # after normalization and put the declared name back on the AST.
+            declarations.extend((d, d.alias) for d in node.args.get("define") or [] if d.alias)
+            for identifier in node.output_identifiers:
+                if identifier:
+                    key = dialect.normalize_identifier(identifier.copy()).name
+                    if key != identifier.name:
+                        identifier.meta["match_spelling"] = (key, identifier.name)
+
         if isinstance(node, exp.Identifier):
             dialect.normalize_identifier(node)
+
+    for declaration, spelling in declarations:
+        if declaration.alias != spelling:
+            declaration.meta["match_symbol_key"] = declaration.alias
+            declaration.args["alias"].set("this", spelling)
+        elif declaration.meta_get("match_symbol_key"):
+            declaration.meta.pop("match_symbol_key")
 
     return expression

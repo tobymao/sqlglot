@@ -34,6 +34,17 @@ class Resolver:
         self._outer_resolvers: list[Resolver] | None = None
         self._select_aliases: set[str] | None = None
 
+    def pattern_shadows_source(self, name: str, column: exp.Column) -> bool:
+        match = self.scope.expression
+        if not isinstance(match, exp.MatchRecognize) or self.dialect != "bigquery":
+            return False
+        if name not in match.pattern_symbols:
+            return False
+        clause: exp.Expr = column
+        while clause.parent is not None and clause.parent is not match:
+            clause = clause.parent
+        return clause.arg_key in ("define", "measures")
+
     def get_table(
         self,
         column: exp.Column | exp.Identifier,
@@ -266,6 +277,8 @@ class Resolver:
                     source_expr.this, exp.Query
                 ):
                     columns = source_expr.this.named_selects
+            elif isinstance(source.expression, exp.MatchRecognize) and self.dialect == "bigquery":
+                columns = [i.name if i else "" for i in source.expression.output_identifiers]
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
             else:

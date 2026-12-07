@@ -3712,6 +3712,109 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
                 )
                 self.assertEqual(scope.columns, [exp.column("b"), exp.column("b")])
 
+    def test_match_recognize_scope(self):
+        clause = (
+            "MATCH_RECOGNIZE (ORDER BY amount MEASURES "
+            "SUM(amount) AS total, SUM(a.amount) AS subtotal "
+            "PATTERN (a b) DEFINE a AS amount > 1, b AS amount >= 10) AS m"
+        )
+        for source, inputs in [
+            ("t", ["t"]),
+            ("(SELECT amount FROM t) AS e", ["e"]),
+            ("(t JOIN u ON t.amount = u.n)", ["t", "u"]),
+        ]:
+            with self.subTest(source=source):
+                sql = f"SELECT m.total FROM {source} {clause} JOIN dim AS d ON m.total = d.n"
+                root = build_scope(parse_one(sql, dialect="bigquery"))
+                self.assertEqual(list(root.selected_sources), ["m", "d"])
+                child = root.sources["m"]
+                self.assertIs(child.parent, root)
+                self.assertEqual(list(child.selected_sources), inputs)
+                self.assertEqual([c.sql() for c in child.pattern_columns], ["a.amount"])
+                self.assertEqual([c.sql() for c in root.columns], ["m.total", "m.total", "d.n"])
+                self.assertEqual(
+                    [s.expression for s in root.traverse()],
+                    [s.expression for s in traverse_scope(root.expression)],
+                )
+
+    def test_match_recognize_qualification(self):
+        schema = {"t": {"amount": "INT", "info": "STRUCT<cost INT>"}, "dim": {"n": "INT"}}
+
+        def qualified(sql):
+            return qualify(
+                parse_one(sql, read="bigquery"), schema=schema, dialect="bigquery", identify=False
+            ).sql("bigquery")
+
+        clause = (
+            "MATCH_RECOGNIZE (ORDER BY amount MEASURES SUM(amount) AS total, "
+            "SUM(A.amount) AS subtotal PATTERN (A B) DEFINE A AS amount > 1, B AS amount >= 10)"
+        )
+        for source, prefix in [("t", "t."), ("t AS a", "")]:
+            with self.subTest(source=source):
+                name = source.split()[-1]
+                self.assertEqual(
+                    qualified(f"SELECT m.* FROM {source} {clause} AS m"),
+                    f"SELECT m.total AS total, m.subtotal AS subtotal FROM t AS {name} "
+                    f"MATCH_RECOGNIZE (ORDER BY {name}.amount MEASURES SUM({prefix}amount) AS total, "
+                    f"SUM(a.amount) AS subtotal PATTERN (A B) DEFINE A AS {prefix}amount > 1, "
+                    f"B AS {prefix}amount >= 10) m",
+                )
+
+        casing = (
+            "MATCH_RECOGNIZE (PARTITION BY info.cOsT ORDER BY Amount "
+            "MEASURES SUM(`LOW`.Info.Cost) AS `ToTaL` "
+            "PATTERN (`lOw`+) DEFINE `LoW` AS Amount > 1)"
+        )
+        self.assertEqual(
+            qualified(f"SELECT * FROM t {casing}"),
+            "SELECT _0.cost AS cOsT, `_0`.`total` AS `ToTaL` FROM t AS t MATCH_RECOGNIZE "
+            "(PARTITION BY t.info.cOsT ORDER BY t.amount MEASURES SUM(`low`.info.cost) "
+            "AS `ToTaL` PATTERN (`lOw`+) DEFINE `LoW` AS t.amount > 1) _0",
+        )
+        tree = qualify(
+            parse_one(f"SELECT * FROM t {casing}", read="bigquery"),
+            schema=schema,
+            dialect="bigquery",
+            identify=False,
+        )
+        self.assertEqual(tree.find(exp.MatchRecognize).args["define"][0].alias, "LoW")
+        self.assertEqual(
+            qualify(tree.copy(), schema=schema, dialect="bigquery", identify=False).sql("bigquery"),
+            tree.sql("bigquery"),
+        )
+        self.assertTrue(
+            qualified(f"SELECT * FROM (SELECT * FROM t {casing}) s").startswith(
+                "SELECT s.cost AS cOsT, `s`.`total` AS `ToTaL` FROM"
+            )
+        )
+
+        for partition, measures in [
+            ("PARTITION BY amount + 1", "COUNT(*) AS n"),
+            ("PARTITION BY amount", "COUNT(*) AS Amount"),
+            ("", "COUNT(*) AS n, COUNT(*) AS N"),
+        ]:
+            sql = f"SELECT m.* FROM t MATCH_RECOGNIZE ({partition} ORDER BY amount MEASURES {measures} PATTERN (a) DEFINE a AS TRUE) m"
+            self.assertTrue(qualified(sql).startswith("SELECT m.* FROM"))
+
+        for sql in [
+            f"SELECT amount FROM t {clause} m",
+            f"SELECT t.amount FROM t {clause} m",
+            f"SELECT m.amount FROM t {clause} m",
+            f"SELECT m.total FROM t {clause.replace('A.amount', 'A.missing')} m",
+            f"SELECT m.total FROM t AS a {clause.replace('A AS amount', 'A AS A.amount')} m",
+            f"SELECT m.total FROM dim AS d CROSS JOIN t {clause.replace('ORDER BY amount', 'ORDER BY d.n')} m",
+            f"SELECT m.total FROM t {clause.replace('AS subtotal', 'AS total')} m",
+            f"SELECT total FROM t {clause.replace('AS subtotal', 'AS total')} m",
+        ]:
+            with self.subTest(sql=sql), self.assertRaises(OptimizeError):
+                qualified(sql)
+
+        cte = qualified(
+            f"WITH e AS (SELECT amount FROM t) SELECT m.total FROM dim JOIN e {clause} m ON total = n"
+        )
+        self.assertIn("ORDER BY e.amount MEASURES SUM(e.amount)", cte)
+        self.assertIn("ON m.total = dim.n", cte)
+
     def test_scope(self):
         ast = parse_one("SELECT IF(a IN UNNEST(b), 1, 0) AS c FROM t", dialect="bigquery")
         self.assertEqual(build_scope(ast).columns, [exp.column("a"), exp.column("b")])

@@ -7,6 +7,7 @@ import typing as t
 from sqlglot.errors import ParseError
 from sqlglot.helper import trait, ensure_list
 from sqlglot.expressions.core import (
+    Alias,
     Aliases,
     Column,
     Condition,
@@ -871,7 +872,7 @@ class MatchRecognizeMeasure(Expression):
     }
 
 
-class MatchRecognize(Expression):
+class MatchRecognize(Expression, DerivedTable):
     arg_types = {
         "this": True,
         "partition_by": False,
@@ -886,6 +887,33 @@ class MatchRecognize(Expression):
         "sample": False,
         "joins": False,
     }
+
+    @property
+    def selects(self) -> list[Expr]:
+        # ALL ROWS PER MATCH can also expose input columns, which require a schema.
+        if self.text("rows").startswith("ALL ROWS"):
+            return []
+        return [
+            *(self.args.get("partition_by") or []),
+            *(m.this for m in self.args.get("measures") or []),
+        ]
+
+    @property
+    def pattern_symbols(self) -> set[str]:
+        return {d.meta_get("match_symbol_key") or d.alias for d in self.args.get("define") or []}
+
+    @property
+    def output_identifiers(self) -> list[Identifier | None]:
+        identifiers: list[Identifier | None] = []
+        for selection in self.selects:
+            if isinstance(selection, Column):
+                identifier = selection.this
+            elif isinstance(selection, Dot):
+                identifier = selection.expression
+            else:
+                identifier = selection.args.get("alias") if isinstance(selection, Alias) else None
+            identifiers.append(identifier if isinstance(identifier, Identifier) else None)
+        return identifiers
 
 
 class Final(Expression):

@@ -23,6 +23,21 @@ class TestBigQuery(Validator):
     dialect = "bigquery"
     maxDiff = None
 
+    def test_match_recognize(self):
+        clause = (
+            "MATCH_RECOGNIZE (PARTITION BY e.account ORDER BY e.seq "
+            "MEASURES SUM(e.amount) AS total, SUM(Lo.amount) AS subtotal "
+            "AFTER MATCH SKIP TO NEXT ROW PATTERN (Lo+ Hi) "
+            "DEFINE Lo AS e.amount < 10, Hi AS e.amount >= 10)"
+        )
+        sql = f"SELECT m.* FROM events AS e {clause} m"
+        tree = self.validate_identity(sql)
+        match = tree.args["from_"].this.assert_is(exp.MatchRecognize)
+        self.assertEqual(match.this.alias, "e")
+        self.assertEqual(match.alias, "m")
+        self.assertEqual(self.parse_one(tree.sql("bigquery")), tree)
+        self.validate_identity(sql.replace(f"{clause} m", f"{clause} AS m"), sql)
+
     def test_information_schema_roundtrip(self):
         for sql, expected in (
             (

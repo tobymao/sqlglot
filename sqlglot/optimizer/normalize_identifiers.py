@@ -97,7 +97,7 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
 
                 root.meta["dot_parts"] = dot_parts
 
-        if isinstance(node, exp.MatchRecognize) and dialect == "bigquery":
+        if isinstance(node, exp.MatchRecognize) and dialect.MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE:
             # CLASSIFIER() returns the spelling in DEFINE. Use it for every
             # reference to that symbol, including references with different casing.
             names = {}

@@ -89,7 +89,10 @@ def qualify_columns(
 
         resolver = Resolver(scope, schema)
 
-        if isinstance(scope_expression, exp.MatchRecognize) and dialect == "bigquery":
+        if (
+            isinstance(scope_expression, exp.MatchRecognize)
+            and dialect.MATCH_RECOGNIZE_SYMBOLS_IN_MEASURES_ONLY
+        ):
             _disambiguate_match_inputs(scope, scope_expression, dialect)
             for column in scope.pattern_columns:
                 if not isinstance(

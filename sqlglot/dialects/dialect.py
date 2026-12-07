@@ -565,6 +565,12 @@ class Dialect(metaclass=_Dialect):
     SUPPORTS_POSITIONAL_COLUMN_REFS = False
     """Whether qualified `$N` references the Nth column of their source."""
 
+    MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE = False
+    """Whether pattern symbol references retain the spelling declared in DEFINE."""
+
+    MATCH_RECOGNIZE_SYMBOLS_IN_MEASURES_ONLY = False
+    """Whether a pattern symbol can qualify an input column only in MEASURES."""
+
     PREFER_CTE_ALIAS_COLUMN = False
     """
     Some dialects, such as Snowflake, allow you to reference a CTE column alias in the

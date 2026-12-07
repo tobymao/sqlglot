@@ -23,6 +23,7 @@ class Postgres(Dialect):
     # Normalizing `x IS NOT NULL` to `NOT x IS NULL` is unsafe due to row values,
     # e.g. `ROW(1, NULL) IS NOT NULL` is false whereas `NOT ROW(1, NULL) IS NULL` is true
     NORMALIZE_NOT_NULL = False
+    NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = True
     TYPED_DIVISION = True
     CONCAT_COALESCE = True
     CONCAT_WS_COALESCE = True

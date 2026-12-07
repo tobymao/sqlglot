@@ -50,6 +50,14 @@ class TestDoris(Validator):
             read={"spark": "SELECT PERCENTILE(x, 0.25) FROM t"},
             write={"": "SELECT QUANTILE(x, 0.25) FROM t"},
         )
+        self.validate_all(
+            "SELECT PERCENTILE_APPROX(x, 0.9), PERCENTILE_APPROX(x, 0.5) FROM t",
+            read={"clickhouse": "SELECT quantile(0.9)(x), median(x) FROM t"},
+        )
+        self.validate_all(
+            "SELECT PERCENTILE_APPROX_WEIGHTED(x, w, 0.9) FROM t",
+            read={"trino": "SELECT APPROX_PERCENTILE(x, w, 0.9) FROM t"},
+        )
 
     def test_aggregate_filter(self):
         for func in ("COUNT", "SUM", "AVG", "MIN", "MAX", "ANY_VALUE"):
@@ -118,6 +126,14 @@ class TestDoris(Validator):
 
     def test_struct(self):
         self.validate_identity("CREATE TABLE t (id INT, s STRUCT<a: INT, b: STRUCT<c: STRING>>)")
+        self.validate_all(
+            "SELECT CAST(STRUCT('a', 1) AS STRUCT<col1: STRING, col2: BIGINT>)",
+            read={"clickhouse": "SELECT CAST(tuple('a', 1) AS Tuple(String, Int64))"},
+        )
+        self.validate_all(
+            "CREATE TABLE t (id INT, s STRUCT<n: BIGINT, v: STRUCT<col1: STRING>>)",
+            read={"clickhouse": "CREATE TABLE t (id Int32, s Tuple(n Int64, v Tuple(String)))"},
+        )
         self.validate_identity("SELECT STRUCT(1, 'x')")
         self.validate_all(
             "SELECT NAMED_STRUCT('a', 1, 'spaced key', 'x')",
@@ -132,6 +148,21 @@ class TestDoris(Validator):
             "SELECT NAMED_STRUCT('col1', 1, 'b', 'x')",
             read={"bigquery": "SELECT STRUCT(1, 'x' AS b)"},
         )
+
+    def test_get_json_string(self):
+        self.validate_all(
+            """SELECT GET_JSON_STRING('{"k:v":1}', '$.k:v')""",
+            write={
+                "doris": """SELECT GET_JSON_STRING('{"k:v":1}', '$."k:v"')""",
+                "duckdb": """SELECT '{"k:v":1}' ->> '$."k:v"'""",
+            },
+        )
+        self.validate_identity(
+            """SELECT GET_JSON_STRING('[{"1:2":3}]', '$[0].1:2')""",
+            """SELECT GET_JSON_STRING('[{"1:2":3}]', '$[0]."1:2"')""",
+        )
+        with self.assertRaisesRegex(ParseError, "GET_JSON_STRING requires exactly two arguments"):
+            self.parse_one("SELECT GET_JSON_STRING('{}', '$.a', 'x')")
 
     def test_doris(self):
         self.validate_identity("SELECT -+128, +-128")
@@ -332,6 +363,12 @@ class TestDoris(Validator):
         self.validate_identity("DATE_TRUNC(event_date, 'DAY')")
         self.validate_identity("DATE_TRUNC('2010-12-02 19:28:30', 'HOUR')")
         self.validate_identity("CURRENT_DATE()")
+
+    def test_day_of_week_iso(self):
+        self.validate_all(
+            "SELECT 2 * (WEEKDAY(d) + 1) FROM t",
+            read={"clickhouse": "SELECT 2 * toDayOfWeek(d) FROM t"},
+        )
 
     def test_timestamptz(self):
         sql = "CREATE TABLE t (ts TIMESTAMPTZ, ts0 TIMESTAMPTZ(0), ts6 TIMESTAMPTZ(6))"

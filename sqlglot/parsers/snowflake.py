@@ -877,6 +877,7 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS": _show_parser("OBJECTS"),
         "TABLES": _show_parser("TABLES"),
         "VIEWS": _show_parser("VIEWS"),
+        "INDEXES": _show_parser("INDEXES"),
         "PRIMARY KEYS": _show_parser("PRIMARY KEYS"),
         "IMPORTED KEYS": _show_parser("IMPORTED KEYS"),
         "UNIQUE KEYS": _show_parser("UNIQUE KEYS"),
@@ -895,6 +896,7 @@ class SnowflakeParser(parser.Parser):
         "TERSE OBJECTS": _show_parser("OBJECTS", terse=True),
         "TERSE TABLES": _show_parser("TABLES", terse=True),
         "TERSE VIEWS": _show_parser("VIEWS", terse=True),
+        "TERSE INDEXES": _show_parser("INDEXES", terse=True),
         "TERSE SEQUENCES": _show_parser("SEQUENCES", terse=True),
         "TERSE USERS": _show_parser("USERS", terse=True),
         # TERSE has no semantic effect for KEYS, so we do not set the terse AST arg
@@ -1300,7 +1302,11 @@ class SnowflakeParser(parser.Parser):
                 scope = self._parse_table_parts()
             elif self._match_set(self.DB_CREATABLES):
                 scope_kind = self._prev.text.upper()
-                if self._curr:
+                if (
+                    self._curr
+                    and not self._match_text_seq("STARTS", "WITH", advance=False)
+                    and not self._match_pair(TokenType.LIMIT, TokenType.NUMBER, advance=False)
+                ):
                     scope = self._parse_table_parts()
             elif self._curr:
                 scope_kind = "SCHEMA" if this in self.SCHEMA_KINDS else "TABLE"

@@ -346,6 +346,7 @@ EXPRESSION_METADATA = {
             exp.Csch,
             exp.EuclideanDistance,
             exp.Float64,
+            exp.IeeeDivide,
             exp.LaxFloat64,
             exp.Sec,
             exp.Sech,

@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import typing as t
 
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import build_array_lambda_func, build_date_delta_with_interval
-from sqlglot.helper import ensure_list, seq_get
+from sqlglot.errors import ParseError
+from sqlglot.helper import seq_get
 from sqlglot.parsers.mysql import MySQLParser
 from sqlglot.tokens import TokenType
+
+if t.TYPE_CHECKING:
+    from sqlglot.dialects.dialect import Dialect
 
 
 # Accept both DATE_TRUNC(datetime, unit) and DATE_TRUNC(unit, datetime)
@@ -22,6 +27,12 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
     unit, this = (a0, a1) if _is_unit_like(a0) else (a1, a0)
 
     return exp.TimestampTrunc(this=this, unit=unit)
+
+
+def _build_get_json_string(args: list[exp.Expr], dialect: Dialect) -> exp.JSONExtractScalar:
+    if len(args) > 2:
+        raise ParseError("GET_JSON_STRING requires exactly two arguments")
+    return parser.build_extract_json_with_path(exp.JSONExtractScalar)(args, dialect)
 
 
 def _build_named_struct(args: list[exp.Expr]) -> exp.Struct | exp.Anonymous:
@@ -78,7 +89,7 @@ class DorisParser(MySQLParser):
         "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
         "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
         "DATE_TRUNC": _build_date_trunc,
-        "GET_JSON_STRING": parser.build_extract_json_with_path(exp.JSONExtractScalar),
+        "GET_JSON_STRING": _build_get_json_string,
         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
         "MAP": parser.build_var_map,
         "MONTHS_ADD": exp.AddMonths.from_arg_list,

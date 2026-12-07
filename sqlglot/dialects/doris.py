@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlglot import exp
+from sqlglot import exp, jsonpath
 from sqlglot.dialects.dialect import AliasPrecedence
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.generators.doris import DorisGenerator
@@ -46,6 +46,9 @@ class Doris(MySQL):
     DATE_FORMAT = "'yyyy-MM-dd'"
     DATEINT_FORMAT = "'yyyyMMdd'"
     TIME_FORMAT = "'yyyy-MM-dd HH:mm:ss'"
+
+    class JSONPathTokenizer(jsonpath.JSONPathTokenizer):
+        VAR_TOKENS = {*jsonpath.JSONPathTokenizer.VAR_TOKENS, TokenType.COLON, TokenType.NUMBER}
 
     class Tokenizer(MySQL.Tokenizer):
         DASH_COMMENT_REQUIRES_BOUNDARY = False

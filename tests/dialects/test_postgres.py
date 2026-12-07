@@ -434,6 +434,10 @@ class TestPostgres(Validator):
         with self.assertRaises(ParseError):
             self.parse_one("SELECT @")
 
+    def test_numeric_separators(self):
+        self.validate_identity("SELECT SUM(2) > 1_000_000", "SELECT SUM(2) > 1000000")
+        self.validate_identity("SELECT 1_000 AS x", "SELECT 1000 AS x")
+
     def test_postgres(self):
         self.validate_identity("-(+2147483648)")
         self.validate_identity("SELECT PG_TYPEOF(+'1')")
@@ -2745,6 +2749,11 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
         )
 
     def test_extract_date_parts(self):
+        self.validate_all(
+            "SELECT EXTRACT(ISODOW FROM CURRENT_DATE)",
+            read={"trino": "SELECT DAY_OF_WEEK(CURRENT_DATE)"},
+        )
+
         spark_sql = "SELECT EXTRACT(DOW_ISO FROM CAST('2024-06-16' AS DATE))"
         for part in ("ISODOW", "'isodow'"):
             self.validate_all(

@@ -91,6 +91,7 @@ class DorisGenerator(MySQLGenerator):
         exp.DateTrunc: lambda self, e: self.func(
             "DATE_TRUNC", e.this, weekstart_unit_to_str(self, e)
         ),
+        exp.DayOfWeekIso: lambda self, e: self.sql(exp.paren(exp.func("WEEKDAY", e.this) + 1)),
         exp.EuclideanDistance: rename_func("L2_DISTANCE"),
         exp.GroupConcat: lambda self, e: groupconcat_sql(
             self, e, func_name="GROUP_CONCAT", within_group=False
@@ -647,6 +648,16 @@ class DorisGenerator(MySQLGenerator):
         arg = exp.If(this=cond.expressions[0] if distinct else cond, true=exp.Literal.number(1))
         return self.func("COUNT", exp.Distinct(expressions=[arg]) if distinct else arg)
 
+    @unsupported_args("accuracy", "error_tolerance")
+    def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
+        weight = expression.args.get("weight")
+        return self.func(
+            "PERCENTILE_APPROX_WEIGHTED" if weight else "PERCENTILE_APPROX",
+            expression.this,
+            weight,
+            expression.args["quantile"],
+        )
+
     def jsonextractscalar_sql(self, expression: exp.JSONExtractScalar) -> str:
         value = self.func("GET_JSON_STRING", expression.this, expression.expression)
         if expression.args.get("scalar_only"):
@@ -699,6 +710,16 @@ class DorisGenerator(MySQLGenerator):
             self.unsupported("TIMESTAMPTZ requires Doris 4.0.3 or later")
             expression = expression.copy()
             expression.set("this", exp.DType.DATETIME)
+        elif expression.is_type(exp.DType.STRUCT):
+            expression.set(
+                "expressions",
+                [
+                    exp.ColumnDef(this=exp.to_identifier(f"col{i}"), kind=field)
+                    if isinstance(field, exp.DataType)
+                    else field
+                    for i, field in enumerate(expression.expressions, 1)
+                ],
+            )
         return super().datatype_sql(expression)
 
     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:

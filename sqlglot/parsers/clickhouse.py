@@ -310,6 +310,11 @@ class ClickHouseParser(parser.Parser):
     OPTIONAL_ALIAS_TOKEN_CTE = False
     JOINS_HAVE_EQUAL_PRECEDENCE = True
 
+    UNARY_PARSERS = {
+        **parser.Parser.UNARY_PARSERS,
+        TokenType.PLUS: lambda self: self._parse_unary_plus(),
+    }
+
     FUNCTIONS = {
         **{
             k: v
@@ -573,6 +578,23 @@ class ClickHouseParser(parser.Parser):
         **parser.Parser.STATEMENT_PARSERS,
         TokenType.DETACH: lambda self: self._parse_detach(),
     }
+
+    def _parse_unary_plus(self) -> exp.Expr | None:
+        operand = self._parse_unary()
+        if operand and operand.unnest().is_number:
+            return self.expression(exp.Pos(this=operand))
+        return operand
+
+    def _parse_ordered(
+        self, parse_method: t.Callable[[], exp.Expr | None] | None = None
+    ) -> exp.Ordered | None:
+        ordered = super()._parse_ordered(parse_method)
+        if ordered and isinstance(pos := ordered.this.unnest(), exp.Pos):
+            literal = pos.this.unnest()
+            if isinstance(literal, exp.Literal) and literal.is_int and int(literal.this) > 0:
+                # Expose ORDER BY +1 to the optimizer as a positional reference.
+                ordered.set("this", literal)
+        return ordered
 
     def _parse_wrapped_select_or_assignment(self) -> exp.Expr | None:
         return self._parse_wrapped(

@@ -606,7 +606,8 @@ class PrestoGenerator(generator.Generator):
             f"SHA{length}", expression, hex_output=isinstance(expression, exp.SHA2)
         )
 
-    sha2digest_sql = sha2_sql
+    def sha2digest_sql(self, expression: exp.SHA2Digest) -> str:
+        return self.sha2_sql(expression)
 
     def timetostr_sql(self, expression: exp.TimeToStr) -> str:
         if expression.args.get("joda"):

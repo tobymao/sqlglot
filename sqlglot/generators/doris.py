@@ -74,8 +74,8 @@ class DorisGenerator(MySQLGenerator):
                 exp.DateDiff,
                 exp.JSONExtractScalar,
                 exp.TryCast,
-                *exp.PERCENTILES,
             )
+            and k not in exp.PERCENTILES
         },
         exp.AddMonths: rename_func("MONTHS_ADD"),
         exp.ApproxDistinct: approx_count_distinct_sql,

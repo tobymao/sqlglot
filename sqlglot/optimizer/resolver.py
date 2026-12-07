@@ -7,6 +7,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import seq_get, SingleValuedMapping
+from sqlglot.optimizer.helpers import reads_match_recognize_input
 from sqlglot.optimizer.scope import Scope
 
 if t.TYPE_CHECKING:
@@ -131,8 +132,12 @@ class Resolver:
             if columns and "*" not in columns:
                 continue
             source = self.scope.sources.get(name)
-            # Non-TVF tables are expected to have schemas supplied, so only functions can be unknown
-            if isinstance(source, exp.Table) and isinstance(source.this, exp.Func):
+            # Non-TVF tables are expected to have schemas supplied, so only functions can be unknown.
+            # The same goes for a query that is left as written, e.g. k is read from q in Databricks
+            # WITH q AS (SELECT t.* FROM t MATCH_RECOGNIZE (...)) SELECT k FROM q
+            if (isinstance(source, exp.Table) and isinstance(source.this, exp.Func)) or (
+                isinstance(source, Scope) and reads_match_recognize_input(source)
+            ):
                 unknown_tvf_names.append(name)
             else:
                 return None
@@ -269,6 +274,8 @@ class Resolver:
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
             elif isinstance(source, Scope) and source.is_match_recognize:
+                if source.outer_columns and self.dialect.MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST:
+                    return source.outer_columns
                 columns = self._get_match_recognize_columns(source, only_visible)
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
@@ -280,6 +287,15 @@ class Resolver:
                     columns = [c.name for c in schema.expressions] if schema else ["key", "value"]
                 else:
                     columns = selectable.named_selects
+                    if (
+                        self.dialect.MATCH_RECOGNIZE_KEEPS_INPUT_NAMES
+                        and "*" in columns
+                        and isinstance(match_scope := source.sources.get(""), Scope)
+                        and match_scope.is_match_recognize
+                    ):
+                        columns = self._expand_match_recognize_input_stars(
+                            source, match_scope, columns
+                        )
 
             node, _ = self.scope.selected_sources.get(name) or (None, None)
             if node is None and name in self.scope.semi_or_anti_join_tables:
@@ -296,16 +312,54 @@ class Resolver:
                 column_aliases = []
 
             if column_aliases:
+                # Snowflake accepts a partial alias list. In ALL ROWS mode a single "*" can
+                # stand for several input columns, some of which may follow the last alias.
+                keep_star = (
+                    self.dialect.MATCH_RECOGNIZE_ALL_ROWS_INPUT_COLUMNS_FIRST
+                    and isinstance(source, Scope)
+                    and source.is_match_recognize
+                    and source.expression.text("rows").startswith("ALL ROWS")
+                    and "*" in columns
+                )
                 # If the source's columns are aliased, their aliases shadow the corresponding column names.
                 # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
                 columns = [
                     alias or name
                     for (name, alias) in itertools.zip_longest(columns, column_aliases)
                 ]
+                if keep_star and "*" not in columns:
+                    columns.append("*")
 
             self._get_source_columns_cache[cache_key] = columns
 
         return self._get_source_columns_cache[cache_key]
+
+    def _expand_match_recognize_input_stars(
+        self, source: Scope, match_scope: Scope, columns: list[str]
+    ) -> list[str]:
+        # In Databricks SELECT t.* from an unaliased match exposes the partition and order
+        # columns that retain t's name. A SELECT * wrapper inherits those columns.
+        if len(match_scope.selected_sources) != 1:
+            return columns
+        input_name = next(iter(match_scope.selected_sources))
+        if input_name in source.selected_sources:
+            return columns
+
+        keys = self._match_recognize_keys(match_scope.expression, input_star=True)
+        result = []
+        for projection in source.expression.assert_is(exp.Selectable).selects:
+            if (
+                isinstance(projection, exp.Column)
+                and isinstance(projection.this, exp.Star)
+                and projection.table == input_name
+                and projection.this.is_leaf()
+            ):
+                result.extend(keys)
+            elif projection.alias_or_name:
+                result.append(projection.output_name)
+            elif isinstance(projection, exp.Aliases):
+                result.extend(alias.name for alias in projection.expressions)
+        return result
 
     def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> list[str]:
         """
@@ -314,14 +368,13 @@ class Resolver:
         gives `k, *, total`. The clause is left as written, so its names are normalized here.
         """
         match = source.expression
-        keys = [self._match_recognize_key_name(key) for key in match.args.get("partition_by") or []]
         measures = [
             self.dialect.normalize_identifier(measure.this.args["alias"].copy()).name
             for measure in match.args.get("measures") or []
         ]
 
         if not match.text("rows").startswith("ALL ROWS"):
-            return [*keys, *measures]
+            return [*self._match_recognize_keys(match), *measures]
 
         inputs: list[str] = []
         if source.pivots:
@@ -335,13 +388,24 @@ class Resolver:
             return [*inputs, *measures]
 
         # E.g. for t(z, seq, k, v), `PARTITION BY k ORDER BY seq MEASURES ... AS n` outputs
-        # k, seq, n, z, v. Only an ORDER BY key that is a column is moved to the front
-        order = match.args.get("order")
-        for ordered in order.expressions if order else []:
-            if isinstance(ordered.this, exp.Column):
-                keys.append(self._match_recognize_key_name(ordered.this))
+        # k, seq, n, z, v. Only an ORDER BY key that is a column is moved to the front, and it
+        # moves one input column: over t(k) JOIN u(k), `PARTITION BY t.k` outputs k, n, k
+        keys = self._match_recognize_keys(match)
+        for key in keys:
+            if key in inputs:
+                inputs.remove(key)
 
-        return [*keys, *measures, *(name for name in inputs if name not in keys)]
+        return [*keys, *measures, *inputs]
+
+    def _match_recognize_keys(self, match: exp.Expr, input_star: bool = False) -> list[str]:
+        keys = [self._match_recognize_key_name(key) for key in match.args.get("partition_by") or []]
+        if match.text("rows").startswith("ALL ROWS") and (order := match.args.get("order")):
+            for ordered in order.expressions:
+                if isinstance(ordered.this, exp.Column):
+                    name = self._match_recognize_key_name(ordered.this)
+                    if not input_star or name not in keys:
+                        keys.append(name)
+        return keys
 
     def _match_recognize_key_name(self, key: exp.Expr) -> str:
         if not isinstance(key, exp.Column) or (

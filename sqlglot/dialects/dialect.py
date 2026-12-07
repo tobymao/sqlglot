@@ -773,6 +773,9 @@ class Dialect(metaclass=_Dialect):
     For example, in Databricks `SELECT t.k FROM t MATCH_RECOGNIZE (PARTITION BY k ...)` is valid.
     """
 
+    MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST = False
+    """Whether a column alias list on MATCH_RECOGNIZE must name every output column."""
+
     USING_COLUMN_ORDER = UsingColumnOrder.USING_LIST
     """
     Where star expansion places the columns of a `USING` or `NATURAL` join.

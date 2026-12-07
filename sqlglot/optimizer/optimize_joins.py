@@ -17,11 +17,19 @@ def optimize_joins(expression: E) -> E:
         'SELECT * FROM x JOIN z ON x.a = z.a AND TRUE JOIN y ON y.a = z.a'
     """
 
+    match_recognize: bool | None = None
+
     for select in expression.find_all(exp.Select):
         joins: list[exp.Join] = select.args.get("joins", [])
 
-        if not _is_reorderable(joins) or _star_follows_join_order(select, expression):
+        if not _is_reorderable(joins):
             continue
+
+        if _star_follows_join_order(select, joins):
+            if match_recognize is None:
+                match_recognize = expression.find(exp.MatchRecognize) is not None
+            if match_recognize:
+                continue
 
         references: dict[str, list[exp.Join]] = {}
         cross_joins: list[tuple[str, exp.Join]] = []
@@ -66,14 +74,22 @@ def reorder_joins(expression: E) -> E:
     """
     Reorder joins by topological sort order based on predicate references.
     """
+    match_recognize: bool | None = None
+
     for from_ in expression.find_all(exp.From):
         parent = from_.parent
         if parent is None:
             raise OptimizeError("FROM clause without parent expression")
         joins: list[exp.Join] = parent.args.get("joins", [])
 
-        if not _is_reorderable(joins) or _star_follows_join_order(parent, expression):
+        if not _is_reorderable(joins):
             continue
+
+        if _star_follows_join_order(parent, joins):
+            if match_recognize is None:
+                match_recognize = expression.find(exp.MatchRecognize) is not None
+            if match_recognize:
+                continue
 
         joins_by_name = {join.alias_or_name: join for join in joins}
         dag = {name: other_table_names(join) for name, join in joins_by_name.items()}
@@ -119,13 +135,12 @@ def normalize(expression: E) -> E:
     return expression
 
 
-def _star_follows_join_order(select: exp.Expr, expression: exp.Expr) -> bool:
+def _star_follows_join_order(select: exp.Expr, joins: list[exp.Join]) -> bool:
     # A star that qualify couldn't expand selects the columns of the sources in the order they
-    # are joined. It is left for a MATCH_RECOGNIZE whose output columns aren't all known, e.g.
+    # are joined. In a statement with a MATCH_RECOGNIZE whose output columns aren't all known,
+    # the joins of such a SELECT are left in the written order, e.g.
     # SELECT * FROM x CROSS JOIN y JOIN t MATCH_RECOGNIZE (...) AS m ON x.a = m.a AND y.b = m.b
-    return any(isinstance(e, exp.Star) for e in select.expressions) and bool(
-        expression.find(exp.MatchRecognize)
-    )
+    return bool(joins) and any(isinstance(e, exp.Star) for e in select.expressions)
 
 
 def other_table_names(join: exp.Join) -> set[str]:

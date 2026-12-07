@@ -2049,12 +2049,25 @@ SELECT *, M.TOTAL AS TOTAL FROM X AS X MATCH_RECOGNIZE (PARTITION BY x.a ORDER B
 SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m(bucket, dollars);
 SELECT M.BUCKET AS BUCKET, M.DOLLARS AS DOLLARS FROM X AS X MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) M(BUCKET, DOLLARS);
 
+# title: Snowflake partial alias list over ALL ROWS PER MATCH with an unknown input width
+# dialect: snowflake
+# execute: false
+# schema: {}
+SELECT m.*, first_col, n FROM t MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(first_col);
+SELECT M.*, M.FIRST_COL AS FIRST_COL, M.N AS N FROM T AS T MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) M(FIRST_COL);
+
 # title: Trino alias list names every MATCH_RECOGNIZE output without a schema
 # dialect: trino
 # execute: false
 # schema: {}
 SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) AS m(pk, ord, dollars, val);
 SELECT m.pk AS pk, m.ord AS ord, m.dollars AS dollars, m.val AS val FROM t AS t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) m(pk, ord, dollars, val);
+
+# title: Trino MATCH_RECOGNIZE output aliases over a JOIN USING input
+# dialect: trino
+# execute: false
+SELECT m.* FROM (x JOIN y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(pk, sv, nrows, sw);
+SELECT m.pk AS pk, m.sv AS sv, m.nrows AS nrows, m.sw AS sw FROM (x AS x JOIN y AS y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m(pk, sv, nrows, sw);
 
 # title: Join after a MATCH_RECOGNIZE
 # dialect: trino
@@ -2091,6 +2104,24 @@ WITH t AS (SELECT x.a AS a FROM x AS x) SELECT t.a AS selected_a, t.* FROM t MAT
 # execute: false
 WITH t AS (SELECT c AS z, b AS seq, b AS k, c AS v FROM y) SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE);
 WITH t AS (SELECT y.c AS z, y.b AS seq, y.b AS k, y.c AS v FROM y AS y) SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE);
+
+# title: Databricks column read from a query that selects the input star of a MATCH_RECOGNIZE
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a FROM x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT a FROM q;
+WITH t AS (SELECT x.a AS a FROM x AS x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT q.a AS a FROM q AS q;
+
+# title: Databricks SELECT star forwards an unaliased MATCH_RECOGNIZE input star
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a AS k, b AS seq, b AS v FROM x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k, seq MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE)), r AS (SELECT * FROM q) SELECT k, seq FROM r;
+WITH t AS (SELECT x.a AS k, x.b AS seq, x.b AS v FROM x AS x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k, seq MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE)), r AS (SELECT q.k AS k, q.seq AS seq FROM q AS q) SELECT r.k AS k, r.seq AS seq FROM r AS r;
+
+# title: Databricks ALL ROWS PER MATCH star is kept over joined inputs that share column names
+# dialect: databricks
+# execute: false
+SELECT * FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY x.b ORDER BY x.a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m;
+SELECT * FROM x AS x JOIN y AS y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY x.b ORDER BY x.a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m;
 
 # title: MATCH_RECOGNIZE in an aliased join construct
 # dialect: trino

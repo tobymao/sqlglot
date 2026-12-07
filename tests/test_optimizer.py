@@ -1010,14 +1010,14 @@ class TestOptimizer(unittest.TestCase):
         self.assertEqual(
             optimizer.qualify.qualify(
                 parse_one(
-                    'SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) AS m',
+                    'SELECT "MyAlias".* FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD", COUNT(*) AS "A.B" PATTERN (p+) DEFINE p AS b > 0) AS "MyAlias"',
                     dialect="snowflake",
                 ),
                 schema=self.schema,
                 dialect="snowflake",
                 quote_identifiers=False,
             ).sql(dialect="snowflake"),
-            'SELECT M.A AS A, "M"."MiXeD" AS "MiXeD" FROM X AS X MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) M',
+            'SELECT "MyAlias".A AS A, "MyAlias"."MiXeD" AS "MiXeD", "MyAlias"."A.B" AS "A.B" FROM X AS X MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD", COUNT(*) AS "A.B" PATTERN (p+) DEFINE p AS b > 0) "MyAlias"',
         )
 
         self.check_file(

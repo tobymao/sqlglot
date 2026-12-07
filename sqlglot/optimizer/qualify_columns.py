@@ -14,6 +14,7 @@ from sqlglot.optimizer.helpers import (
     is_implicit_group_by_all,
     is_table_pseudocolumn,
     match_recognize_body_identifiers,
+    reads_match_recognize_input,
 )
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
@@ -83,7 +84,7 @@ def qualify_columns(
     unannotated_scopes: list[Scope] = []
 
     for scope in traverse_scope(expression):
-        if scope.is_match_recognize or _reads_match_recognize_input(scope):
+        if scope.is_match_recognize or reads_match_recognize_input(scope):
             continue
 
         if dialect.PREFER_CTE_ALIAS_COLUMN:
@@ -165,7 +166,7 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     """Raise an `OptimizeError` if any columns aren't qualified"""
     all_unqualified_columns = []
     for scope in traverse_scope(expression):
-        if isinstance(scope.expression, exp.Select) and not _reads_match_recognize_input(scope):
+        if isinstance(scope.expression, exp.Select) and not reads_match_recognize_input(scope):
             unqualified_columns = scope.unqualified_columns
 
             if scope.external_columns and not scope.is_correlated_subquery and not scope.pivots:
@@ -204,14 +205,6 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
         raise OptimizeError(error_msg)
 
     return expression
-
-
-def _reads_match_recognize_input(scope: Scope) -> bool:
-    # In Databricks, SELECT t.k, t.* FROM t MATCH_RECOGNIZE (...) reads the output of the
-    # clause through the name of its input. Such a clause is given no alias, and the columns
-    # of the query that selects from it are left as written
-    source = scope.sources.get("")
-    return isinstance(source, Scope) and source.is_match_recognize
 
 
 def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
@@ -1461,6 +1454,11 @@ def _expand_stars(
             # Preserve case-sensitivity of quoted source columns when expanding stars,
             # so the generated alias isn't folded by dialect normalization
             source_expression = source.expression if isinstance(source, Scope) else None
+            match_alias = (
+                source_expression.args.get("alias")
+                if isinstance(source_expression, exp.MatchRecognize)
+                else None
+            )
             quoted_columns = (
                 {
                     s.output_name
@@ -1519,10 +1517,16 @@ def _expand_stars(
                 else:
                     quoted = name in quoted_columns or (
                         # if it has characters that the dialect would have changed, infer that it was quoted.
-                        (isinstance(source, exp.Table) or source.is_match_recognize)
-                        and dialect.case_sensitive(name)
+                        isinstance(source, exp.Table) and dialect.case_sensitive(name)
                     )
-                    selection = exp.column(name, table=table, quoted=quoted)
+                    selection = exp.column(
+                        name, table=match_alias.this if match_alias else table, quoted=quoted
+                    )
+
+                    if match_alias:
+                        # The names in a MATCH_RECOGNIZE are left as written, so one that needs
+                        # quotes was written with them, e.g. MEASURES SUM(v) AS "A.B"
+                        dialect.quote_identifier(selection.this, identify=False)
 
                 selection = replaced_columns.get(name) or selection
                 if alias_ := renamed_columns.get(name):

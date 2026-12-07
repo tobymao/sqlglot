@@ -22,15 +22,14 @@ TRAVERSABLES = (exp.Query, exp.DDL, exp.DML)
 ROW_LEVEL_AGG_FUNCS = (exp.Count,)
 
 # The node types `Scope._collect` classifies, roughly ordered by frequency. `exp.Query`
-# covers subqueries, and `exp.UDTF` covers laterals.
+# covers subqueries, and `exp.DerivedTable` covers UDTFs (laterals included), CTEs and
+# MATCH_RECOGNIZE.
 COLLECTIBLE_TYPES = (
     exp.Column,
     exp.Dot,
     exp.Table,
     exp.Query,
-    exp.UDTF,
-    exp.MatchRecognize,
-    exp.CTE,
+    exp.DerivedTable,
     exp.Star,
     exp.TableColumn,
     exp.JoinHint,
@@ -1214,16 +1213,22 @@ def walk_in_scope(
 
         # Only CTEs, Queries and MATCH_RECOGNIZE can start child scopes; checking that first
         # lets all other nodes (the vast majority) skip the rest of the boundary checks.
+        # `exp.DerivedTable` covers CTEs and MATCH_RECOGNIZE with a single class.
         if (
             node is not expression
-            and isinstance(node, (exp.CTE, exp.Query, exp.MatchRecognize))
+            and isinstance(node, (exp.DerivedTable, exp.Query))
             and (
                 isinstance(node, (exp.CTE, exp.MatchRecognize))
-                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
-                # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
-                or isinstance(node.parent, exp.Lateral)
-                or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
-                or isinstance(node, exp.UNWRAPPED_QUERIES)
+                or (
+                    isinstance(node, exp.Query)
+                    and (
+                        (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
+                        # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
+                        or isinstance(node.parent, exp.Lateral)
+                        or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
+                        or isinstance(node, exp.UNWRAPPED_QUERIES)
+                    )
+                )
             )
         ):
             if isinstance(node, (exp.Subquery, exp.UDTF, exp.MatchRecognize)):

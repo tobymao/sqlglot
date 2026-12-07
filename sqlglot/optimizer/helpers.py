@@ -40,6 +40,16 @@ def match_recognize_body_identifiers(match: exp.MatchRecognize) -> set[int]:
     }
 
 
+def reads_match_recognize_input(scope: Scope) -> bool:
+    """
+    Whether a query reads the output of a MATCH_RECOGNIZE through the name of its input, e.g.
+    in Databricks `SELECT t.k, t.* FROM t MATCH_RECOGNIZE (...)`. Such a clause is given no
+    alias, and the columns of the query that selects from it are left as written.
+    """
+    source = scope.sources.get("")
+    return isinstance(source, Scope) and source.is_match_recognize
+
+
 def has_match_recognize(scopes: Iterable[Scope]) -> bool:
     """
     Whether a statement has a MATCH_RECOGNIZE. The rules that move, prune or rename columns

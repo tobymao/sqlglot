@@ -31,8 +31,8 @@ class TestTrino(Validator):
             "MD5(CAST(CONCAT(x'00', x'FF') AS VARBINARY))",
         )
         self.validate_all(
-            "LOWER(TO_HEX(MD5(TO_UTF8(CAST('abc' AS CHAR(3))))))",
-            read={"postgres": "MD5(CAST('abc' AS CHAR(3)))"},
+            "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
+            read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},
         )
 
     def test_reserved_keyword_identifiers(self):

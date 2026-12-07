@@ -400,6 +400,9 @@ class PostgresGenerator(generator.Generator):
         exp.DatetimeAdd: _date_add_sql("+"),
         exp.DatetimeSub: _date_add_sql("-"),
         exp.Day: _day_month_year_sql,
+        exp.DayOfWeekIso: lambda self, e: self.sql(
+            exp.Extract(this=exp.var("ISODOW"), expression=e.this)
+        ),
         exp.Explode: rename_func("UNNEST"),
         exp.ExplodingGenerateSeries: rename_func("GENERATE_SERIES"),
         exp.GenerateSeries: generate_series_sql("GENERATE_SERIES"),

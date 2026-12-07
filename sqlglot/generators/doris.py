@@ -16,7 +16,6 @@ from sqlglot.dialects.dialect import (
     week_unit_to_dow,
     weekstart_unit_to_str,
 )
-from sqlglot.generator import unsupported_args
 from sqlglot.generators.mysql import MySQLGenerator
 from sqlglot.optimizer.scope import find_in_scope
 
@@ -631,8 +630,9 @@ class DorisGenerator(MySQLGenerator):
             expression.set("side", "LEFT")
         return super().join_sql(expression, join_op=join_op)
 
-    @unsupported_args("exists", "materialized")
     def comment_sql(self, expression: exp.Comment) -> str:
+        self._warn_unsupported_arg(expression, "exists")
+        self._warn_unsupported_arg(expression, "materialized")
         kind = expression.text("kind").upper()
         target = expression.this
         if kind == "TABLE":

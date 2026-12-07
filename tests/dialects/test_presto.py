@@ -821,16 +821,15 @@ class TestPresto(Validator):
             },
         )
 
-        # string-semantics SHA2 renders hex output like md5_sql does for MD5
         self.validate_all(
-            "SELECT LOWER(TO_HEX(SHA256(x)))",
+            "SELECT LOWER(TO_HEX(SHA256(CAST(x AS VARBINARY))))",
             read={
                 "spark": "SELECT SHA2(x, 256)",
                 "snowflake": "SELECT SHA2(x, 256)",
             },
         )
         self.validate_all(
-            "SELECT LOWER(TO_HEX(SHA512(x)))",
+            "SELECT LOWER(TO_HEX(SHA512(CAST(x AS VARBINARY))))",
             read={
                 "spark": "SELECT SHA2(x, 512)",
                 "snowflake": "SELECT SHA2(x, 512)",

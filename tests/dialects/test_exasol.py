@@ -753,8 +753,8 @@ class TestExasol(Validator):
                 "clickhouse": "LOWER(HEX(SHA1(x)))",
                 "bigquery": "SHA1(x)",
                 "": "SHA(x)",
-                "presto": "SHA1(x)",
-                "trino": "SHA1(x)",
+                "presto": "LOWER(TO_HEX(SHA1(CAST(x AS VARBINARY))))",
+                "trino": "LOWER(TO_HEX(SHA1(CAST(x AS VARBINARY))))",
             },
         )
         self.validate_all(
@@ -765,9 +765,9 @@ class TestExasol(Validator):
                 "bigquery": "TO_HEX(MD5(x))",
                 "clickhouse": "LOWER(HEX(MD5(x)))",
                 "hive": "MD5(x)",
-                "presto": "LOWER(TO_HEX(MD5(x)))",
+                "presto": "LOWER(TO_HEX(MD5(CAST(x AS VARBINARY))))",
                 "spark": "MD5(x)",
-                "trino": "LOWER(TO_HEX(MD5(x)))",
+                "trino": "LOWER(TO_HEX(MD5(CAST(x AS VARBINARY))))",
             },
         )
         self.validate_all(
@@ -795,9 +795,9 @@ class TestExasol(Validator):
                 "spark2": "SHA2(x, 256)",
                 "clickhouse": "LOWER(HEX(SHA256(x)))",
                 "postgres": "ENCODE(SHA256(x), 'hex')",
-                "presto": "LOWER(TO_HEX(SHA256(x)))",
+                "presto": "LOWER(TO_HEX(SHA256(CAST(x AS VARBINARY))))",
                 "redshift": "SHA2(x, 256)",
-                "trino": "LOWER(TO_HEX(SHA256(x)))",
+                "trino": "LOWER(TO_HEX(SHA256(CAST(x AS VARBINARY))))",
                 "duckdb": "SHA256(x)",
                 "snowflake": "SHA2(x, 256)",
             },
@@ -809,8 +809,8 @@ class TestExasol(Validator):
                 "clickhouse": "LOWER(HEX(SHA512(x)))",
                 "bigquery": "SHA512(x)",
                 "spark2": "SHA2(x, 512)",
-                "presto": "LOWER(TO_HEX(SHA512(x)))",
-                "trino": "LOWER(TO_HEX(SHA512(x)))",
+                "presto": "LOWER(TO_HEX(SHA512(CAST(x AS VARBINARY))))",
+                "trino": "LOWER(TO_HEX(SHA512(CAST(x AS VARBINARY))))",
             },
         )
         self.validate_all(

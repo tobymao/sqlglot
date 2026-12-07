@@ -1610,8 +1610,8 @@ LANGUAGE js AS
                 "bigquery": "SELECT TO_HEX(MD5(some_string))",
                 "duckdb": "SELECT MD5(some_string)",
                 "clickhouse": "SELECT LOWER(HEX(MD5(some_string)))",
-                "presto": "SELECT LOWER(TO_HEX(MD5(some_string)))",
-                "trino": "SELECT LOWER(TO_HEX(MD5(some_string)))",
+                "presto": "SELECT LOWER(TO_HEX(MD5(CAST(some_string AS VARBINARY))))",
+                "trino": "SELECT LOWER(TO_HEX(MD5(CAST(some_string AS VARBINARY))))",
             },
         )
         self.validate_all(

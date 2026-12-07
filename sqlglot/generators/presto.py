@@ -37,19 +37,6 @@ from sqlglot.transforms import unqualify_columns
 DATE_ADD_OR_SUB = t.Union[exp.DateAdd, exp.TimestampAdd, exp.DateSub]
 
 
-def _sha2_digest_sql(self: PrestoGenerator, expression: exp.SHA2Digest) -> str:
-    length = expression.text("length") or "256"
-    if length not in ("256", "512"):
-        self.unsupported(f"SHA{length} is not supported in Presto")
-
-    this = expression.this
-    if this.is_type(*exp.DataType.TEXT_TYPES):
-        # the native digest takes VARBINARY, so a text-typed argument needs encoding
-        this = exp.Encode(this=this, charset=exp.Literal.string("utf-8"))
-
-    return self.func(f"SHA{length}", this)
-
-
 def _initcap_sql(self: PrestoGenerator, expression: exp.Initcap) -> str:
     delimiters = expression.expression
     if delimiters and not (
@@ -446,10 +433,10 @@ class PrestoGenerator(generator.Generator):
         # similar, deemed overengineering for this subtle semantic difference.
         exp.Trunc: rename_func("TRUNCATE"),
         exp.Xor: bool_xor_sql,
-        exp.MD5Digest: rename_func("MD5"),
-        exp.SHA: rename_func("SHA1"),
-        exp.SHA1Digest: rename_func("SHA1"),
-        exp.SHA2Digest: _sha2_digest_sql,
+        exp.MD5: lambda self, e: self._hash_sql("MD5", e, hex_output=True),
+        exp.MD5Digest: lambda self, e: self._hash_sql("MD5", e),
+        exp.SHA: lambda self, e: self._hash_sql("SHA1", e, hex_output=True),
+        exp.SHA1Digest: lambda self, e: self._hash_sql("SHA1", e),
         exp.Substring: rename_func("SUBSTR"),
     }
 
@@ -593,30 +580,32 @@ class PrestoGenerator(generator.Generator):
 
         return self.function_fallback_sql(expression)
 
-    def md5_sql(self, expression: exp.MD5) -> str:
+    def _hash_sql(self, name: str, expression: exp.Func, *, hex_output: bool = False) -> str:
         this = expression.this
-
-        if not this.type:
+        if hex_output and not this.type:
             from sqlglot.optimizer.annotate_types import annotate_types
 
-            this = annotate_types(this, dialect=self.dialect)
+            annotate_types(this, dialect=self.dialect)
 
-        if this.is_type(*exp.DataType.TEXT_TYPES):
+        if this.is_string or this.is_type(*exp.DataType.TEXT_TYPES):
             this = exp.Encode(this=this, charset=exp.Literal.string("utf-8"))
+        elif hex_output and this.is_type(exp.DType.UNKNOWN):
+            # An untyped column can hold either VARCHAR or VARBINARY. The cast accepts both.
+            this = exp.cast(this, exp.DType.VARBINARY)
 
-        return self.func("LOWER", self.func("TO_HEX", self.func("MD5", self.sql(this))))
+        digest = self.func(name, this, *expression.expressions)
+        return self.func("LOWER", self.func("TO_HEX", digest)) if hex_output else digest
 
-    def sha2_sql(self, expression: exp.SHA2) -> str:
+    def sha2_sql(self, expression: exp.SHA2 | exp.SHA2Digest) -> str:
         length = expression.text("length") or "256"
         if length not in ("256", "512"):
             self.unsupported(f"SHA{length} is not supported in Presto")
 
-        this = expression.this
+        return self._hash_sql(
+            f"SHA{length}", expression, hex_output=isinstance(expression, exp.SHA2)
+        )
 
-        if this.is_type(*exp.DataType.TEXT_TYPES):
-            this = exp.Encode(this=this, charset=exp.Literal.string("utf-8"))
-
-        return self.func("LOWER", self.func("TO_HEX", self.func(f"SHA{length}", self.sql(this))))
+    sha2digest_sql = sha2_sql
 
     def timetostr_sql(self, expression: exp.TimeToStr) -> str:
         if expression.args.get("joda"):

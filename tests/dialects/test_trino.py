@@ -8,6 +8,33 @@ from tests.dialects.test_dialect import Validator
 class TestTrino(Validator):
     dialect = "trino"
 
+    def test_hash_inputs(self):
+        self.validate_all(
+            "SELECT LOWER(TO_HEX(MD5(CAST(name AS VARBINARY)))) FROM t",
+            read={"postgres": "SELECT MD5(name) FROM t"},
+        )
+        self.validate_all(
+            "SELECT SHA256(TO_UTF8('abc'))",
+            read={"postgres": "SELECT SHA256('abc')"},
+        )
+
+        query = parse_one("SELECT MD5(t.s), MD5(t.b) FROM t", read="postgres")
+        annotate_types(query, schema={"t": {"s": "TEXT", "b": "BYTEA"}}, dialect="postgres")
+        self.assertEqual(
+            query.sql("trino"),
+            "SELECT LOWER(TO_HEX(MD5(CAST(t.s AS VARBINARY)))), LOWER(TO_HEX(MD5(t.b))) FROM t",
+        )
+
+        binary_hash = self.validate_identity("MD5(CONCAT(x'00', x'FF'))")
+        self.assertEqual(
+            annotate_types(binary_hash, dialect="trino").sql("trino"),
+            "MD5(CAST(CONCAT(x'00', x'FF') AS VARBINARY))",
+        )
+        self.validate_all(
+            "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
+            read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},
+        )
+
     def test_reserved_keyword_identifiers(self):
         for name in ("current_date", "CURRENT_USER", "unnest", "listagg", "json_serialize"):
             with self.subTest(name=name):

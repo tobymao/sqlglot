@@ -3,8 +3,8 @@ import unittest
 from decimal import MAX_EMAX
 from unittest.mock import Mock, patch
 
-from sqlglot import Parser, exp, parse, parse_one, transpile
-from sqlglot.errors import ErrorLevel, ParseError
+from sqlglot import MappingSchema, Parser, exp, parse, parse_one, transpile
+from sqlglot.errors import ErrorLevel, OptimizeError, ParseError
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import assert_logger_contains
 
@@ -83,6 +83,26 @@ class TestParser(unittest.TestCase):
     def test_parse_empty(self):
         with self.assertRaises(ParseError):
             parse_one("")
+
+    def test_parse_with_schema(self):
+        sql = "WITH src AS (SELECT value FROM items) SELECT value FROM src"
+        schema = MappingSchema({"items": {"value": "FLOAT"}}, dialect="snowflake")
+        query = parse_one(sql, dialect="snowflake", into=exp.Select, schema=schema)
+        self.assertEqual(
+            [(col.table, col.name) for col in query.find_all(exp.Column)],
+            [("SRC", "VALUE"), ("ITEMS", "VALUE")],
+        )
+        self.assertTrue(query.selects[0].is_type(exp.DType.DOUBLE))
+
+        with self.assertRaisesRegex(OptimizeError, "could not be resolved"):
+            parse_one("SELECT missing FROM items", read="snowflake", schema=schema)
+
+        sql = "SELECT 1 AS n;; SELECT 2 AS n"
+        first, empty, last = parse(sql, schema={})
+        self.assertIsNone(empty)
+        self.assertTrue(first.selects[0].is_type(exp.DType.INT))
+        self.assertTrue(last.selects[0].is_type(exp.DType.INT))
+        self.assertIsNone(parse_one(sql, schema=None).expressions[0].selects[0].type)
 
     def test_parse_into(self):
         self.assertIsInstance(parse_one("(1)", into=exp.Tuple), exp.Tuple)

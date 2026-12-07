@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest import mock
 
-from sqlglot import exp, parse_one, transpile
+from sqlglot import Dialect, exp, parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.qualify import qualify
@@ -26,6 +26,23 @@ class TestTranspile(unittest.TestCase):
 
     def validate(self, sql, target, **kwargs):
         self.assertEqual(transpile(sql, **kwargs)[0], target)
+
+    def test_transpile_with_schema(self):
+        sql = "SELECT MD5(s) AS digest FROM t"
+        for dtype, arg in (("STRING", "TO_UTF8(t.s)"), ("BINARY", "t.s")):
+            with self.subTest(dtype=dtype):
+                self.assertEqual(
+                    transpile(sql, read="spark", write="trino", schema={"t": {"s": dtype}}),
+                    [f"SELECT LOWER(TO_HEX(MD5({arg}))) AS digest FROM t AS t"],
+                )
+        self.assertEqual(
+            transpile(sql, read="spark", write="trino"),
+            ["SELECT LOWER(TO_HEX(MD5(s))) AS digest FROM t"],
+        )
+        self.assertEqual(
+            Dialect.get_or_raise("athena").transpile("SELECT * FROM t", schema={"t": {"n": "INT"}}),
+            ["SELECT t.n AS n FROM t AS t"],
+        )
 
     def test_weird_chars(self):
         self.assertEqual(transpile("0Êß")[0], "0 AS Êß")

@@ -31,6 +31,7 @@ if t.TYPE_CHECKING:
     from sqlglot._typing import BuilderArgs, E
     from sqlglot.dialects.dialect import Dialect, DialectType
     from sqlglot.expressions import ExpOrStr
+    from sqlglot.schema import Schema
 
     T = t.TypeVar("T")
     TCeilFloor = t.TypeVar("TCeilFloor", exp.Ceil, exp.Floor)
@@ -394,6 +395,8 @@ class Parser:
             Default: 3
         max_nodes: Maximum number of AST nodes to prevent memory exhaustion.
             Set to -1 (default) to disable the check.
+        schema: Optional source schema used to qualify columns and infer expression types
+            after parsing each statement.
     """
 
     __slots__ = (
@@ -402,6 +405,7 @@ class Parser:
         "max_errors",
         "max_nodes",
         "dialect",
+        "schema",
         "sql",
         "errors",
         "_tokens",
@@ -2080,12 +2084,15 @@ class Parser:
         max_errors: int = 3,
         max_nodes: int = -1,
         dialect: DialectType = None,
+        *,
+        schema: dict[str, object] | Schema | None = None,
     ):
         self.error_level: ErrorLevel = error_level or ErrorLevel.IMMEDIATE
         self.error_message_context: int = error_message_context
         self.max_errors: int = max_errors
         self.max_nodes: int = max_nodes
         self.dialect: t.Any = _resolve_dialect(dialect)
+        self.schema = schema
         self.sql: str = ""
         self.errors: list[ParseError] = []
         self._tokens: list[Token] = []
@@ -2426,12 +2433,29 @@ class Parser:
         self._chunks = chunks
 
         try:
-            return self._parse_batch_statements(parse_method, sep_first_statement=False)
+            statements = self._parse_batch_statements(
+                parse_method=parse_method, sep_first_statement=False
+            )
         except RecursionError as e:
             error = self._make_error("Maximum recursion depth exceeded while parsing")
             # mypyc drops the explicit cause in `raise ... from ...`.
             error.__cause__ = e
             raise error
+
+        if self.schema is not None:
+            from sqlglot.optimizer.annotate_types import annotate_types
+            from sqlglot.optimizer.qualify import qualify
+            from sqlglot.schema import ensure_schema
+
+            schema = ensure_schema(self.schema, dialect=self.dialect)
+            for i, statement in enumerate(statements):
+                if statement is not None:
+                    qualified = qualify(
+                        statement, dialect=self.dialect, schema=schema, identify=False, sql=sql
+                    )
+                    statements[i] = annotate_types(qualified, schema=schema)
+
+        return statements
 
     def _warn_unsupported(self) -> None:
         if self._tokens_size <= 1:

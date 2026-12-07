@@ -76,6 +76,7 @@ WRAPPED_JSON_PATH_EXPRESSIONS = (exp.Binary, exp.Predicate, exp.Not, exp.Concat)
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import B, E, F, GeneratorArgs, ParserArgs, BuilderArgs
+    from sqlglot.schema import Schema
     from typing_extensions import Unpack
 
 logger = logging.getLogger("sqlglot")
@@ -1410,11 +1411,15 @@ class Dialect(metaclass=_Dialect):
     ) -> str:
         return self.generator(**opts).generate(expression, copy=copy)
 
-    def transpile(self, sql: str, **opts: Unpack[GeneratorArgs]) -> list[str]:
-        return [
-            self.generate(expression, copy=False, **opts) if expression else ""
-            for expression in self.parse(sql)
-        ]
+    def transpile(
+        self,
+        sql: str,
+        *,
+        schema: dict[str, object] | Schema | None = None,
+        **opts: Unpack[GeneratorArgs],
+    ) -> list[str]:
+        statements = self.parse(sql) if schema is None else self.parse(sql, schema=schema)
+        return [self.generate(stmt, copy=False, **opts) if stmt else "" for stmt in statements]
 
     def tokenize(self, sql: str, dialect: DialectType = None) -> list[Token]:
         return self.tokenizer(dialect=dialect).tokenize(sql)

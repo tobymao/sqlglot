@@ -287,7 +287,19 @@ sqlglot.transpile("SELECT APPROX_DISTINCT(a, 0.1) FROM foo", read="presto", writ
 sqlglot.errors.UnsupportedError: Argument 'accuracy' is not supported for expression 'ApproxDistinct' when targeting Hive.
 ```
 
-Some queries need additional information to be transpiled accurately, such as the schemas of the referenced tables. This is because certain transformations are type-sensitive and depend on type inference. The `qualify` and `annotate_types` optimizer [rules](https://github.com/tobymao/sqlglot/tree/main/sqlglot/optimizer) can provide this information, but they are not used by default because they add overhead and complexity.
+Some translations depend on column types. For example, Spark accepts a string as the input to `MD5`, while Trino needs its UTF-8 bytes. Pass a source schema to `transpile` to qualify columns and infer their types before generating SQL.
+
+```python
+sqlglot.transpile(
+    "SELECT MD5(s) AS digest FROM t",
+    read="spark",
+    write="trino",
+    schema={"t": {"s": "STRING"}},
+)
+# ['SELECT LOWER(TO_HEX(MD5(TO_UTF8(t.s)))) AS digest FROM t AS t']
+```
+
+`parse` and `parse_one` accept the same keyword to return qualified, typed syntax trees. Use a table mapping or a `MappingSchema` configured for the source dialect. An empty mapping opts in for queries whose types can be inferred from the SQL alone.
 
 For example, when transpiling DuckDB's `x[1]` to BigQuery, an SQL array needs `x[0]` and a JSON array needs `x[1]`. SQLGlot preserves the written index when the type of `x` is unknown.
 

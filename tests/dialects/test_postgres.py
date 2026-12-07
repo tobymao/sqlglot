@@ -436,11 +436,7 @@ class TestPostgres(Validator):
 
     def test_numeric_separators(self):
         self.validate_identity("SELECT SUM(2) > 1_000_000", "SELECT SUM(2) > 1000000")
-        self.validate_all("SELECT 1000 AS x", read={"postgres, version=16": "SELECT 1_000 AS x"})
-        self.validate_all(
-            "SELECT 1 AS _000",
-            read={"postgres, version=14": "SELECT 1_000", "materialize": "SELECT 1_000"},
-        )
+        self.validate_identity("SELECT 1_000 AS x", "SELECT 1000 AS x")
 
     def test_postgres(self):
         self.validate_identity("-(+2147483648)")

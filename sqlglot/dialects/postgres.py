@@ -184,8 +184,3 @@ class Postgres(Dialect):
     Parser = PostgresParser
 
     Generator = PostgresGenerator
-
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
-        if self.version < (16,):
-            self.NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = False

@@ -22,7 +22,17 @@ class TestTrino(Validator):
         annotate_types(query, schema={"t": {"s": "TEXT", "b": "BYTEA"}}, dialect="postgres")
         self.assertEqual(
             query.sql("trino"),
-            "SELECT LOWER(TO_HEX(MD5(TO_UTF8(t.s)))), LOWER(TO_HEX(MD5(t.b))) FROM t",
+            "SELECT LOWER(TO_HEX(MD5(CAST(t.s AS VARBINARY)))), LOWER(TO_HEX(MD5(t.b))) FROM t",
+        )
+
+        binary_hash = self.validate_identity("MD5(CONCAT(x'00', x'FF'))")
+        self.assertEqual(
+            annotate_types(binary_hash, dialect="trino").sql("trino"),
+            "MD5(CAST(CONCAT(x'00', x'FF') AS VARBINARY))",
+        )
+        self.validate_all(
+            "LOWER(TO_HEX(MD5(TO_UTF8(CAST('abc' AS CHAR(3))))))",
+            read={"postgres": "MD5(CAST('abc' AS CHAR(3)))"},
         )
 
     def test_reserved_keyword_identifiers(self):

@@ -587,10 +587,13 @@ class PrestoGenerator(generator.Generator):
 
             annotate_types(this, dialect=self.dialect)
 
-        if this.is_string or this.is_type(*exp.DataType.TEXT_TYPES):
+        if this.is_string or this.is_type(exp.DType.CHAR, exp.DType.NCHAR):
             this = exp.Encode(this=this, charset=exp.Literal.string("utf-8"))
-        elif hex_output and this.is_type(exp.DType.UNKNOWN):
-            # An untyped column can hold either VARCHAR or VARBINARY. The cast accepts both.
+        elif this.is_type(*exp.DataType.TEXT_TYPES) or (
+            hex_output and this.is_type(exp.DType.UNKNOWN)
+        ):
+            # CAST accepts both VARCHAR and VARBINARY. Even an inferred VARCHAR can be
+            # binary at runtime, e.g. CONCAT or SUBSTR on VARBINARY.
             this = exp.cast(this, exp.DType.VARBINARY)
 
         digest = self.func(name, this, *expression.expressions)

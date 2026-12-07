@@ -793,12 +793,12 @@ class TestPresto(Validator):
             exp.func("md5", exp.func("concat", exp.cast("x", "text"), exp.Literal.string("s"))).sql(
                 dialect="presto"
             ),
-            "LOWER(TO_HEX(MD5(TO_UTF8(CONCAT(CAST(x AS VARCHAR), CAST('s' AS VARCHAR))))))",
+            "LOWER(TO_HEX(MD5(CAST(CONCAT(CAST(x AS VARCHAR), CAST('s' AS VARCHAR)) AS VARBINARY))))",
         )
 
         self.assertEqual(
             exp.func("sha2", exp.cast("x", "text"), exp.Literal.number(256)).sql(dialect="presto"),
-            "LOWER(TO_HEX(SHA256(TO_UTF8(CAST(x AS VARCHAR)))))",
+            "LOWER(TO_HEX(SHA256(CAST(CAST(x AS VARCHAR) AS VARBINARY))))",
         )
 
         # native SHA256/SHA512 take and return VARBINARY, so they parse as

@@ -1,4 +1,4 @@
-from sqlglot import parse_one, exp
+from sqlglot import UnsupportedError, parse_one, exp
 from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
 
@@ -40,6 +40,7 @@ class TestSingleStore(Validator):
                     "postgres": f"SELECT {func}(0.75) WITHIN GROUP (ORDER BY x) FROM t",
                     "singlestore": f"SELECT {func}(0.75) WITHIN GROUP (ORDER BY x NULLS LAST) FROM t",
                 },
+                write={"mysql": UnsupportedError},
             )
             self.validate_all(
                 f"SELECT {func}(0.75) WITHIN GROUP (ORDER BY x DESC NULLS FIRST) OVER (PARTITION BY g) FROM t",

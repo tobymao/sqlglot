@@ -109,6 +109,11 @@ def _ts_or_ds_to_date_sql(self: MySQLGenerator, expression: exp.TsOrDsToDate) ->
     return _str_to_date_sql(self, expression) if time_format else self.func("DATE", expression.this)
 
 
+def _unsupported_percentile_sql(self: MySQLGenerator, expression: exp.Func) -> str:
+    self.unsupported(f"MySQL does not support {expression.sql_name()}")
+    return self.function_fallback_sql(expression)
+
+
 class MySQLGenerator(generator.Generator):
     DAYOFWEEK_NAME = "DAYOFWEEK"
     BYTE_STRING_FUNCTION = "UNHEX"
@@ -194,6 +199,8 @@ class MySQLGenerator(generator.Generator):
         exp.NullSafeEQ: lambda self, e: self.binary(e, "<=>"),
         exp.NullSafeNEQ: lambda self, e: f"NOT {self.binary(e, '<=>')}",
         exp.NumberToStr: rename_func("FORMAT"),
+        exp.PercentileCont: _unsupported_percentile_sql,
+        exp.PercentileDisc: _unsupported_percentile_sql,
         exp.Pivot: no_pivot_sql,
         exp.Select: transforms.preprocess(
             [

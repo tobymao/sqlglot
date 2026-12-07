@@ -2745,6 +2745,11 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
         )
 
     def test_extract_date_parts(self):
+        self.validate_all(
+            "SELECT EXTRACT(ISODOW FROM CURRENT_DATE)",
+            read={"trino": "SELECT DAY_OF_WEEK(CURRENT_DATE)"},
+        )
+
         spark_sql = "SELECT EXTRACT(DOW_ISO FROM CAST('2024-06-16' AS DATE))"
         for part in ("ISODOW", "'isodow'"):
             self.validate_all(

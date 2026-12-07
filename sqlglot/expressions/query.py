@@ -900,8 +900,6 @@ class MatchRecognize(Expression, DerivedTable):
 
     @property
     def selects(self) -> list[Expr]:
-        # The output columns depend on the dialect and on the columns of the input, so
-        # the optimizer's Resolver computes them
         return []
 
 

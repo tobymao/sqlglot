@@ -96,6 +96,7 @@ class Scope:
     _semi_anti_join_tables: set[str]
     _column_index: set[int]
     _selected_sources: dict[str, tuple[exp.Selectable, exp.Table | Scope]] | None
+    _join_nullability: dict[str, bool] | None
     _columns: list[exp.Column] | None
     _external_columns: list[exp.Column] | None
     _local_columns: list[exp.Column] | None
@@ -155,6 +156,7 @@ class Scope:
         self._semi_anti_join_tables = set()
         self._column_index = set()
         self._selected_sources = None
+        self._join_nullability = None
         self._columns = None
         self._external_columns = None
         self._local_columns = None
@@ -483,6 +485,18 @@ class Scope:
         self._ensure_collected()
         for table, cte_name in self._table_arguments:
             yield table, self.cte_sources.get(cte_name, table) if cte_name is not None else table
+
+    def is_null_extended(self, source_name: str) -> bool:
+        """Whether a join can supply NULLs for this source, including correlated references."""
+        scope: Scope | None = self
+        while scope:
+            if scope._join_nullability is None:
+                scope._join_nullability = _get_join_nullability(scope.expression)
+            nullable = scope._join_nullability.get(source_name)
+            if nullable is not None:
+                return nullable
+            scope = scope.parent
+        return False
 
     @property
     def references(self) -> list[tuple[str, exp.Selectable]]:
@@ -938,6 +952,41 @@ def _is_derived_table(expression: exp.Expr) -> bool:
         or expression.args.get("pivots")
         or isinstance(expression.this, exp.UNWRAPPED_QUERIES)
     )
+
+
+def _get_join_nullability(expression: exp.Expr) -> dict[str, bool]:
+    sources: dict[str, bool] = {}
+    stack = [(expression, False)]
+    while stack:
+        node, nullable = stack.pop()
+        stack.extend((lateral, nullable) for lateral in node.args.get("laterals") or [])
+
+        # A RIGHT or FULL join can supply NULLs for every relation to its left.
+        for join in reversed(node.args.get("joins") or []):
+            side = "" if join.is_semi_or_anti_join else join.side
+            if join.method == "POSITIONAL":
+                side = "FULL"
+            stack.append((join.this, nullable or side in ("LEFT", "FULL")))
+            nullable = nullable or side in ("RIGHT", "FULL")
+
+        if isinstance(node, exp.Select):
+            if from_ := node.args.get("from_"):
+                stack.append((from_.this, nullable))
+        elif isinstance(node, exp.Final) or (
+            isinstance(node, exp.Subquery) and not _is_derived_table(node)
+        ):
+            stack.append((node.this, nullable))
+        elif node is not expression or isinstance(node, (exp.Table, exp.Subquery)):
+            if isinstance(node, exp.Lateral):
+                nullable = nullable or bool(
+                    node.args.get("outer") or node.args.get("cross_apply") is False
+                )
+            name = node.alias_or_name if isinstance(node, exp.Table) else _get_source_alias(node)
+            sources[name] = nullable
+            for pivot in node.args.get("pivots") or []:
+                sources[pivot.alias_or_name] = nullable
+
+    return sources
 
 
 def _is_from_or_join(expression: exp.Expr) -> bool:

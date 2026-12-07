@@ -5788,6 +5788,90 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         assert annotated.selects[0].meta.get("nonnull") is True
         assert annotated.selects[1].meta.get("nonnull") is None
 
+    def test_outer_join_column_nullability(self):
+        nonnull = exp.DataType.build("INT", nullable=False)
+        schema = {table: {"x": nonnull} for table in ("a", "b", "c")}
+        for sql, expected in (
+            ("SELECT a.x, b.x FROM a JOIN b ON TRUE", (True, True)),
+            ("SELECT a.x, b.x FROM a CROSS JOIN b", (True, True)),
+            ("SELECT a.x FROM a LEFT SEMI JOIN b ON a.x = b.x", (True,)),
+            ("SELECT a.x, b.x FROM a LEFT JOIN a AS b ON TRUE", (True, None)),
+            ("SELECT a.x, b.x FROM a RIGHT JOIN b ON TRUE", (None, True)),
+            ("SELECT a.x, b.x FROM a FULL OUTER JOIN b ON TRUE", (None, None)),
+            ("SELECT a.x, b.x FROM a POSITIONAL JOIN b", (None, None)),
+            ("SELECT a.x, b.x, c.x FROM a RIGHT JOIN b ON TRUE JOIN c ON TRUE", (None, True, True)),
+            (
+                "SELECT a.x, b.x, c.x FROM a JOIN (b RIGHT JOIN c ON TRUE) ON TRUE",
+                (True, None, True),
+            ),
+            (
+                "SELECT a.x, b.x, c.x FROM a LEFT JOIN (b JOIN c ON TRUE) ON TRUE",
+                (True, None, None),
+            ),
+            (
+                "SELECT a.x, b.x, c.x FROM (a JOIN b ON TRUE) RIGHT JOIN c ON TRUE",
+                (None, None, True),
+            ),
+            ("SELECT q.x FROM (SELECT b.x AS x FROM a LEFT JOIN b ON TRUE) AS q", (None,)),
+            (
+                "WITH q AS (SELECT b.x AS x FROM b) "
+                "SELECT (SELECT q.x), (SELECT q.x FROM q) FROM a LEFT JOIN q ON TRUE",
+                (None, True),
+            ),
+        ):
+            with self.subTest(sql=sql):
+                query = annotate_types(parse_one(sql, dialect="duckdb"), schema=schema)
+                columns = [projection.find(exp.Column) for projection in query.selects]
+                self.assertEqual(tuple(col.meta_get("nonnull") for col in columns), expected)
+                for col, flag in zip(columns, expected):
+                    self.assertTrue(col.is_type(exp.DType.INT))
+                    self.assertIs(col.type.args.get("nullable"), False if flag else None)
+
+        self.assertIs(nonnull.args.get("nullable"), False)
+
+    def test_reannotate_outer_join(self):
+        schema = {"t": {"x": exp.DataType.build("INT", nullable=False)}}
+        query = parse_one("SELECT NOT b.x = 1 FROM t AS a JOIN t AS b ON TRUE")
+        predicate = query.selects[0]
+        annotate_types(query, schema=schema)
+        self.assertIs(predicate.meta_get("nonnull"), True)
+        query.args["joins"][0].set("side", "LEFT")
+        annotate_types(query, schema=schema)
+        self.assertIsNone(predicate.meta_get("nonnull"))
+        self.assertIsNone(predicate.this.meta_get("nonnull"))
+        self.assertIsNone(predicate.find(exp.Column).meta_get("nonnull"))
+
+    def test_simplify_outer_join(self):
+        schema = {
+            t: {
+                "k": exp.DataType.build("INT", nullable=False),
+                "flag": exp.DataType.build("BOOLEAN", nullable=False),
+            }
+            for t in ("l", "r")
+        }
+        with duckdb.connect() as conn:
+            for table, rows in (("l", "(1, TRUE), (2, FALSE)"), ("r", "(1, TRUE), (3, FALSE)")):
+                conn.execute(f"CREATE TABLE {table} (k INT NOT NULL, flag BOOLEAN NOT NULL)")
+                conn.execute(f"INSERT INTO {table} VALUES {rows}")
+
+            for sql in (
+                "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR NOT r.flag",
+                "SELECT r.k FROM l RIGHT JOIN r USING (k) WHERE l.flag OR NOT l.flag",
+                "SELECT l.k FROM l FULL JOIN r USING (k) WHERE r.flag OR NOT r.flag",
+                "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR (NOT r.flag AND l.k = 2)",
+                "SELECT r.k = 1 AND r.k <> 1, r.k = 1 AND r.k + 1 = 0 FROM l LEFT JOIN r USING (k)",
+                "WITH q AS (SELECT r.flag FROM l LEFT JOIN r USING (k) LIMIT 10) "
+                "SELECT q.flag FROM q WHERE q.flag OR NOT q.flag",
+            ):
+                with self.subTest(sql=sql):
+                    optimized = optimizer.optimize(
+                        sql, schema=schema, dialect="duckdb", constant_propagation=True
+                    )
+                    self.assertCountEqual(
+                        conn.execute(optimized.sql("duckdb")).fetchall(),
+                        conn.execute(sql).fetchall(),
+                    )
+
     def test_case_sensitive_json_dot_access(self):
         schema = {
             "t": {

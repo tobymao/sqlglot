@@ -5,6 +5,7 @@ from unittest import mock
 from sqlglot import parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
 from sqlglot.helper import logger as helper_logger
+from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import (
     assert_logger_contains,
@@ -1041,6 +1042,33 @@ WHERE
                     "INFO:sqlglot:Applying array index offset (1)",
                 ],
             )
+
+    def test_index_offset_unknown_type(self):
+        # An index whose type is unknown at parse time is shifted once the tree is annotated
+        schema = {"t": {"x": "INT"}}
+
+        for read, sql, write, untyped, typed in (
+            ("trino", "ARRAY[1, 2][t.x]", "trino", "ARRAY[1, 2][t.x]", "ARRAY[1, 2][t.x]"),
+            ("trino", "ARRAY[1, 2][t.x]", "duckdb", "[1, 2][t.x]", "[1, 2][t.x]"),
+            ("trino", "ARRAY[1, 2][t.x]", "spark", "ARRAY(1, 2)[t.x]", "ARRAY(1, 2)[t.x + -1]"),
+            (
+                "trino",
+                "ARRAY[1, 2][t.x]",
+                "bigquery",
+                "[1, 2][ORDINAL(t.x)]",
+                "[1, 2][ORDINAL(t.x)]",
+            ),
+            ("duckdb", "[1, 2][t.x]", "duckdb", "[1, 2][t.x]", "[1, 2][t.x]"),
+            ("duckdb", "[1, 2][t.x]", "snowflake", "[1, 2][t.x]", "[1, 2][t.x + -1]"),
+            ("postgres", "a[t.x]", "postgres", "a[t.x]", "a[t.x]"),
+            ("spark", "ARRAY(1, 2)[t.x]", "trino", "ARRAY[1, 2][t.x]", "ARRAY[1, 2][t.x + 1]"),
+        ):
+            with self.subTest(f"{read} -> {write}: {sql}"):
+                expression = parse_one(f"SELECT {sql} FROM t", read=read)
+                self.assertEqual(expression.sql(write), f"SELECT {untyped} FROM t")
+
+                annotate_types(expression, schema=schema, dialect=read)
+                self.assertEqual(expression.sql(write), f"SELECT {typed} FROM t")
 
     def test_identify_lambda(self):
         self.validate("x(y -> y)", 'X("y" -> "y")', identify=True)

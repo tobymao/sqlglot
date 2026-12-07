@@ -8602,12 +8602,24 @@ class Parser:
                     dialect=self.dialect,
                 )
 
-            expressions = apply_index_offset(
-                this, expressions, -self.dialect.INDEX_OFFSET, dialect=self.dialect
-            )
-            this = self.expression(
-                exp.Bracket(this=this, expressions=expressions), comments=this.pop_comments()
-            )
+            index_offset = self.dialect.INDEX_OFFSET
+            expressions = apply_index_offset(this, expressions, -index_offset, dialect=self.dialect)
+            bracket = exp.Bracket(this=this, expressions=expressions)
+
+            # An index of unknown type can't be shifted to 0-based here, so the bracket keeps
+            # the source's base and the generator shifts it once the type is known
+            index = seq_get(expressions, 0)
+            if (
+                index_offset
+                and len(expressions) == 1
+                and this.is_type(exp.DType.UNKNOWN, exp.DType.ARRAY)
+                and index is not None
+                and not isinstance(index, exp.Slice)
+                and index.is_type(exp.DType.UNKNOWN)
+            ):
+                bracket.set("offset", index_offset)
+
+            this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)
         return self._parse_bracket(this)

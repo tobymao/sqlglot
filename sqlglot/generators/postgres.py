@@ -546,8 +546,8 @@ class PostgresGenerator(generator.Generator):
             return self.func("CONVERT_TO", expression.this, charset)
         return self.function_fallback_sql(expression)
 
-    @unsupported_args("case")
     def hex_sql(self, expression: exp.Hex) -> str:
+        self._warn_unsupported_arg(expression, "case")
         digest = expression.this.unnest()
         if isinstance(digest, exp.MD5Digest) and not digest.expressions:
             return self.func("UPPER", self.func("MD5", digest.this))

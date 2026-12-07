@@ -2004,8 +2004,8 @@ SELECT m.total AS total, m.subtotal AS subtotal FROM (SELECT x.a AS a, x.b AS b 
 # title: Only the partition keys and measures are visible to a following join
 # dialect: bigquery
 # execute: false
-WITH e AS (SELECT a, b FROM x) SELECT total FROM e MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y ON m.a = y.c;
-WITH e AS (SELECT x.a AS a, x.b AS b FROM x AS x) SELECT m.total AS total FROM e MATCH_RECOGNIZE (PARTITION BY e.a ORDER BY e.b MEASURES SUM(e.b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y AS y ON m.a = y.c;
+WITH e AS (SELECT a, b FROM x) SELECT total, b FROM e MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y ON m.a = y.c;
+WITH e AS (SELECT x.a AS a, x.b AS b FROM x AS x) SELECT m.total AS total, y.b AS b FROM e MATCH_RECOGNIZE (PARTITION BY e.a ORDER BY e.b MEASURES SUM(e.b) AS total PATTERN (lo+) DEFINE lo AS TRUE) m JOIN y AS y ON m.a = y.c;
 
 # title: A parenthesized join supplies both inputs to the match
 # dialect: bigquery

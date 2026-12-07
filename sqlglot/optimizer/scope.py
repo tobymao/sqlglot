@@ -83,7 +83,6 @@ class Scope:
 
     _collected: bool
     _scans_all_subscope_columns: bool
-    _pattern_columns: list[exp.Column]
     _raw_columns: list[exp.Column]
     _table_columns: list[exp.TableColumn]
     _stars: list[exp.Column | exp.Dot]
@@ -208,9 +207,11 @@ class Scope:
             self.expression.unnest() if isinstance(self.expression, exp.Subquery) else None
         )
 
-        match = self.expression if isinstance(self.expression, exp.MatchRecognize) else None
-        symbols = match.pattern_symbols if match else None
-        self._pattern_columns = []
+        symbols = (
+            self.expression.pattern_symbols
+            if isinstance(self.expression, exp.MatchRecognize)
+            else None
+        )
 
         for node in self.walk():
             # Most nodes (identifiers, literals, operators etc.) aren't collectible, so a
@@ -235,7 +236,8 @@ class Scope:
                     and node.parts[0].name in symbols
                     and _is_match_symbol_reference(node)
                 ):
-                    self._pattern_columns.append(node)
+                    # The symbol reads input columns without naming their source.
+                    self._scans_all_subscope_columns = True
                 else:
                     self._raw_columns.append(node)
             elif isinstance(node, exp.Table) and not isinstance(node.parent, exp.JoinHint):
@@ -285,9 +287,6 @@ class Scope:
             ):
                 self._scans_all_subscope_columns = True
 
-        if self._pattern_columns:
-            # Symbol-qualified measures still read the input relation.
-            self._scans_all_subscope_columns = True
         self._collected = True
 
     def _ensure_collected(self) -> None:
@@ -403,12 +402,6 @@ class Scope:
         """
         self._ensure_collected()
         return self._column_index
-
-    @property
-    def pattern_columns(self) -> list[exp.Column]:
-        """Column references qualified by a pattern symbol in this match scope."""
-        self._ensure_collected()
-        return self._pattern_columns
 
     @property
     def columns(self) -> list[exp.Column]:

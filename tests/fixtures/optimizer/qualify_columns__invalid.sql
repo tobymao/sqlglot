@@ -60,30 +60,3 @@ SELECT p.range FROM (VALUES (0), (6)) AS p(range) WHERE EXISTS (SELECT 1 FROM ra
 
 # dialect: clickhouse
 SELECT b + 1 AS a, a + 1 AS b;
-
-# dialect: bigquery
-SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES SUM(lo.missing) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT m.n FROM x MATCH_RECOGNIZE (ORDER BY lo.a MEASURES COUNT(*) AS n PATTERN (lo+) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT a FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (lo) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT x.a FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (lo) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT m.a FROM x MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (lo) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT m.n FROM x AS lo MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n PATTERN (lo) DEFINE lo AS lo.b > 0) m;
-
-# dialect: bigquery
-SELECT m.n FROM y CROSS JOIN x MATCH_RECOGNIZE (ORDER BY y.c MEASURES COUNT(*) AS n PATTERN (lo) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT m.n FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n, SUM(b) AS n PATTERN (lo) DEFINE lo AS TRUE) m;
-
-# dialect: bigquery
-SELECT n FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES COUNT(*) AS n, SUM(b) AS n PATTERN (lo) DEFINE lo AS TRUE) m;

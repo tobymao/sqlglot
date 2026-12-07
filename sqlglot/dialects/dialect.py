@@ -568,8 +568,8 @@ class Dialect(metaclass=_Dialect):
     MATCH_RECOGNIZE_PRESERVE_SYMBOL_CASE = False
     """Whether pattern symbol references retain the spelling declared in DEFINE."""
 
-    MATCH_RECOGNIZE_SYMBOLS_IN_MEASURES_ONLY = False
-    """Whether a pattern symbol can qualify an input column only in MEASURES."""
+    MATCH_RECOGNIZE_SYMBOLS_SHADOW_TABLE_ALIASES = False
+    """Whether a pattern symbol takes precedence over an input table alias in MEASURES."""
 
     PREFER_CTE_ALIAS_COLUMN = False
     """

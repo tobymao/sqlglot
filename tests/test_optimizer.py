@@ -3724,7 +3724,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertEqual(list(scope.selected_sources), ["m", "dim"])
         match = scope.sources["m"]
         self.assertEqual(list(match.selected_sources), ["t"])
-        self.assertEqual(match.pattern_columns, [exp.column("amount", "a")])
+        self.assertTrue(match.scans_all_subscope_columns)
         self.assertEqual(match.columns, [exp.column("amount"), exp.column("amount")])
 
     def test_scope(self):

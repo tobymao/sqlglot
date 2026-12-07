@@ -91,24 +91,9 @@ def qualify_columns(
 
         if (
             isinstance(scope_expression, exp.MatchRecognize)
-            and dialect.MATCH_RECOGNIZE_SYMBOLS_IN_MEASURES_ONLY
+            and dialect.MATCH_RECOGNIZE_SYMBOLS_SHADOW_TABLE_ALIASES
         ):
             _disambiguate_match_inputs(scope, scope_expression, dialect)
-            for column in scope.pattern_columns:
-                if not isinstance(
-                    column.find_ancestor(exp.MatchRecognizeMeasure, exp.MatchRecognize),
-                    exp.MatchRecognizeMeasure,
-                ):
-                    raise OptimizeError(
-                        f"Cannot access pattern variable {column.parts[0].name} in DEFINE"
-                    )
-                field = column.parts[1].assert_is(exp.Identifier)
-                if (
-                    not allow_partial_qualification
-                    and not resolver.get_table(field)
-                    and not resolver.has_unknown_sources
-                ):
-                    raise OptimizeError(f"Unknown or ambiguous pattern input column: {field.name}")
 
         _qualify_comprehensions(scope, resolver)
 
@@ -1203,13 +1188,6 @@ def _qualify_columns(
                 for pivot in pivots:
                     source_columns = pivot.output_columns(source_columns)
 
-            if (
-                isinstance(column_source, Scope)
-                and isinstance(column_source.expression, exp.MatchRecognize)
-                and source_columns.count(column_name) > 1
-            ):
-                raise OptimizeError(f"Ambiguous column: {column_name}")
-
             if _qualify_positional_column(
                 scope,
                 resolver,
@@ -1256,12 +1234,6 @@ def _qualify_columns(
                 continue
 
             if table:
-                if (
-                    isinstance(source, Scope)
-                    and isinstance(source.expression, exp.MatchRecognize)
-                    and resolver.get_source_columns(table.name).count(column_name) > 1
-                ):
-                    raise OptimizeError(f"Ambiguous column: {column_name}")
                 column.set("table", table)
             elif (
                 is_table_pseudocolumn(column, table_pseudocolumns)

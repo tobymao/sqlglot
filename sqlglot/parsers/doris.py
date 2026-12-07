@@ -5,7 +5,7 @@ import typing as t
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import build_array_lambda_func, build_date_delta_with_interval
 from sqlglot.errors import ParseError
-from sqlglot.helper import seq_get
+from sqlglot.helper import ensure_list, seq_get
 from sqlglot.parsers.mysql import MySQLParser
 from sqlglot.tokens import TokenType
 

@@ -7782,6 +7782,7 @@ class Parser:
             index = self.dialect.ARRAY_LAMBDA_INDEX
             if index and isinstance(lambda_expr, exp.Lambda) and len(lambda_expr.expressions) == 2:
                 lambda_expr.set("index_offset", index[0])
+                lambda_expr.set("index_type", exp.DataType.build(index[1]))
 
         if fn_syntax:
             self._match(TokenType.R_BRACE)

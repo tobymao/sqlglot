@@ -1095,6 +1095,13 @@ WHERE
             (
                 "duckdb",
                 "bigquery",
+                "WITH t AS (SELECT {'a b':10} AS s) SELECT s[('a b')] AS v FROM t",
+                "t.s.`a b`",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
                 "SELECT STRING_SPLIT('10,20', ',')[1] AS v",
                 "SPLIT('10,20', ',')[0]",
                 "VARCHAR",
@@ -1140,37 +1147,37 @@ WHERE
                 "spark",
                 "duckdb",
                 "TRANSFORM(ARRAY(ARRAY(10,20), ARRAY(30,40)), (x,i) -> x[i])",
-                "LIST_TRANSFORM([[10, 20], [30, 40]], LAMBDA x, i : x[(i - 1) + 1])",
+                "LIST_TRANSFORM([[10, 20], [30, 40]], LAMBDA x, i : x[CAST(i - 1 AS INT) + 1])",
             ),
             (
                 "duckdb",
                 "spark",
                 "LIST_TRANSFORM([[10,20],[30,40]], LAMBDA x,i: x[i])",
-                "TRANSFORM(ARRAY(ARRAY(10, 20), ARRAY(30, 40)), (x, i) -> x[(i + 1) - 1])",
+                "TRANSFORM(ARRAY(ARRAY(10, 20), ARRAY(30, 40)), (x, i) -> x[CAST(i + 1 AS BIGINT) - 1])",
             ),
             (
                 "spark",
                 "duckdb",
                 "TRANSFORM(ARRAY(MAP(0,10), MAP(1,40)), (x,i) -> x[i])",
-                "LIST_TRANSFORM([MAP([0], [10]), MAP([1], [40])], LAMBDA x, i : x[(i - 1)])",
+                "LIST_TRANSFORM([MAP([0], [10]), MAP([1], [40])], LAMBDA x, i : x[CAST(i - 1 AS INT)])",
             ),
             (
                 "spark",
                 "duckdb",
                 "FILTER(ARRAY(10,20), (x,i) -> i = 0)",
-                "LIST_FILTER([10, 20], LAMBDA x, i : (i - 1) = 0)",
+                "LIST_FILTER([10, 20], LAMBDA x, i : CAST(i - 1 AS INT) = 0)",
             ),
             (
                 "duckdb",
                 "spark",
                 "LIST_FILTER([10,20], LAMBDA x,i: i = 1)",
-                "FILTER(ARRAY(10, 20), (x, i) -> (i + 1) = 1)",
+                "FILTER(ARRAY(10, 20), (x, i) -> CAST(i + 1 AS BIGINT) = 1)",
             ),
             (
                 "spark",
                 "duckdb",
                 "TRANSFORM(ARRAY(1), (x,i) -> TRANSFORM(ARRAY(10), (y,j) -> i+j))",
-                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA y, j : (i - 1) + (j - 1)))",
+                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA y, j : CAST(i - 1 AS INT) + CAST(j - 1 AS INT)))",
             ),
             (
                 "spark",
@@ -1182,7 +1189,7 @@ WHERE
                 "spark",
                 "duckdb",
                 "TRANSFORM(ARRAY(STRUCT(10 AS i)), (x,i) -> STRUCT(x.i+i AS i))",
-                "LIST_TRANSFORM([{'i': 10}], LAMBDA x, i : {'i': x.i + (i - 1)})",
+                "LIST_TRANSFORM([{'i': 10}], LAMBDA x, i : {'i': x.i + CAST(i - 1 AS INT)})",
             ),
         ):
             with self.subTest(source=source, sql=sql):
@@ -1223,6 +1230,24 @@ WHERE
                 "bigquery",
                 "WITH t AS (SELECT {'a.b':10, 'a':{'b':20}} AS s) SELECT s['a.b'] AS v, s.a.b AS nested FROM t",
                 ["t.s.`a.b`", "t.s.a.b"],
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ARRAY_CONSTRUCT(PARSE_JSON('[10,20]'))[0][0] AS v",
+                ["[JSON('[10,20]')][1][0]"],
+            ),
+            (
+                "trino",
+                "bigquery",
+                "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
+                ["ARRAY(SELECT _u FROM UNNEST([0, 10, 20]) AS _u WHERE _u <> 0)[0]"],
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
+                ["ARRAY_REMOVE(ARRAY(0, 10, 20), 0)[0]"],
             ),
             (
                 "duckdb, version=1.1.3",

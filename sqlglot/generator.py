@@ -3159,11 +3159,15 @@ class Generator:
     def lambda_sql(self, expression: exp.Lambda, arrow_sep: str = "->", wrap: bool = True) -> str:
         source = expression.args.get("index_offset")
         target = self.dialect.ARRAY_LAMBDA_INDEX
-        if source is not None and target and (delta := source - target[0]):
-            expression = expression.copy()
-            index = expression.expressions[1]
-            for ref in list(expression.parameter_references(index)):
-                ref.replace(exp.paren(ref + delta if delta > 0 else ref - abs(delta)))
+        if source is not None and target:
+            delta = source - target[0]
+            source_type = expression.args["index_type"]
+            if delta or not source_type.is_type(target[1]):
+                expression = expression.copy()
+                index = expression.expressions[1]
+                for ref in list(expression.parameter_references(index)):
+                    shifted = ref + delta if delta > 0 else ref - abs(delta) if delta else ref
+                    ref.replace(exp.cast(shifted, source_type.copy()))
 
         args = self.expressions(expression, flat=True)
         args = f"({args})" if wrap and len(args.split(",")) > 1 else args

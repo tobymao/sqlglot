@@ -375,6 +375,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
             exp.Abs,
             exp.AnyValue,
             exp.ArrayConcatAgg,
+            exp.ArrayRemove,
             exp.ArrayReverse,
             exp.ArraySlice,
             exp.Filter,

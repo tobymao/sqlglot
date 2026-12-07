@@ -62,6 +62,7 @@ from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
 from sqlglot.expressions.functions import Case, Cast
 from sqlglot.expressions.array import Array
+from sqlglot.expressions.json import ParseJSON
 
 
 if t.TYPE_CHECKING:
@@ -1159,6 +1160,14 @@ def null() -> Null:
     return Null()
 
 
+def _is_parsed_json(this: Expr) -> bool:
+    while isinstance(this, (Bracket, Dot, Paren)):
+        this = this.this
+    if isinstance(this, Array):
+        return bool(this.expressions) and all(isinstance(e, ParseJSON) for e in this.expressions)
+    return isinstance(this, ParseJSON)
+
+
 def apply_index_offset(
     this: Expr,
     expressions: list[Expr],
@@ -1171,7 +1180,7 @@ def apply_index_offset(
     if not offset or len(expressions) != 1:
         return expressions
 
-    index = expressions[0]
+    index = expressions[0].unnest()
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
         return expressions
 
@@ -1188,6 +1197,7 @@ def apply_index_offset(
         or (
             this.is_type(DType.VARIANT, DType.STRUCT)
             and (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
+            and not _is_parsed_json(this)
         )
     ):
         return expressions

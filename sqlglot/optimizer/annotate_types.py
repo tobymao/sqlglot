@@ -1079,7 +1079,7 @@ class TypeAnnotator:
         return expression
 
     def _annotate_bracket(self, expression: exp.Bracket) -> exp.Bracket:
-        bracket_arg = expression.expressions[0]
+        bracket_arg = expression.expressions[0].unnest()
         this = expression.this
 
         if isinstance(bracket_arg, exp.Slice):

@@ -82,6 +82,16 @@ class TestPostgres(Validator):
             annotate_types(expression, dialect="postgres").type, exp.DataType.build("VARBINARY")
         )
 
+    def test_hex_md5_digest(self):
+        self.validate_all(
+            "SELECT UPPER(MD5(CONVERT_TO(x, 'utf-8'))) FROM t",
+            read={"trino": "SELECT TO_HEX(MD5(TO_UTF8(x))) FROM t"},
+        )
+        self.validate_all(
+            "SELECT UPPER(MD5(b)) FROM t",
+            read={"trino": "SELECT TO_HEX(MD5(b)) FROM t"},
+        )
+
     def test_generate_series_steps(self):
         for sql in (
             "SELECT COUNT(*) FROM GENERATE_SERIES(1, 3, '1')",

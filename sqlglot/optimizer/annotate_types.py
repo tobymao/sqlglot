@@ -89,12 +89,16 @@ def annotate_types(
 def _projected_type(
     dtype: exp.DataType | exp.DType, projection: exp.Expr | None = None
 ) -> exp.DataType | exp.DType:
-    # Only a direct column projection can pass its NOT NULL guarantee to an outer scope.
     if isinstance(dtype, exp.DataType) and dtype.args.get("nullable") is False:
-        column = projection.unalias() if projection is not None else None
-        if not isinstance(column, exp.Column) or not column.meta_get("nonnull"):
-            dtype = dtype.copy()
-            dtype.set("nullable", None)
+        value = projection.unalias() if projection is not None else None
+        if isinstance(value, exp.Literal) or (
+            isinstance(value, exp.Column) and value.meta_get("nonnull")
+        ):
+            return dtype
+
+        # A computed expression can produce NULL even when its inferred type is NOT NULL.
+        dtype = dtype.copy()
+        dtype.set("nullable", None)
     return dtype
 
 

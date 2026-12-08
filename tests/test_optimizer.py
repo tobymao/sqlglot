@@ -5864,6 +5864,13 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
                 self.assertIs(field_type.args.get("nullable"), False if expected else None)
         self.assertIs(nonnull.args.get("nullable"), False)
 
+        query = annotate_types(
+            parse_one("WITH q AS (SELECT 1 AS x) SELECT q.x FROM q", dialect="clickhouse"),
+            dialect="clickhouse",
+        )
+        self.assertEqual(query.selects[0].type.sql("clickhouse"), "UInt8")
+        self.assertIs(query.selects[0].meta_get("nonnull"), True)
+
     def test_simplify_outer_join(self):
         struct = exp.DataType.build("STRUCT<flag BOOLEAN>", nullable=False)
         struct.expressions[0].kind.set("nullable", False)

@@ -5877,7 +5877,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             for t in ("l", "r")
         }
         with duckdb.connect() as conn:
-            for table, rows in (("l", "(1, TRUE), (2, FALSE)"), ("r", "(1, TRUE), (3, FALSE)")):
+            for table, rows in (("l", "(1, FALSE), (2, TRUE)"), ("r", "(1, TRUE), (3, FALSE)")):
                 conn.execute(
                     f"CREATE TABLE {table} (k INT NOT NULL, flag BOOLEAN NOT NULL, "
                     "v DECIMAL(10, 0) NOT NULL DEFAULT 1, "
@@ -5887,6 +5887,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
 
             for sql in (
                 "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR NOT r.flag",
+                "SELECT q.flag FROM (l LEFT JOIN r USING (k)) AS q WHERE q.flag OR NOT q.flag",
                 "SELECT r.k FROM l RIGHT JOIN r USING (k) WHERE l.flag OR NOT l.flag",
                 "SELECT l.k FROM l FULL JOIN r USING (k) WHERE r.flag OR NOT r.flag",
                 "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR (NOT r.flag AND l.k = 2)",

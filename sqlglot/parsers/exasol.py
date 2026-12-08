@@ -29,6 +29,7 @@ def _build_nullifzero(args: list) -> exp.If:
 
 class ExasolParser(parser.Parser):
     STRING_AGG_DEFAULT_SEPARATOR = ""
+    STRING_ALIASES = True
 
     TABLE_ALIAS_TOKENS = parser.Parser.TABLE_ALIAS_TOKENS | {
         TokenType.ANTI,

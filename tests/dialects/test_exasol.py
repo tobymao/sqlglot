@@ -12,6 +12,11 @@ class TestExasol(Validator):
             "SELECT 1 AS [x]",
             'SELECT 1 AS "x"',
         )
+        self.validate_identity("SELECT 1 'Time'", 'SELECT 1 AS "Time"')
+        self.validate_identity(
+            "SELECT DUMMY 'RAW uncompressed [GiB]', 2 'it''s' FROM DUAL",
+            """SELECT DUMMY AS "RAW uncompressed [GiB]", 2 AS "it's" FROM DUAL""",
+        )
         self.validate_identity("SYSTIMESTAMP", "SYSTIMESTAMP()")
         self.validate_identity("SELECT SYSTIMESTAMP()")
         self.validate_identity("SELECT SYSTIMESTAMP(6)")

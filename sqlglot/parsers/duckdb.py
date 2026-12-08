@@ -124,6 +124,7 @@ class DuckDBParser(parser.Parser):
     EXTRACT_FUNCTIONS = dict.fromkeys(("DAYOFWEEK", "DOW", "WEEKDAY"), build_dayofweek_zero_based)
 
     SUPPORTS_TABLE_QUERY = True
+    MATCH_RECOGNIZE_APPLIES_TO_JOINS = True
 
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
 

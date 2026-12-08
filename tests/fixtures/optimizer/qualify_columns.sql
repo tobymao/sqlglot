@@ -1995,6 +1995,12 @@ SELECT m.a AS a, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITI
 SELECT *, total FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (p+) DEFINE p AS b > 0) AS m;
 SELECT m.a AS a, m.total AS total, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (p+) DEFINE p AS b > 0) m;
 
+# title: MATCH_RECOGNIZE output columns in DuckDB
+# dialect: duckdb
+# execute: false
+SELECT a, total, * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.a AS a, m.total AS total, m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m;
+
 # title: Snowflake ALL ROWS PER MATCH outputs the input columns first, whatever the keys are
 # dialect: snowflake
 # execute: false
@@ -2068,6 +2074,18 @@ SELECT m.pk AS pk, m.ord AS ord, m.dollars AS dollars, m.val AS val FROM t AS t 
 # execute: false
 SELECT m.* FROM (x JOIN y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(pk, sv, nrows, sw);
 SELECT m.pk AS pk, m.sv AS sv, m.nrows AS nrows, m.sw AS sw FROM (x AS x JOIN y AS y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m(pk, sv, nrows, sw);
+
+# title: DuckDB ALL ROWS PER MATCH outputs the partition columns, the measures and the rest of the input
+# dialect: duckdb
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.b AS b, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: DuckDB MATCH_RECOGNIZE after a join reads the joined relations
+# dialect: duckdb
+# execute: false
+SELECT * FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES SUM(c) AS total PATTERN (p+) DEFINE p AS c > 0) AS m;
+SELECT m.a AS a, m.total AS total FROM x AS x JOIN y AS y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES SUM(c) AS total PATTERN (p+) DEFINE p AS c > 0) m;
 
 # title: Join after a MATCH_RECOGNIZE
 # dialect: trino

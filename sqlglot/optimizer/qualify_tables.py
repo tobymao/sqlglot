@@ -5,7 +5,6 @@ import typing as t
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import find_new_name, name_sequence, seq_get, ensure_list
-from sqlglot.optimizer.helpers import has_match_recognize
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
@@ -118,7 +117,8 @@ def qualify_tables(
 
     # The body of a MATCH_RECOGNIZE is left as written, and it can name its input by alias,
     # e.g. the t of t MATCH_RECOGNIZE (PARTITION BY t.k ...), so the aliases are kept as well
-    canonicalize_table_aliases = canonicalize_table_aliases and not has_match_recognize(scopes)
+    if canonicalize_table_aliases and any(scope.is_match_recognize for scope in scopes):
+        canonicalize_table_aliases = False
 
     for scope in scopes:
         parent = scope.parent

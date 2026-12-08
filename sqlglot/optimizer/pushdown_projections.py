@@ -6,11 +6,7 @@ from collections import defaultdict, deque
 from sqlglot import alias, exp
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import seq_get
-from sqlglot.optimizer.helpers import (
-    has_implicit_grouping,
-    has_match_recognize,
-    projection_has_aggregate,
-)
+from sqlglot.optimizer.helpers import has_implicit_grouping, projection_has_aggregate
 from sqlglot.optimizer.journal import Journal, record
 from sqlglot.optimizer.scope import Scope, find_all_in_scope, traverse_scope
 
@@ -121,7 +117,10 @@ def projection_reachability(
         raise OptimizeError("projection_reachability requires a query")
 
     scopes = traverse_scope(expression)
-    if not scopes or (whole_query and has_match_recognize(scopes)):
+
+    # A statement with a MATCH_RECOGNIZE is not pruned, because the columns its body reads are
+    # not qualified, e.g. the v of (SELECT b AS v FROM x) AS t MATCH_RECOGNIZE (... SUM(v) ...)
+    if not scopes or (whole_query and any(scope.is_match_recognize for scope in scopes)):
         if whole_query:
             return ProjectionReachability(
                 scopes=[],

@@ -86,6 +86,22 @@ def annotate_types(
     ).annotate(expression)
 
 
+def _projected_type(
+    dtype: exp.DataType | exp.DType, projection: exp.Expr | None = None
+) -> exp.DataType | exp.DType:
+    if isinstance(dtype, exp.DataType) and dtype.args.get("nullable") is False:
+        value = projection.unalias() if projection is not None else None
+        if isinstance(value, exp.Literal) or (
+            isinstance(value, exp.Column) and value.meta_get("nonnull")
+        ):
+            return dtype
+
+        # A computed expression can produce NULL even when its inferred type is NOT NULL.
+        dtype = dtype.copy()
+        dtype.set("nullable", None)
+    return dtype
+
+
 def _coerce_date_literal(l: exp.Expr, unit: exp.Expr | None) -> exp.DType:
     date_text = l.name
     is_iso_date_ = is_iso_date(date_text)
@@ -427,7 +443,11 @@ class TypeAnnotator:
             return dict(self._get_setop_column_types(expression))
 
         if isinstance(expression, exp.Selectable):
-            return {s.alias_or_name: s.type for s in expression.selects if s.type}
+            return {
+                s.alias_or_name: _projected_type(dtype, s)
+                for s in expression.selects
+                if (dtype := s.type)
+            }
 
         return {}
 
@@ -441,7 +461,10 @@ class TypeAnnotator:
             column_types = (
                 self._get_setop_column_types(scope.expression)
                 if isinstance(scope.expression, exp.SetOperation)
-                else ((select.output_name, select.type) for select in scope.expression.selects)
+                else (
+                    (s.output_name, _projected_type(dtype, s) if (dtype := s.type) else None)
+                    for s in scope.expression.selects
+                )
             )
             struct_type = exp.DataType(
                 this=exp.DType.STRUCT,
@@ -484,6 +507,10 @@ class TypeAnnotator:
                 for child_expr in expr.iter_expressions():
                     stack.append((child_expr, False))
                 continue
+
+            # A rewrite may have moved an already annotated expression across an outer join.
+            if scope and expr.meta_get("nonnull"):
+                expr.meta.pop("nonnull")
 
             if scope and isinstance(expr, exp.TableColumn):
                 self._annotate_table_column(expr, scope)
@@ -553,7 +580,12 @@ class TypeAnnotator:
                 self._restore_dot_parts(expr)
 
                 if expr.type and expr.type.args.get("nullable") is False:
-                    expr.meta["nonnull"] = True
+                    if scope.is_null_extended(expr.table):
+                        # The schema or an inner projection may share this type.
+                        expr.type = expr.type.copy()
+                        expr.type.set("nullable", None)
+                    else:
+                        expr.meta["nonnull"] = True
                 continue
 
             if isinstance(expr, exp.SetOperation):
@@ -762,7 +794,9 @@ class TypeAnnotator:
                     for (name, left_type), (_, right_type) in zip(left, right)
                 ]
 
-        self._setop_column_types[id(expression)] = columns
+        self._setop_column_types[id(expression)] = [
+            (name, _projected_type(dtype)) for name, dtype in columns
+        ]
 
     def _get_unpivot_column_types(
         self, pivot: exp.Pivot, src_types: dict[str, exp.DataType | exp.DType]

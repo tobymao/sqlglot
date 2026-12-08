@@ -293,31 +293,36 @@ def nodes_for_predicate(
                 nodes[table] = node
 
         if isinstance(node, exp.Select) and len(tables) == 1:
-            referenced = {c.name for c in columns}
             distinct = node.args.get("distinct")
-            has_window_or_srf = any(
-                find_in_scope(select, exp.Window, *exp.SET_RETURNING_FUNCTIONS)
-                for select in node.selects
-            )
             # we can't push down predicates to select statements if they are referenced in
             # multiple places.
             if (
                 not node.args.get("group")
                 and scope_ref_count[id(source)] < 2
-                and not has_window_or_srf
                 # These clauses select rows before the outer predicate runs
                 and not node.args.get("limit")
                 and not node.args.get("offset")
                 and not node.args.get("qualify")
                 and not (distinct and distinct.args.get("on"))
-                # Replacing a reference in the filter would evaluate the projection again.
-                and not any(
-                    s.alias_or_name in referenced and s.find(*exp.NONDETERMINISTIC_FUNCTIONS)
-                    for s in node.selects
-                )
+                and _projections_allow_pushdown(node, {c.name for c in columns})
             ):
                 nodes[table] = node
     return nodes
+
+
+def _projections_allow_pushdown(select: exp.Select, referenced: set[str]) -> bool:
+    seen = set()
+    for projection in select.selects:
+        if find_in_scope(projection, exp.Window, *exp.SET_RETURNING_FUNCTIONS):
+            return False
+
+        name = projection.alias_or_name
+        if name in referenced:
+            # Substitution needs a unique output and would evaluate its expression again.
+            if name in seen or projection.find(*exp.NONDETERMINISTIC_FUNCTIONS):
+                return False
+            seen.add(name)
+    return True
 
 
 def _is_scalar_aggregate(select: exp.Select) -> bool:

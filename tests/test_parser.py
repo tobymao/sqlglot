@@ -1,9 +1,9 @@
 import time
 import unittest
 from decimal import MAX_EMAX
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from sqlglot import Parser, exp, parse, parse_one
+from sqlglot import Parser, exp, parse, parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import assert_logger_contains
@@ -659,6 +659,22 @@ class TestParser(unittest.TestCase):
             parse_one("SELECT * FROM t MATCH_RECOGNIZE(AFTER MATCH SKIP TO LAST", read="snowflake")
 
         self.assertEqual(parse_one("as as", error_level=ErrorLevel.IGNORE).sql(), "AS as")
+
+    def test_parser_recursion_error(self):
+        sql = "SELECT ABS(1)"
+        message = "Maximum recursion depth exceeded while parsing"
+        with patch.dict(Parser.FUNCTIONS, {"ABS": Mock(side_effect=RecursionError)}):
+            for parse_sql in (parse_one, transpile):
+                with self.subTest(parse_sql=parse_sql):
+                    with self.assertRaisesRegex(ParseError, message) as ctx:
+                        parse_sql(sql)
+                    self.assertIsInstance(ctx.exception.__cause__, RecursionError)
+
+            with self.assertRaises(ParseError) as ctx:
+                parse_one(sql, into=exp.Select, error_level=ErrorLevel.IGNORE)
+            error = ctx.exception.errors[0]
+            self.assertEqual(error["description"], message)
+            self.assertEqual(error["into_expression"], exp.Select)
 
     def test_space(self):
         self.assertEqual(

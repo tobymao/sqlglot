@@ -2203,7 +2203,7 @@ class Parser:
     def _find_sql(self, start: Token, end: Token) -> str:
         return self.sql[start.start : end.end + 1]
 
-    def raise_error(self, message: str, token: Token = SENTINEL_NONE) -> None:
+    def _make_error(self, message: str, token: Token = SENTINEL_NONE) -> ParseError:
         token = token or self._curr or self._prev or Token.string("")
         formatted_sql, start_context, highlight, end_context = highlight_sql(
             sql=self.sql,
@@ -2212,7 +2212,7 @@ class Parser:
         )
         formatted_message = f"{message}. Line {token.line}, Col: {token.col}.\n  {formatted_sql}"
 
-        error = ParseError.new(
+        return ParseError.new(
             formatted_message,
             description=message,
             line=token.line,
@@ -2222,6 +2222,8 @@ class Parser:
             end_context=end_context,
         )
 
+    def raise_error(self, message: str, token: Token = SENTINEL_NONE) -> None:
+        error = self._make_error(message, token)
         if self.error_level == ErrorLevel.IMMEDIATE:
             raise error
 
@@ -2408,7 +2410,10 @@ class Parser:
 
         self._chunks = chunks
 
-        return self._parse_batch_statements(parse_method=parse_method, sep_first_statement=False)
+        try:
+            return self._parse_batch_statements(parse_method, sep_first_statement=False)
+        except RecursionError as e:
+            raise self._make_error("Maximum recursion depth exceeded while parsing") from e
 
     def _warn_unsupported(self) -> None:
         if self._tokens_size <= 1:

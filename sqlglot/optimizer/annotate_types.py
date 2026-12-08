@@ -707,12 +707,12 @@ class TypeAnnotator:
             result = type2
         elif exp.DType.UNKNOWN in (left, right):
             return exp.DType.UNKNOWN
-        elif left == exp.DType.NULL or (
-            right != exp.DType.NULL and right in self.coerces_to.get(left, ())
-        ):
+        elif left == exp.DType.NULL:
             result = right
-        else:
+        elif right == exp.DType.NULL:
             result = left
+        else:
+            result = right if right in self.coerces_to.get(left, ()) else left
 
         left_nullable = type1.args.get("nullable") if isinstance(type1, exp.DataType) else None
         right_nullable = type2.args.get("nullable") if isinstance(type2, exp.DataType) else None

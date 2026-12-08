@@ -661,14 +661,14 @@ class TestParser(unittest.TestCase):
         self.assertEqual(parse_one("as as", error_level=ErrorLevel.IGNORE).sql(), "AS as")
 
     def test_parser_recursion_error(self):
-        sql = "SELECT ABS(1)"
+        sql = "SELECT\n  ABS(1)"
         message = "Maximum recursion depth exceeded while parsing"
         with patch.dict(Parser.FUNCTIONS, {"ABS": Mock(side_effect=RecursionError)}):
             for parse_sql in (parse_one, transpile):
                 with self.subTest(parse_sql=parse_sql):
                     with self.assertRaisesRegex(ParseError, message) as ctx:
                         parse_sql(sql)
-                    self.assertIsInstance(ctx.exception.__cause__, RecursionError)
+                    self.assertEqual(ctx.exception.errors[0]["line"], 2)
 
             with self.assertRaises(ParseError) as ctx:
                 parse_one(sql, into=exp.Select, error_level=ErrorLevel.IGNORE)

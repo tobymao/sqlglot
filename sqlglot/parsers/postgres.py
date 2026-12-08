@@ -286,7 +286,7 @@ class PostgresParser(parser.Parser):
 
     def _parse_hex_string(self, token: Token) -> exp.Expr:
         if self.sql.startswith(("0x", "0X"), token.start):
-            return self.expression(exp.Literal.number(int(token.text, 16)), token)
+            return self.expression(exp.Literal.number(int(self._find_sql(token, token), 16)), token)
         return self.expression(exp.HexString(this=token.text, is_bit=True), token)
 
     def _parse_parameter_mode(self) -> TokenType | None:

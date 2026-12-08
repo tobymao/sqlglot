@@ -94,6 +94,7 @@ class TestPostgres(Validator):
         for trino, postgres in (
             ("LOWER(TO_HEX(MD5(TO_UTF8('abc'))))", "MD5(CONVERT_TO('abc', 'utf-8'))"),
             ("TO_HEX(MD5(X'00FF'))", "UPPER(MD5(DECODE('00FF', 'hex')))"),
+            ("TO_HEX(MD5(X' FF'))", "UPPER(MD5(DECODE('FF', 'hex')))"),
             ("LOWER(TO_HEX(MD5(X'')))", "MD5(DECODE('', 'hex'))"),
         ):
             with self.subTest(trino=trino):
@@ -108,6 +109,7 @@ class TestPostgres(Validator):
         self.assertTrue(annotate_types(binary, dialect="trino").is_type(exp.DType.BINARY))
         self.validate_all("DECODE('00FF', 'hex')", read={"trino": "X'00FF'"})
         self.validate_identity("0xFF", "255")
+        self.validate_identity("0x_FF", "255")
 
     def test_generate_series_steps(self):
         for sql in (

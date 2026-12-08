@@ -586,6 +586,7 @@ class TokenizerCore:
         "tokens_preceding_hint",
         "has_bit_strings",
         "has_hex_strings",
+        "hex_string_whitespace",
         "numeric_literals",
         "var_single_tokens",
         "string_escapes_allowed_in_raw_strings",
@@ -624,6 +625,7 @@ class TokenizerCore:
         tokens_preceding_hint: set[TokenType],
         has_bit_strings: bool,
         has_hex_strings: bool,
+        hex_string_whitespace: re.Pattern[str] | None,
         numeric_literals: dict[str, str],
         var_single_tokens: set[str],
         string_escapes_allowed_in_raw_strings: bool,
@@ -659,6 +661,7 @@ class TokenizerCore:
         self.tokens_preceding_hint = tokens_preceding_hint
         self.has_bit_strings = has_bit_strings
         self.has_hex_strings = has_hex_strings
+        self.hex_string_whitespace = hex_string_whitespace
         self.numeric_literals = numeric_literals
         self.var_single_tokens = var_single_tokens
         self.string_escapes_allowed_in_raw_strings = string_escapes_allowed_in_raw_strings
@@ -1229,8 +1232,12 @@ class TokenizerCore:
 
         if base and text:
             try:
-                int(text, base)
-            except Exception:
+                if base == 16 and self.hex_string_whitespace:
+                    text = self.hex_string_whitespace.sub("", text)
+                    bytes.fromhex(text)
+                else:
+                    int(text, base)
+            except ValueError:
                 raise TokenError(
                     f"Numeric string contains invalid characters from {self._line}:{self._start}"
                 )

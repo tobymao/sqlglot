@@ -1,4 +1,4 @@
-from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one, transpile
+from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, parse_one, transpile
 from sqlglot.generator import logger as generator_logger
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
@@ -34,6 +34,13 @@ class TestTrino(Validator):
             "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
             read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},
         )
+
+    def test_hex_literal_whitespace(self):
+        self.validate_identity("X'0 0\tF\nF\u00a0'", "x'00FF'")
+        self.validate_identity("X' '", "x''")
+        for invalid in ("X'0 FF'", "X'F\x1cF'"):
+            with self.subTest(invalid=invalid), self.assertRaises(TokenError):
+                self.parse_one(invalid)
 
     def test_reserved_keyword_identifiers(self):
         for name in ("current_date", "CURRENT_USER", "unnest", "listagg", "json_serialize"):

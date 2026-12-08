@@ -4112,7 +4112,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             ),
             (
                 "SELECT r FROM (SELECT 1 AS x UNION ALL BY NAME SELECT 'a' AS y) AS r",
-                "STRUCT<x NULLABLE(INT), y NULLABLE(VARCHAR)>",
+                "STRUCT<x INT, y VARCHAR>",
             ),
             (
                 "SELECT r FROM (SELECT 1 AS x UNION ALL "
@@ -5059,7 +5059,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         for left, right, expected_type in (
             ("SELECT 1::INT AS c", "SELECT 2::BIGINT AS c", "BIGINT"),
             ("SELECT 1::INT AS c", "SELECT 2::BIGDECIMAL AS c", "BIGDECIMAL"),
-            ("SELECT 1 AS c", "SELECT NULL AS c", "NULLABLE(INT)"),
+            ("SELECT 1 AS c", "SELECT NULL AS c", "INT"),
             ("SELECT FOO() AS c", "SELECT 1 AS c", "UNKNOWN"),
             ("SELECT FOO() AS c", "SELECT BAR() AS c", "UNKNOWN"),
         ):
@@ -5215,7 +5215,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
     def test_values_annotation(self):
         for first, second, expected_type in (
             ("1::INT", "2::BIGINT", "BIGINT"),
-            ("1", "NULL", "NULLABLE(INT)"),
+            ("1", "NULL", "INT"),
             ("1", "2.5", "DOUBLE"),
             ("FOO()", "1", "UNKNOWN"),
         ):
@@ -5841,40 +5841,38 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertIsNone(predicate.this.meta_get("nonnull"))
         self.assertIsNone(predicate.find(exp.Column).meta_get("nonnull"))
 
-    def test_coerced_nullability(self):
+    def test_projected_nullability(self):
         nonnull = exp.DataType.build("DECIMAL(10, 0)", nullable=False)
-        schema = {"t": {"a": nonnull, "b": exp.DataType.build("INT", nullable=True), "c": "INT"}}
-        for left, right, nullable in (
-            ("a", "a", False),
-            ("a", "b", True),
-            ("b", "a", True),
-            ("a", "c", None),
-            ("c", "a", None),
+        schema = {"t": {"a": nonnull}}
+        for projection, expected in (
+            ("SELECT t.a AS v FROM t", True),
+            ("SELECT NULLIF(t.a, t.a) AS v FROM t", None),
+            ("SELECT t.a AS v FROM t UNION ALL SELECT t.a AS v FROM t", None),
         ):
-            with self.subTest(left=left, right=right):
-                query = annotate_types(
-                    parse_one(
-                        f"SELECT q.v FROM (SELECT t.{left} AS v FROM t "
-                        f"UNION ALL SELECT t.{right} AS v FROM t) AS q"
-                    ),
+            with self.subTest(projection=projection):
+                query = qualify(
+                    parse_one(f"WITH q AS ({projection}) SELECT q.v, q FROM q", dialect="duckdb"),
                     schema=schema,
+                    dialect="duckdb",
                 )
-                self.assertEqual(query.selects[0].type.sql("duckdb"), "DECIMAL(10, 0)")
-                self.assertIs(query.selects[0].type.args.get("nullable"), nullable)
+                annotate_types(query, schema=schema, dialect="duckdb")
+                col = query.selects[0].this
+                self.assertEqual(col.type.sql("duckdb"), "DECIMAL(10, 0)")
+                self.assertIs(col.meta_get("nonnull"), expected)
+                self.assertIs(col.type.args.get("nullable"), False if expected else None)
+                field_type = query.selects[1].type.expressions[0].kind
+                self.assertIs(field_type.args.get("nullable"), False if expected else None)
         self.assertIs(nonnull.args.get("nullable"), False)
 
-        query = annotate_types(
-            parse_one("SELECT q.v FROM (SELECT NULLIF(t.i, t.j) AS v FROM t) AS q"),
-            schema={"t": dict.fromkeys(("i", "j"), exp.DataType.build("INT", nullable=False))},
-        )
-        self.assertIsNone(query.selects[0].meta_get("nonnull"))
-
     def test_simplify_outer_join(self):
+        struct = exp.DataType.build("STRUCT<flag BOOLEAN>", nullable=False)
+        struct.expressions[0].kind.set("nullable", False)
         schema = {
             t: {
                 "k": exp.DataType.build("INT", nullable=False),
                 "flag": exp.DataType.build("BOOLEAN", nullable=False),
                 "v": exp.DataType.build("DECIMAL(10, 0)", nullable=False),
+                "s": struct,
             }
             for t in ("l", "r")
         }
@@ -5882,7 +5880,8 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             for table, rows in (("l", "(1, TRUE), (2, FALSE)"), ("r", "(1, TRUE), (3, FALSE)")):
                 conn.execute(
                     f"CREATE TABLE {table} (k INT NOT NULL, flag BOOLEAN NOT NULL, "
-                    "v DECIMAL(10, 0) NOT NULL DEFAULT 1)"
+                    "v DECIMAL(10, 0) NOT NULL DEFAULT 1, "
+                    "s STRUCT(flag BOOLEAN) NOT NULL DEFAULT {'flag': TRUE})"
                 )
                 conn.execute(f"INSERT INTO {table} (k, flag) VALUES {rows}")
 
@@ -5896,6 +5895,13 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
                 "SELECT q.flag FROM q WHERE q.flag OR NOT q.flag",
                 "SELECT q.v = 2 AND q.v <> 2 FROM "
                 "(SELECT l.v + r.v AS v FROM l LEFT JOIN r USING (k) LIMIT 10) AS q",
+                "SELECT q.flag FROM (SELECT r.s.flag AS flag FROM l LEFT JOIN r USING (k) LIMIT 10) q "
+                "WHERE q.flag OR NOT q.flag",
+                "SELECT q.v = 1 AND q.v <> 1 FROM (SELECT ARRAY[l.k][2] AS v FROM l LIMIT 10) q",
+                "SELECT q.v = 1 AND q.v <> 1 FROM (SELECT (SELECT l.k FROM l WHERE FALSE) AS v "
+                "UNION ALL SELECT l.k AS v FROM l) q",
+                "SELECT q.v = 1 AND q.v <> 1 FROM (SELECT l.v FROM l UNION ALL "
+                "SELECT r.v FROM l LEFT JOIN r USING (k)) q",
             ):
                 with self.subTest(sql=sql):
                     optimized = optimizer.optimize(

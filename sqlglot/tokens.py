@@ -169,6 +169,7 @@ class Tokenizer(_TokenizerBase):
     BIT_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
     BYTE_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
     HEX_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
+    HEX_STRING_WHITESPACE: t.ClassVar[re.Pattern[str] | None] = None
     NATIONAL_RAW_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
     RAW_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
     HEREDOC_STRINGS: t.ClassVar[list[str | tuple[str, str]]] = []
@@ -605,6 +606,7 @@ class Tokenizer(_TokenizerBase):
             tokens_preceding_hint=self.TOKENS_PRECEDING_HINT,
             has_bit_strings=bool(self.BIT_STRINGS),
             has_hex_strings=bool(self.HEX_STRINGS),
+            hex_string_whitespace=self.HEX_STRING_WHITESPACE,
             numeric_literals=self.NUMERIC_LITERALS,
             var_single_tokens=self.VAR_SINGLE_TOKENS,
             string_escapes_allowed_in_raw_strings=self.STRING_ESCAPES_ALLOWED_IN_RAW_STRINGS,

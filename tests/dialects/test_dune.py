@@ -30,7 +30,7 @@ class TestDune(Validator):
                     },
                     write={
                         "dune": f"SELECT 0x{hex_literal}",
-                        "postgres": f"SELECT x'{hex_literal}'",
+                        "postgres": f"SELECT DECODE('{hex_literal}', 'hex')",
                         "trino": f"SELECT x'{hex_literal}'",
                     },
                 )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from sqlglot import expressions as exp
 from sqlglot.dialects.presto import Presto
 from sqlglot.generators.trino import TrinoGenerator
@@ -20,6 +22,8 @@ class Trino(Presto):
         return self.integer_type_for_value(value)
 
     class Tokenizer(Presto.Tokenizer):
+        # Trino ignores Unicode White_Space. Python's \s also includes U+001C through U+001F.
+        HEX_STRING_WHITESPACE = re.compile(r"[^\S\x1c-\x1f]+")
         COMMANDS = Presto.Tokenizer.COMMANDS - {TokenType.EXECUTE}
         KEYWORDS = {
             **Presto.Tokenizer.KEYWORDS,

@@ -453,14 +453,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
     exp.Dot: {"annotator": lambda self, e: self._annotate_dot(e)},
     exp.Explode: {"annotator": lambda self, e: self._annotate_explode(e)},
     exp.Extract: {"annotator": lambda self, e: self._annotate_extract(e)},
-    exp.HexString: {
-        "annotator": lambda self, e: self._set_type(
-            e,
-            exp.DType.VARCHAR
-            if e.args.get("is_character")
-            else (exp.DType.BIGINT if e.args.get("is_integer") else exp.DType.BINARY),
-        )
-    },
+    exp.HexString: {"annotator": lambda self, e: self._set_type(e, e.literal_type)},
     exp.GenerateSeries: {
         "annotator": lambda self, e: self._annotate_by_args(e, "start", "end", "step", array=True)
     },

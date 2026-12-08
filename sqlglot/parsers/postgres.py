@@ -16,7 +16,7 @@ from sqlglot.dialects.dialect import (
 )
 from sqlglot.helper import is_int, seq_get
 from sqlglot.parser import IsPredicatePrecedence, binary_range_parser
-from sqlglot.tokens import TokenType
+from sqlglot.tokens import Token, TokenType
 
 if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import Dialect
@@ -283,6 +283,11 @@ class PostgresParser(parser.Parser):
     }
 
     ARG_MODE_TOKENS: t.ClassVar = {TokenType.IN, TokenType.OUT, TokenType.INOUT, TokenType.VARIADIC}
+
+    def _parse_hex_string(self, token: Token) -> exp.Expr:
+        if self.sql.startswith(("0x", "0X"), token.start):
+            return self.expression(exp.Literal.number(int(self._find_sql(token, token), 16)), token)
+        return self.expression(exp.HexString(this=token.text, is_bit=True), token)
 
     def _parse_parameter_mode(self) -> TokenType | None:
         """

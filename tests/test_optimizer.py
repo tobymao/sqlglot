@@ -5887,7 +5887,8 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
 
             for sql in (
                 "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR NOT r.flag",
-                "SELECT q.flag FROM (l LEFT JOIN r USING (k)) AS q WHERE q.flag OR NOT q.flag",
+                "SELECT q.flag FROM (SELECT * FROM l LEFT JOIN r USING (k)) AS q "
+                "WHERE q.flag OR NOT q.flag",
                 "SELECT r.k FROM l RIGHT JOIN r USING (k) WHERE l.flag OR NOT l.flag",
                 "SELECT l.k FROM l FULL JOIN r USING (k) WHERE r.flag OR NOT r.flag",
                 "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR (NOT r.flag AND l.k = 2)",

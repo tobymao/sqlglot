@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer.helpers import has_match_recognize, projection_has_aggregate
+from sqlglot.optimizer.helpers import projection_has_aggregate
 from sqlglot.optimizer.normalize import normalized
 from sqlglot.optimizer.scope import build_scope, find_in_scope, Scope
 from sqlglot.optimizer.simplify import simplify
@@ -42,13 +42,12 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
     unnest_requires_cross_join = isinstance(dialect, (Athena, Presto))
 
     if root:
-        scopes = list(root.traverse())
-        if has_match_recognize(scopes):
-            return expression
-
         scope_ref_count = root.ref_count()
 
-        for scope in reversed(scopes):
+        for scope in reversed(list(root.traverse())):
+            if scope.is_match_recognize:
+                continue
+
             select = scope.expression
             where: exp.Expr | None = select.args.get("where")
             joins: list[exp.Join] = select.args.get("joins") or []

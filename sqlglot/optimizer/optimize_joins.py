@@ -140,7 +140,7 @@ def _star_follows_join_order(select: exp.Expr, joins: list[exp.Join]) -> bool:
     # are joined. In a statement with a MATCH_RECOGNIZE whose output columns aren't all known,
     # the joins of such a SELECT are left in the written order, e.g.
     # SELECT * FROM x CROSS JOIN y JOIN t MATCH_RECOGNIZE (...) AS m ON x.a = m.a AND y.b = m.b
-    return bool(joins) and any(isinstance(e, exp.Star) for e in select.expressions)
+    return bool(joins) and select.is_star
 
 
 def other_table_names(join: exp.Join) -> set[str]:

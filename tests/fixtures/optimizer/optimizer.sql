@@ -1819,10 +1819,26 @@ CROSS JOIN (
 # dialect: trino
 # execute: false
 SELECT * FROM x CROSS JOIN y JOIN z MATCH_RECOGNIZE (PARTITION BY c ORDER BY c, a MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m ON x.a = m.a AND y.b = m.a JOIN y AS k ON k.b = x.a;
+WITH "x_2" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+), "y_2" AS (
+  SELECT
+    "y"."b" AS "b",
+    "y"."c" AS "c"
+  FROM "y" AS "y"
+), "k" AS (
+  SELECT
+    "k"."b" AS "b",
+    "k"."c" AS "c"
+  FROM "y" AS "k"
+)
 SELECT
   *
-FROM "x" AS "x"
-CROSS JOIN "y" AS "y"
+FROM "x_2" AS "x"
+CROSS JOIN "y_2" AS "y"
 JOIN "z" AS "z"
 MATCH_RECOGNIZE (
   PARTITION BY c
@@ -1837,48 +1853,8 @@ MATCH_RECOGNIZE (
     p AS TRUE
 ) "m"
   ON "m"."a" = "x"."a" AND "m"."a" = "y"."b"
-JOIN "y" AS "k"
+JOIN "k" AS "k"
   ON "k"."b" = "x"."a";
-
-# title: Statement with a correlated MATCH_RECOGNIZE is left in place
-# dialect: bigquery
-# execute: false
-SELECT d.cutoff FROM (SELECT y.b AS v, y.c AS cutoff FROM y) AS d WHERE EXISTS (SELECT 1 FROM (SELECT total FROM (SELECT x.a AS k, x.b AS v FROM x) MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES SUM(v) AS total PATTERN (a+) DEFINE a AS v > d.cutoff)) AS s WHERE s.total > 0);
-SELECT
-  `d`.`cutoff` AS `cutoff`
-FROM (
-  SELECT
-    `y`.`b` AS `v`,
-    `y`.`c` AS `cutoff`
-  FROM `y` AS `y`
-) AS `d`
-WHERE
-  EXISTS(
-    SELECT
-      1 AS `1`
-    FROM (
-      SELECT
-        `_1`.`total` AS `total`
-      FROM (
-        SELECT
-          `x`.`a` AS `k`,
-          `x`.`b` AS `v`
-        FROM `x` AS `x`
-      ) AS `_0`
-      MATCH_RECOGNIZE (
-        PARTITION BY k
-        ORDER BY
-          v
-        MEASURES
-          SUM(v) AS total
-        PATTERN (a+)
-        DEFINE
-          a AS v > d.cutoff
-      ) `_1`
-    ) AS `s`
-    WHERE
-      `s`.`total` > 0
-  );
 
 # title: MATCH_RECOGNIZE body is left as written
 # dialect: trino

@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.helper import name_sequence, seq_get
+from sqlglot.helper import name_sequence
 from sqlglot.optimizer.scope import Scope, find_all_in_scope, traverse_scope
 
 if t.TYPE_CHECKING:
@@ -14,9 +14,9 @@ def canonicalize_internal_names(expression: E) -> E:
     """
     Rewrite a query to a canonical structural form.
 
-    Preserves data-contract names (base-table names and columns, top-level output
-    aliases) and canonicalizes internal names (table aliases, CTE/subquery names,
-    internal column aliases) to sequential `_tN` / `_cN`. For set operations the
+    Preserves data-contract names (base-table names and columns, table-function columns,
+    top-level output aliases) and canonicalizes internal names (table aliases, CTE/subquery
+    names, internal column aliases) to sequential `_tN` / `_cN`. For set operations the
     top-level output is the leftmost leaf SELECT.
 
     Assumes the expression has already been processed by `qualify` (or equivalent),
@@ -65,6 +65,9 @@ def canonicalize_internal_names(expression: E) -> E:
 
     # Shared across UDTF sources so chained correlated UNNESTs get consistent names for their alias columns
     udtf_columns: dict[int, dict[str, str]] = {}
+
+    # Snapshot declarations before a correlated reference can rename them.
+    udtf_aliases: dict[int, set[str]] = {}
 
     for scope in traverse_scope(expression):
         scope_expr = scope.expression
@@ -149,17 +152,7 @@ def canonicalize_internal_names(expression: E) -> E:
 
             table_map[source_name] = (canon_t, ref_alias)
 
-            # UNNEST struct fields are physical columns (preserve); the element alias is not
-            struct_field_names: set[str] = set()
-            src = source.expression
-            if (
-                isinstance(src, exp.Unnest)
-                and src.expressions
-                and src.expressions[0].type
-                and (element_type := seq_get(src.expressions[0].type.expressions, 0))
-                and element_type.is_type(exp.DataType.Type.STRUCT)
-            ):
-                struct_field_names = {cd.name for cd in element_type.expressions}
+            declared_columns = udtf_aliases.get(id(source.expression))
 
             for src_col in source_cols:
                 # BigQuery whole-row struct ref (`SELECT t FROM t`): the identifier
@@ -169,7 +162,11 @@ def canonicalize_internal_names(expression: E) -> E:
                     continue
 
                 old_name = src_col.name
-                preserve_col = is_base_source or old_name in struct_field_names
+                preserve_col = is_base_source or (
+                    declared_columns is not None
+                    and old_name not in declared_columns
+                    and old_name not in child_output
+                )
                 canon_col = name_map.get(old_name)
 
                 if canon_col is None:
@@ -180,9 +177,7 @@ def canonicalize_internal_names(expression: E) -> E:
 
                     name_map[old_name] = canon_col
 
-                # Base-table and UNNEST struct-field column refs name physical columns => preserve
-                # verbatim (including quote state). Scope-sourced refs are internal handles pointing
-                # at CTE/subquery aliases (injected unquoted via exp.to_identifier), so _canon them.
+                # Preserve the spelling and quote state of source-defined column names.
                 if not preserve_col:
                     _canon(src_col.this, canon_col)
 
@@ -281,8 +276,11 @@ def canonicalize_internal_names(expression: E) -> E:
                 right_out = scope_outputs.get(id(scope.set_operation_scopes[1].expression), {})
                 for k, v in right_out.items():
                     output_map.setdefault(k, v)
-        elif scope.is_udtf and scope.subquery_scopes:
-            output_map = scope_outputs.get(id(scope.subquery_scopes[0].expression), {}).copy()
+        elif isinstance(scope_expr, exp.UDTF):
+            # UNNEST.selects includes the offset. An implicit offset has no declaration in the tree.
+            udtf_aliases[id(scope_expr)] = {col.name for col in scope_expr.selects if col.parent}
+            if isinstance(scope_expr, exp.Lateral) and isinstance(scope_expr.this, exp.Subquery):
+                output_map = scope_outputs.get(id(scope_expr.this.unnest()), {}).copy()
 
         scope_outputs[id(scope_expr)] = output_map
 

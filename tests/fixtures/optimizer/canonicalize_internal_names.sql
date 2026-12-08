@@ -294,6 +294,31 @@ SELECT `_t0` AS `t` FROM `c`.`db`.`t` AS `_t0`;
 SELECT * FROM generate_series(1, 10) AS g(n);
 SELECT "_t0"."n" AS "n" FROM GENERATE_SERIES(1, 10) AS "_t0"("n");
 
+# title: FLATTEN defines its output columns
+# dialect: snowflake
+SELECT f.index, f.value FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[3,5]'))) AS f;
+SELECT "_t0"."INDEX" AS "INDEX", "_t0"."VALUE" AS "VALUE" FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[3,5]'))) AS "_t0";
+
+# title: a scalar input alias matching a FLATTEN column is scoped to the input
+# dialect: snowflake
+SELECT f.value AS o FROM TABLE(FLATTEN(INPUT => (SELECT PARSE_JSON('[3,5]') AS value))) AS f;
+SELECT "_t0"."VALUE" AS "O" FROM TABLE(FLATTEN(INPUT => (SELECT PARSE_JSON('[3,5]') AS "_c0"))) AS "_t0";
+
+# title: lateral POSEXPLODE exposes its default columns
+# dialect: databricks
+SELECT p.pos, p.col FROM LATERAL POSEXPLODE(ARRAY(3, 5)) AS p;
+SELECT `_t0`.`pos` AS `pos`, `_t0`.`col` AS `col` FROM LATERAL POSEXPLODE(ARRAY(3, 5)) AS `_t0`;
+
+# title: lateral POSEXPLODE with an explicit column alias list
+# dialect: databricks
+SELECT p.x AS o FROM LATERAL POSEXPLODE(ARRAY(3, 5)) AS p(i, x);
+SELECT `_t0`.`_c0` AS `o` FROM LATERAL POSEXPLODE(ARRAY(3, 5)) AS `_t0`(`i`, `_c0`);
+
+# title: UNNEST with only an offset alias
+# dialect: bigquery
+SELECT idx AS o FROM UNNEST([3, 5]) WITH OFFSET AS idx;
+SELECT `_c0` AS `o` FROM UNNEST([3, 5]) WITH OFFSET AS `_c0`;
+
 # title: pivot with user alias, alias is canonicalized but output column names (from IN literals) are preserved
 # dialect: bigquery
 SELECT my_pivot.x FROM pvt PIVOT(SUM(v) FOR c IN ('x')) AS my_pivot;

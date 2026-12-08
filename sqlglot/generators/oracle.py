@@ -63,6 +63,7 @@ class OracleGenerator(generator.Generator):
         exp.DType.NCHAR: "NCHAR",
         exp.DType.TEXT: "CLOB",
         exp.DType.TIMETZ: "TIME",
+        exp.DType.TIMESTAMPLTZ: "TIMESTAMP",
         exp.DType.TIMESTAMPNTZ: "TIMESTAMP",
         exp.DType.TIMESTAMPTZ: "TIMESTAMP",
         exp.DType.BINARY: "BLOB",
@@ -130,6 +131,12 @@ class OracleGenerator(generator.Generator):
         exp.PhysicalProperty: exp.Properties.Location.POST_SCHEMA,
         exp.StorageProperty: exp.Properties.Location.POST_SCHEMA,
     }
+
+    def datatype_sql(self, expression: exp.DataType) -> str:
+        sql = super().datatype_sql(expression)
+        if expression.this == exp.DType.TIMESTAMPLTZ:
+            return f"{sql} WITH LOCAL TIME ZONE"
+        return sql
 
     def variance_sql(self, expression: exp.Variance, window: exp.Window | None = None) -> str:
         if expression.args.get("single_value_returns_zero"):

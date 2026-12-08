@@ -230,6 +230,15 @@ class TestOracle(Validator):
                 ),
             )
 
+    def test_timestamp_with_local_time_zone(self):
+        self.validate_identity("CAST(NULL AS TIMESTAMP WITH LOCAL TIME ZONE)")
+        with_precision = "CAST(NULL AS TIMESTAMP(3) WITH LOCAL TIME ZONE)"
+        self.validate_all(
+            with_precision,
+            read={"snowflake": "CAST(NULL AS TIMESTAMP_LTZ(3))"},
+            write={"oracle": with_precision},
+        )
+
     def test_oracle(self):
         self.validate_identity("SELECT top, x FROM t")
         self.validate_identity("SELECT TOP(5), x FROM t")

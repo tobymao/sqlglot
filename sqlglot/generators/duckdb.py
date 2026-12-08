@@ -2451,9 +2451,13 @@ class DuckDBGenerator(generator.Generator):
         if expression.is_type(exp.DType.ARRAY):
             return f"{self.expressions(expression, flat=True)}[{self.expressions(expression, key='values', flat=True)}]"
 
-        # Modifiers are not supported for TIME, [TIME | TIMESTAMP] WITH TIME ZONE
+        # DuckDB rejects precision on these temporal types and T-SQL's MAX length modifier.
         if expression.is_type(
             exp.DType.TIME, exp.DType.TIMETZ, exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ
+        ) or (
+            expression.this in (exp.DType.VARCHAR, exp.DType.NVARCHAR, exp.DType.VARBINARY)
+            and expression.expressions
+            and expression.expressions[0].name == "MAX"
         ):
             expression.set("expressions", None)
 

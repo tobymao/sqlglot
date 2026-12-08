@@ -3223,6 +3223,12 @@ class TestDuckDB(Validator):
         )
 
         self.validate_all(
+            "SELECT CAST('a' AS TEXT), CAST('b' AS TEXT), CAST('c' AS BLOB)",
+            read={
+                "tsql": "SELECT CAST('a' AS VARCHAR(MAX)), CAST('b' AS NVARCHAR(max)), CAST('c' AS VARBINARY(MAX))",
+            },
+        )
+        self.validate_all(
             "CAST(x AS TIME)",
             read={
                 "duckdb": "CAST(x AS TIME)",

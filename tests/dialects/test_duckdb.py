@@ -4361,3 +4361,9 @@ class TestDuckDB(Validator):
         match = expression.args["joins"][0].this
         self.assertIsInstance(match, exp.MatchRecognize)
         self.assertEqual(match.this.name, "a")
+
+        self.validate_identity("SELECT match_recognize FROM t WHERE match_recognize > 0")
+        self.validate_identity("SELECT 1 match_recognize", "SELECT 1 AS match_recognize")
+        self.validate_identity(
+            "WITH match_recognize AS (SELECT 1 AS a) SELECT a FROM match_recognize"
+        )

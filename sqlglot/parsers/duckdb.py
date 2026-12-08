@@ -128,6 +128,9 @@ class DuckDBParser(parser.Parser):
 
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
 
+    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {TokenType.MATCH_RECOGNIZE}
+    ALIAS_TOKENS = ID_VAR_TOKENS
+
     MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
     PIVOT_COLUMN_NAMING = "agg_name_if_aliased_or_multiple"
 

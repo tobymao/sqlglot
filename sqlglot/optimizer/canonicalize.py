@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import is_date_unit, is_iso_date, is_iso_datetime
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import in_match_recognize_body
+from sqlglot.optimizer.helpers import is_match_recognize_body_part
 
 
 def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
@@ -23,7 +23,9 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
     _dialect = Dialect.get_or_raise(dialect)
 
     def _canonicalize(expression: exp.Expr) -> exp.Expr:
-        if not isinstance(expression, _CANONICALIZE_TYPES) or in_match_recognize_body(expression):
+        if not isinstance(expression, _CANONICALIZE_TYPES):
+            return expression
+        if is_match_recognize_body_part(expression):
             return expression
         expression = add_text_to_concat(expression)
         expression = replace_date_funcs(expression, dialect=_dialect)
@@ -33,7 +35,9 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
         expression = remove_ascending_order(expression)
         return expression
 
-    return exp.replace_tree(expression, _canonicalize)
+    # The body of a MATCH_RECOGNIZE is left as written, e.g. ORDER BY ts ASC keeps its ASC.
+    # The walk doesn't go below a part of the body, and _canonicalize skips the part itself
+    return exp.replace_tree(expression, _canonicalize, prune=is_match_recognize_body_part)
 
 
 COERCIBLE_DATE_OPS = (

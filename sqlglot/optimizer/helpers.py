@@ -15,6 +15,17 @@ WINDOW_HAS_AGGREGATE = "window_has_aggregate"
 MATCH_RECOGNIZE_OUTER_ARGS = ("this", "alias", "sample", "joins")
 
 
+def is_match_recognize_body_part(node: exp.Expr) -> bool:
+    """
+    Whether `node` is one of the parts that make up the body of a MATCH_RECOGNIZE, e.g. a
+    PARTITION BY key, a measure or a DEFINE item, as opposed to its input relation or alias.
+    """
+    return (
+        isinstance(node.parent, exp.MatchRecognize)
+        and node.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
+    )
+
+
 def in_match_recognize_body(node: exp.Expr) -> bool:
     """
     Whether `node` is in the body of a MATCH_RECOGNIZE, which the optimizer leaves as written.
@@ -27,7 +38,7 @@ def in_match_recognize_body(node: exp.Expr) -> bool:
         node = parent
         parent = node.parent
 
-    return isinstance(parent, exp.MatchRecognize) and node.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
+    return is_match_recognize_body_part(node)
 
 
 def match_recognize_body_identifiers(match: exp.MatchRecognize) -> set[int]:

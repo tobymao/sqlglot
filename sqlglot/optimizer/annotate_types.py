@@ -401,8 +401,10 @@ class TypeAnnotator:
                     result.update(dict.fromkeys(alias_column_names, element_type))
             elif isinstance(expression, exp.Values):
                 # Like a set operation's, each VALUES column's type is coerced across all rows
-                column_types: list[exp.DataType | exp.DType] = [exp.DType.NULL] * len(values)
-                for row in expression.expressions:
+                column_types: list[exp.DataType | exp.DType] = [
+                    value.type or exp.DType.UNKNOWN for value in values
+                ]
+                for row in expression.expressions[1:]:
                     for i, value in enumerate(row.expressions[: len(column_types)]):
                         column_types[i] = self._maybe_coerce(
                             value.type or exp.DType.UNKNOWN, column_types[i]
@@ -691,36 +693,42 @@ class TypeAnnotator:
         type1: exp.DataType | exp.DType,
         type2: exp.DataType | exp.DType,
     ) -> exp.DataType | exp.DType:
-        """
-        Returns type2 if type1 can be coerced into it, otherwise type1.
-
-        If either type is parameterized (e.g. DECIMAL(18, 2) contains two parameters),
-        we assume type1 does not coerce into type2, so we also return it in this case.
-        """
-        if isinstance(type1, exp.DataType):
-            if type1.expressions or not isinstance(type1.this, exp.DType):
-                return type1
-            type1_value = type1.this
-        else:
-            type1_value = type1
-
-        if isinstance(type2, exp.DataType):
-            if type2.expressions or not isinstance(type2.this, exp.DType):
-                return type2
-            type2_value = type2.this
-        else:
-            type2_value = type2
-
-        # We propagate the UNKNOWN type upwards if found
-        if exp.DType.UNKNOWN in (type1_value, type2_value):
+        """Choose a common type, keeping the first parameterized type and combining nullability."""
+        left = type1.this if isinstance(type1, exp.DataType) else type1
+        right = type2.this if isinstance(type2, exp.DataType) else type2
+        result: exp.DataType | exp.DType
+        if isinstance(type1, exp.DataType) and (
+            type1.expressions or not isinstance(left, exp.DType)
+        ):
+            result = type1
+        elif isinstance(type2, exp.DataType) and (
+            type2.expressions or not isinstance(right, exp.DType)
+        ):
+            result = type2
+        elif exp.DType.UNKNOWN in (left, right):
             return exp.DType.UNKNOWN
+        elif left == exp.DType.NULL or (
+            right != exp.DType.NULL and right in self.coerces_to.get(left, ())
+        ):
+            result = right
+        else:
+            result = left
 
-        if type1_value == exp.DType.NULL:
-            return type2_value
-        if type2_value == exp.DType.NULL:
-            return type1_value
+        left_nullable = type1.args.get("nullable") if isinstance(type1, exp.DataType) else None
+        right_nullable = type2.args.get("nullable") if isinstance(type2, exp.DataType) else None
+        nullable: bool | None
+        if exp.DType.NULL in (left, right) or left_nullable is True or right_nullable is True:
+            nullable = True
+        else:
+            nullable = False if left_nullable is False and right_nullable is False else None
 
-        return type2_value if type2_value in self.coerces_to.get(type1_value, {}) else type1_value
+        if isinstance(result, exp.DataType):
+            if result.args.get("nullable") is not nullable:
+                result = result.copy()
+                result.set("nullable", nullable)
+        elif nullable is not None:
+            result = result.into_expr(nullable=nullable)
+        return result
 
     def _get_setop_column_types(
         self, expression: exp.SetOperation
@@ -989,6 +997,15 @@ class TypeAnnotator:
                 literal_type or non_literal_type or (exp.DType.NULL if array else exp.DType.UNKNOWN)
             )
 
+        # A computed result can be NULL even if all arguments are non-null, e.g. NULLIF.
+        # For arrays, result_type describes the elements.
+        if (
+            not array
+            and isinstance(result_type, exp.DataType)
+            and result_type.args.get("nullable") is False
+        ):
+            result_type = result_type.copy()
+            result_type.set("nullable", None)
         self._set_type(expression, result_type)
 
         if promote:

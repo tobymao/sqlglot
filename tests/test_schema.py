@@ -30,7 +30,9 @@ class TestSchema(unittest.TestCase):
         self.assertEqual(
             expression.selects[1].type, exp.DataType.build("ARRAY<REF(public.customer)>")
         )
-        self.assertEqual(expression.selects[2].type, datatype)
+        self.assertEqual(
+            expression.selects[2].type, exp.DataType.build("REF(public.customer)", nullable=True)
+        )
         self.assertEqual(expression.selects[3].type, exp.DataType.build('REF("public"."customer")'))
         # The target inside REF is type metadata, not another source in the query.
         self.assertEqual(set(build_scope(expression).sources), {"orders"})

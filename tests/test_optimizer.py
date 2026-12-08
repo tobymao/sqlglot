@@ -4112,7 +4112,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             ),
             (
                 "SELECT r FROM (SELECT 1 AS x UNION ALL BY NAME SELECT 'a' AS y) AS r",
-                "STRUCT<x INT, y VARCHAR>",
+                "STRUCT<x NULLABLE(INT), y NULLABLE(VARCHAR)>",
             ),
             (
                 "SELECT r FROM (SELECT 1 AS x UNION ALL "
@@ -5059,7 +5059,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         for left, right, expected_type in (
             ("SELECT 1::INT AS c", "SELECT 2::BIGINT AS c", "BIGINT"),
             ("SELECT 1::INT AS c", "SELECT 2::BIGDECIMAL AS c", "BIGDECIMAL"),
-            ("SELECT 1 AS c", "SELECT NULL AS c", "INT"),
+            ("SELECT 1 AS c", "SELECT NULL AS c", "NULLABLE(INT)"),
             ("SELECT FOO() AS c", "SELECT 1 AS c", "UNKNOWN"),
             ("SELECT FOO() AS c", "SELECT BAR() AS c", "UNKNOWN"),
         ):
@@ -5215,7 +5215,7 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
     def test_values_annotation(self):
         for first, second, expected_type in (
             ("1::INT", "2::BIGINT", "BIGINT"),
-            ("1", "NULL", "INT"),
+            ("1", "NULL", "NULLABLE(INT)"),
             ("1", "2.5", "DOUBLE"),
             ("FOO()", "1", "UNKNOWN"),
         ):
@@ -5841,18 +5841,50 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertIsNone(predicate.this.meta_get("nonnull"))
         self.assertIsNone(predicate.find(exp.Column).meta_get("nonnull"))
 
+    def test_coerced_nullability(self):
+        nonnull = exp.DataType.build("DECIMAL(10, 0)", nullable=False)
+        schema = {"t": {"a": nonnull, "b": exp.DataType.build("INT", nullable=True), "c": "INT"}}
+        for left, right, nullable in (
+            ("a", "a", False),
+            ("a", "b", True),
+            ("b", "a", True),
+            ("a", "c", None),
+            ("c", "a", None),
+        ):
+            with self.subTest(left=left, right=right):
+                query = annotate_types(
+                    parse_one(
+                        f"SELECT q.v FROM (SELECT t.{left} AS v FROM t "
+                        f"UNION ALL SELECT t.{right} AS v FROM t) AS q"
+                    ),
+                    schema=schema,
+                )
+                self.assertEqual(query.selects[0].type.sql("duckdb"), "DECIMAL(10, 0)")
+                self.assertIs(query.selects[0].type.args.get("nullable"), nullable)
+        self.assertIs(nonnull.args.get("nullable"), False)
+
+        query = annotate_types(
+            parse_one("SELECT q.v FROM (SELECT NULLIF(t.i, t.j) AS v FROM t) AS q"),
+            schema={"t": dict.fromkeys(("i", "j"), exp.DataType.build("INT", nullable=False))},
+        )
+        self.assertIsNone(query.selects[0].meta_get("nonnull"))
+
     def test_simplify_outer_join(self):
         schema = {
             t: {
                 "k": exp.DataType.build("INT", nullable=False),
                 "flag": exp.DataType.build("BOOLEAN", nullable=False),
+                "v": exp.DataType.build("DECIMAL(10, 0)", nullable=False),
             }
             for t in ("l", "r")
         }
         with duckdb.connect() as conn:
             for table, rows in (("l", "(1, TRUE), (2, FALSE)"), ("r", "(1, TRUE), (3, FALSE)")):
-                conn.execute(f"CREATE TABLE {table} (k INT NOT NULL, flag BOOLEAN NOT NULL)")
-                conn.execute(f"INSERT INTO {table} VALUES {rows}")
+                conn.execute(
+                    f"CREATE TABLE {table} (k INT NOT NULL, flag BOOLEAN NOT NULL, "
+                    "v DECIMAL(10, 0) NOT NULL DEFAULT 1)"
+                )
+                conn.execute(f"INSERT INTO {table} (k, flag) VALUES {rows}")
 
             for sql in (
                 "SELECT l.k FROM l LEFT JOIN r USING (k) WHERE r.flag OR NOT r.flag",
@@ -5862,6 +5894,8 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
                 "SELECT r.k = 1 AND r.k <> 1, r.k = 1 AND r.k + 1 = 0 FROM l LEFT JOIN r USING (k)",
                 "WITH q AS (SELECT r.flag FROM l LEFT JOIN r USING (k) LIMIT 10) "
                 "SELECT q.flag FROM q WHERE q.flag OR NOT q.flag",
+                "SELECT q.v = 2 AND q.v <> 2 FROM "
+                "(SELECT l.v + r.v AS v FROM l LEFT JOIN r USING (k) LIMIT 10) AS q",
             ):
                 with self.subTest(sql=sql):
                     optimized = optimizer.optimize(

@@ -10,18 +10,15 @@ from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, Usin
 from sqlglot.errors import OptimizeError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import (
-    is_implicit_group_by_all,
-    is_table_pseudocolumn,
-)
+from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
-    walk_in_rewrite_scope,
     Scope,
     build_scope,
     find_all_in_scope,
     find_in_scope,
     traverse_scope,
+    walk_in_rewrite_scope,
     walk_in_scope,
 )
 from sqlglot.optimizer.simplify import simplify_parens
@@ -95,13 +92,10 @@ def qualify_columns(
 
         _qualify_comprehensions(scope, resolver)
 
-        _pop_table_column_aliases(scope.ctes, scope.cte_sources)
-        _pop_table_column_aliases(scope.derived_tables, scope.sources)
+        _pop_table_column_aliases(scope.ctes)
+        _pop_table_column_aliases(scope.derived_tables)
 
-        retain_using = _must_retain_using(scope, resolver, expand_stars)
-        using_column_tables, using_columns = (
-            ({}, []) if retain_using else _expand_using(scope, resolver)
-        )
+        using_column_tables, using_columns = _expand_using(scope, resolver)
 
         if prepare_projection_aliases:
             if convert_dots_early:
@@ -129,7 +123,7 @@ def qualify_columns(
         # Refresh classification caches: a column just qualified in place may have been cached as external
         scope.clear_column_cache()
 
-        if is_select and expand_stars and not retain_using:
+        if is_select and expand_stars:
             _expand_stars(
                 scope,
                 resolver,
@@ -161,22 +155,13 @@ def qualify_columns(
     return expression
 
 
-def validate_qualify_columns(
-    expression: E, sql: str | None = None, schema: Schema | None = None
-) -> E:
+def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     """Raise an `OptimizeError` if any columns aren't qualified"""
     all_unqualified_columns = []
     for scope in traverse_scope(expression):
         if isinstance(scope.expression, exp.Select):
-            unqualified = scope.unqualified_columns
-            using_keys = scope.implicit_join_keys if unqualified else set()
-            resolver = Resolver(scope, ensure_schema(schema)) if using_keys else None
-            unqualified_columns = [
-                c
-                for c in unqualified
-                if not c.meta_get("implicit_source")
-                and not (resolver and resolver.binds_join_column(c, using_keys))
-            ]
+            # The output of a MATCH_RECOGNIZE without an alias has no name to be qualified with
+            unqualified_columns = [] if scope.implicit_sources else scope.unqualified_columns
 
             if scope.external_columns and not scope.is_correlated_subquery and not scope.pivots:
                 column = scope.external_columns[0]
@@ -234,9 +219,7 @@ def _separate_pseudocolumns(scope: Scope, dialect: Dialect) -> None:
         scope.clear_cache()
 
 
-def _pop_table_column_aliases(
-    derived_tables: Iterable[exp.Expr], sources: dict[str, exp.Table | Scope]
-) -> None:
+def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
     """
     Remove table column aliases.
 
@@ -246,66 +229,14 @@ def _pop_table_column_aliases(
         if isinstance(derived_table.parent, exp.With) and derived_table.parent.recursive:
             continue
         table_alias = derived_table.args.get("alias")
-        if table_alias and not (
-            derived_table.this.unnest().is_star
-            and isinstance(source := sources.get(derived_table.alias), Scope)
-            and source.has_implicit_outputs
-        ):
+        if table_alias:
             table_alias.set("columns", None)
 
 
-def _addressable_columns(columns: t.Sequence[str]) -> bool:
-    return bool(columns) and "*" not in columns and len(columns) == len(set(columns))
-
-
-def _must_retain_using(scope: Scope, resolver: Resolver, expand_stars: bool) -> bool:
-    if not isinstance(scope.expression, exp.Select):
-        return False
-    keys = scope.implicit_join_keys
-    if not keys:
-        return False
-
-    # Each grouped operand and each ON clause sees only the keys merged up to that join.
-    if any(
-        not join.alias_or_name
-        or join.parent is not scope.expression
-        or (
-            (on := join.args.get("on")) is not None
-            and any(
-                not c.table and (None in keys or c.name in keys)
-                for c in find_all_in_scope(on, exp.Column)
-            )
-        )
-        for join in scope.joins
-    ):
-        return True
-
-    # A retained star reads the native merged row, including its key order.
-    return scope.scans_all_subscope_columns and (
-        not expand_stars
-        or bool(scope.implicit_sources)
-        or bool(scope.pivots)
-        or any(
-            star.parent is not scope.expression or not star.is_leaf()
-            for selection in scope.expression.selects
-            for star in find_all_in_scope(selection, exp.Star)
-            if not isinstance(star.parent, exp.Count) or star.args.get("except_")
-        )
-        or any(
-            not _addressable_columns(resolver.get_source_columns(name, only_visible=True))
-            for name in scope.selected_sources
-        )
-    )
-
-
 def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], list[str]]:
-    # Replacing USING with ON exposes both input keys. Only a query can restore the
-    # merged key in its projection; a relation such as a row pattern consumes it directly.
-    if scope.is_match_recognize or (
-        not isinstance(scope.expression, exp.Query)
-        and scope.parent
-        and scope.parent.is_match_recognize
-    ):
+    # A MATCH_RECOGNIZE reads the merged key of a USING join in its input, e.g.
+    # (x JOIN y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ...), so that join is kept
+    if scope.is_match_recognize:
         return {}, []
 
     columns = {}
@@ -315,7 +246,7 @@ def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], l
             if column_name not in columns:
                 columns[column_name] = source_name
 
-    joins = scope.joins
+    joins = list(scope.find_all(exp.Join))
     if not joins or scope.implicit_sources:
         return {}, []
 
@@ -821,13 +752,6 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
-            if (
-                expression.is_star
-                and scope.has_implicit_outputs
-                and any(s.is_star for s in expression.selects[: int(node.this)])
-            ):
-                new_nodes.append(node)
-                continue
             select = _select_by_pos(expression, node)
 
             if alias_names is not None:
@@ -926,7 +850,14 @@ def _convert_columns_to_dots(
     """
     converted = False
     scope_sources = scope.selected_sources
-    inherited_sources = scope.inherited_sources if "" in scope_sources else {}
+    # After a MATCH_RECOGNIZE without an alias, the name of its input still qualifies columns,
+    # e.g. Databricks SELECT t.k FROM (t MATCH_RECOGNIZE (...)) JOIN u ON TRUE
+    input_names = {
+        name
+        for source in scope.implicit_sources
+        for name in source.selected_sources
+        if name and name not in scope_sources
+    }
     semi_or_anti_join_tables = scope.semi_or_anti_join_tables
     alias_roots = (
         resolver.select_aliases.difference(scope_sources, semi_or_anti_join_tables)
@@ -944,7 +875,7 @@ def _convert_columns_to_dots(
 
         column_table: str | exp.Identifier | None = column.table
         is_star = isinstance(column.this, exp.Star)
-        if column_table in inherited_sources:
+        if column_table in input_names:
             continue
         dot_parts = column.meta.pop("dot_parts", [])
         if (
@@ -1218,25 +1149,9 @@ def _qualify_columns(
 ) -> None:
     """Disambiguate columns, ensuring each column specifies a source"""
     table_pseudocolumns = resolver.dialect.TABLE_PSEUDOCOLUMNS
-    inherited_sources = scope.inherited_sources
-    using_keys = scope.implicit_join_keys
     for column in scope.columns:
         column_table = column.table
         column_name = column.name
-
-        if column.meta_get("implicit_source"):
-            column.meta.pop("implicit_source")
-        if using_keys and not column_table and resolver.binds_join_column(column, using_keys):
-            continue
-        if inherited_source := inherited_sources.get(column_table):
-            inherited = resolver.inherited_columns(inherited_source, column_table)
-            if (
-                not allow_partial_qualification
-                and "*" not in inherited
-                and column_name not in inherited
-            ):
-                raise OptimizeError(f"Unknown column: {column_name}")
-            continue
 
         if column_table and column_table in scope.sources:
             column_source = scope.sources[column_table]
@@ -1296,8 +1211,6 @@ def _qualify_columns(
 
             if table:
                 column.set("table", table)
-            elif resolver.binds_implicit_column(column_name):
-                column.meta["implicit_source"] = True
             elif (
                 is_table_pseudocolumn(column, table_pseudocolumns)
                 and "*" not in resolver.all_columns
@@ -1437,13 +1350,8 @@ def _expand_stars(
         return
 
     if scope.implicit_sources:
-        if (
-            scope.parent
-            and (bound := resolver.match_recognize_input_projections(scope)) is not None
-        ):
-            scope_expression.set("expressions", bound)
-        # Input-qualified stars and bare stars expose different columns here. The remaining
-        # projections retain their engine-defined width and names.
+        # After a MATCH_RECOGNIZE without an alias, a star qualified with the name of its input
+        # selects part of the output, e.g. Databricks SELECT t.* FROM t MATCH_RECOGNIZE (...)
         return
 
     for expression in scope_expression.selects:
@@ -1549,7 +1457,7 @@ def _expand_stars(
             # If a source exposes duplicate output names (e.g. a derived table re-exposing
             # colliding star-expanded columns), expanding this star would produce ambiguous
             # projections, so we leave it unexpanded.
-            if not _addressable_columns(columns):
+            if not columns or "*" in columns or len(columns) != len(set(columns)):
                 return
 
             table_id = id(table)
@@ -1560,11 +1468,6 @@ def _expand_stars(
             # Preserve case-sensitivity of quoted source columns when expanding stars,
             # so the generated alias isn't folded by dialect normalization
             source_expression = source.expression if isinstance(source, Scope) else None
-            source_alias = (
-                source.expression.args.get("alias")
-                if isinstance(source, Scope) and source.has_implicit_outputs
-                else None
-            )
             quoted_columns = (
                 {
                     s.output_name
@@ -1623,19 +1526,10 @@ def _expand_stars(
                 else:
                     quoted = name in quoted_columns or (
                         # if it has characters that the dialect would have changed, infer that it was quoted.
-                        isinstance(source, exp.Table) and dialect.case_sensitive(name)
+                        (isinstance(source, exp.Table) or source.is_match_recognize)
+                        and dialect.case_sensitive(name)
                     )
-                    selection = exp.column(
-                        name,
-                        table=source_alias.this
-                        if source_alias and source_alias.name == table
-                        else table,
-                        quoted=quoted,
-                    )
-
-                    if source_alias:
-                        # Source-defined names like "A.B" require quotes when referenced.
-                        dialect.quote_identifier(selection.this, identify=False)
+                    selection = exp.column(name, table=table, quoted=quoted)
 
                 selection = replaced_columns.get(name) or selection
                 if alias_ := renamed_columns.get(name):
@@ -1768,27 +1662,12 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
         return
 
     new_selections = []
-    implicit = scope.implicit_sources
 
     for i, (selection, aliased_column) in enumerate(
-        itertools.zip_longest(
-            expression.selects,
-            () if expression.is_star and scope.has_implicit_outputs else scope.outer_columns,
-        )
+        itertools.zip_longest(expression.selects, scope.outer_columns)
     ):
         if selection is None or isinstance(selection, exp.QueryTransform):
             break
-
-        if implicit and not aliased_column and not selection.alias:
-            if not isinstance(selection, (exp.Column, exp.Aliases)) and not selection.is_star:
-                # The engine derives this output name from the expression, e.g. Databricks
-                # exposes (k + 1) for t.k + 1. Renaming or folding it changes the schema.
-                selection.meta["implicit_output_name"] = True
-                new_selections.append(selection)
-                continue
-            if not scope.parent:
-                new_selections.append(selection)
-                continue
 
         if isinstance(selection, exp.Subquery):
             if not selection.output_name:

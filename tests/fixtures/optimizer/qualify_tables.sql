@@ -375,18 +375,3 @@ SELECT * FROM c.db.y AS _0 CROSS JOIN c.db.x AS x MATCH_RECOGNIZE (PARTITION BY 
 # canonicalize_table_aliases: true
 SELECT m.total, t.c FROM x AS s MATCH_RECOGNIZE (PARTITION BY s.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m JOIN y AS t ON m.a = t.b;
 SELECT m.total, t.c FROM c.db.x AS s MATCH_RECOGNIZE (PARTITION BY s.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m JOIN c.db.y AS t ON m.a = t.b;
-
-# title: Alias generated for a MATCH_RECOGNIZE is not one that qualifies a column
-# dialect: trino
-SELECT (SELECT COUNT(*) FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) WHERE _0.b < total) AS seen FROM y AS _0;
-SELECT (SELECT COUNT(*) FROM c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0_2 WHERE _0.b < total) AS seen FROM c.db.y AS _0;
-
-# title: Alias generated for a MATCH_RECOGNIZE is not one that qualifies a star in a subquery
-# dialect: bigquery
-SELECT (SELECT (SELECT AS STRUCT _0.*) FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0)) AS s FROM y AS _0;
-SELECT (SELECT (SELECT AS STRUCT _0.*) FROM c.db.x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0_2) AS s FROM c.db.y AS _0;
-
-# title: A generated MATCH_RECOGNIZE alias preserves an outer BigQuery range variable
-# dialect: bigquery
-SELECT (SELECT TO_JSON_STRING(STRUCT(_0 AS r, _0_2 AS c)) FROM x MATCH_RECOGNIZE (ORDER BY b MEASURES SUM(b) AS total PATTERN (p) DEFINE p AS TRUE)) AS s FROM (SELECT c AS _0_2 FROM y) AS _0;
-SELECT (SELECT TO_JSON_STRING(STRUCT(_0 AS r, _0_2 AS c)) FROM c.db.x AS x MATCH_RECOGNIZE (ORDER BY b MEASURES SUM(b) AS total PATTERN (p) DEFINE p AS TRUE) _0_3) AS s FROM (SELECT c AS _0_2 FROM c.db.y AS y) AS _0;

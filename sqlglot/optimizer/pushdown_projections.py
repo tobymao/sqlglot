@@ -118,7 +118,6 @@ def projection_reachability(
         raise OptimizeError("projection_reachability requires a query")
 
     scopes = traverse_scope(expression)
-
     if not scopes:
         if whole_query:
             return ProjectionReachability(
@@ -262,30 +261,23 @@ def projection_reachability(
             if query.kind or query.side or (by_name and scope.outer_columns):
                 keep_all = True
 
-            if scope.has_implicit_outputs:
-                for branch in (left, right):
-                    scope_node.dependencies.extend(output_nodes[branch])
-                keep_all = True
-            else:
-                if not by_name and len(output_nodes[left]) != len(output_nodes[right]):
-                    raise OptimizeError(
-                        f"Invalid set operation due to column mismatch: {query.sql()}."
-                    )
+            if not by_name and len(output_nodes[left]) != len(output_nodes[right]):
+                raise OptimizeError(f"Invalid set operation due to column mismatch: {query.sql()}.")
 
-                # Match outputs by name for BY NAME, otherwise by position. A retained output
-                # requires its matching branch outputs. Reverse edges propagate columns required
-                # within a branch (e.g. by ORDER BY) back to the set operation and matching outputs
-                # in the other branch, preserving the combined schema.
-                for branch in (left, right):
-                    for i, output_node in enumerate(output_nodes[branch]):
-                        targets = (
-                            outputs_by_name[scope].get(output_names[branch][i], [])
-                            if by_name
-                            else [outputs[i]]
-                        )
-                        for output in targets:
-                            output.dependencies.append(output_node)
-                            output_node.dependencies.append(output)
+            # Match outputs by name for BY NAME, otherwise by position. A retained output
+            # requires its matching branch outputs. Reverse edges propagate columns required
+            # within a branch (e.g. by ORDER BY) back to the set operation and matching outputs
+            # in the other branch, preserving the combined schema.
+            for branch in (left, right):
+                for i, output_node in enumerate(output_nodes[branch]):
+                    targets = (
+                        outputs_by_name[scope].get(output_names[branch][i], [])
+                        if by_name
+                        else [outputs[i]]
+                    )
+                    for output in targets:
+                        output.dependencies.append(output_node)
+                        output_node.dependencies.append(output)
 
         if keep_all:
             scope_node.dependencies.extend(outputs)
@@ -325,12 +317,7 @@ def projection_reachability(
                 if implicit_grouping and not aggregate and has_column:
                     has_grouping_key = True
 
-                if (
-                    id(selection) in ordinals
-                    or (implicit_grouping and not aggregate)
-                    or has_srf
-                    or selection.meta_get("implicit_output_name")
-                ):
+                if id(selection) in ordinals or (implicit_grouping and not aggregate) or has_srf:
                     scope_node.dependencies.append(output_node)
 
             is_agg[scope] = first_aggregate is not None
@@ -343,7 +330,6 @@ def projection_reachability(
                 for output_node in non_aggregates:
                     output_node.dependencies.append(first_aggregate)
 
-        using_keys = scope.implicit_join_keys
         for name, reference in scope.references:
             source = (
                 scopes_by_expression.get(id(reference))
@@ -366,15 +352,11 @@ def projection_reachability(
             if (
                 name in scope.semi_or_anti_join_tables
                 or scope.scans_all_subscope_columns
-                or None in using_keys
+                or scope.has_correlated_pattern
                 or scope.pivots
                 or isinstance(first, exp.QueryTransform)
             ):
                 scope_node.dependencies.extend(source_outputs)
-            elif using_keys:
-                for key, nodes in outputs_by_name[source].items():
-                    if key in using_keys:
-                        scope_node.dependencies.extend(nodes)
 
             # Column alias lists bind by position, so keep every projection they name.
             scope_node.dependencies.extend(source_outputs[: len(reference.alias_column_names)])

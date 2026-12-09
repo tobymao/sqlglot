@@ -1786,8 +1786,8 @@ WITH `t` AS (
   FROM `y` AS `y`
 )
 SELECT
-  `t`.`k`,
-  `u`.`j`
+  `t`.`k` AS `k`,
+  `u`.`j` AS `j`
 FROM (
   `t`
   MATCH_RECOGNIZE (
@@ -1898,3 +1898,34 @@ WHERE
     WHERE
       "n"."total" > "m"."b" + 2
   );
+
+# title: A correlated row pattern reads an outer CTE column
+# dialect: bigquery
+# execute: false
+WITH c AS (SELECT 1 AS k, 15 AS v) SELECT c.k, (SELECT SUM(m.n) FROM (SELECT 1 AS ts, 20 AS amt) AS t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > c.v) AS m) AS x FROM c;
+WITH `c` AS (
+  SELECT
+    1 AS `k`,
+    15 AS `v`
+), `t` AS (
+  SELECT
+    1 AS `ts`,
+    20 AS `amt`
+)
+SELECT
+  `c`.`k` AS `k`,
+  (
+    SELECT
+      SUM(`m`.`n`) AS `_col_0`
+    FROM `t` AS `t`
+    MATCH_RECOGNIZE (
+      ORDER BY
+        ts
+      MEASURES
+        COUNT(*) AS n
+      PATTERN (a+)
+      DEFINE
+        a AS amt > c.v
+    ) `m`
+  ) AS `x`
+FROM `c` AS `c`;

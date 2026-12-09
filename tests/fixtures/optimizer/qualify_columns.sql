@@ -2127,37 +2127,7 @@ WITH t AS (SELECT y.c AS z, y.b AS seq, y.b AS k, y.c AS v FROM y AS y) SELECT t
 # dialect: databricks
 # execute: false
 WITH t AS (SELECT a FROM x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT a FROM q;
-WITH t AS (SELECT x.a AS a FROM x AS x), q AS (SELECT t.a AS a FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT q.a AS a FROM q AS q;
-
-# title: Databricks SELECT star forwards an unaliased MATCH_RECOGNIZE input star
-# dialect: databricks
-# execute: false
-WITH t AS (SELECT a AS k, b AS seq, b AS v FROM x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k, seq MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE)), r AS (SELECT * FROM q) SELECT k, seq FROM r;
-WITH t AS (SELECT x.a AS k, x.b AS seq, x.b AS v FROM x AS x), q AS (SELECT t.k AS k, t.seq AS seq FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k, seq MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE)), r AS (SELECT q.k AS k, q.seq AS seq FROM q AS q) SELECT r.k AS k, r.seq AS seq FROM r AS r;
-
-# title: Databricks computed MATCH_RECOGNIZE projection survives UNION ALL
-# dialect: databricks
-# execute: false
-WITH q AS (SELECT x.*, x.a + 1 FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT 0 AS a, 0 AS inc UNION ALL SELECT * FROM q;
-WITH q AS (SELECT x.a AS a, x.a + 1 FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT 0 AS a, 0 AS inc UNION ALL SELECT * FROM q AS q;
-
-# title: Databricks ordinal reads a computed MATCH_RECOGNIZE projection
-# dialect: databricks
-# execute: false
-WITH q AS (SELECT x.*, x.a + 1 FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT a FROM (SELECT * FROM q ORDER BY 2 DESC LIMIT 1) AS s;
-WITH q AS (SELECT x.a AS a, x.a + 1 FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT s.a AS a FROM (SELECT * FROM q AS q ORDER BY 2 DESC LIMIT 1) AS s;
-
-# title: Databricks CTE aliases name a computed MATCH_RECOGNIZE projection
-# dialect: databricks
-# execute: false
-WITH q AS (SELECT x.*, x.a + 1 FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)), r(k, v) AS (SELECT * FROM q) SELECT v FROM r;
-WITH q AS (SELECT x.a AS a, x.a + 1 FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)), r(k, v) AS (SELECT * FROM q AS q) SELECT r.v AS v FROM r AS r;
-
-# title: Databricks positional aliases follow a multi-column MATCH_RECOGNIZE input star
-# dialect: databricks
-# execute: false
-WITH q(first_key, second_key, v) AS (SELECT x.*, x.a + 1 FROM x MATCH_RECOGNIZE (PARTITION BY a, b ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT v FROM q;
-WITH q AS (SELECT x.a AS first_key, x.b AS second_key, x.a + 1 AS v FROM x AS x MATCH_RECOGNIZE (PARTITION BY a, b ORDER BY b MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT q.v AS v FROM q AS q;
+WITH t AS (SELECT x.a AS a FROM x AS x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT q.a AS a FROM q AS q;
 
 # title: Databricks ALL ROWS PER MATCH star is kept over joined inputs that share column names
 # dialect: databricks

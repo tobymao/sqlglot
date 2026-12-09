@@ -6,7 +6,7 @@ import logging
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import while_changing
-from sqlglot.optimizer.scope import find_all_in_scope, is_rewrite_boundary, walk_in_rewrite_scope
+from sqlglot.optimizer.scope import find_all_in_scope, walk_in_rewrite_scope
 from sqlglot.optimizer.simplify import Simplifier, flatten
 
 logger = logging.getLogger("sqlglot")
@@ -36,7 +36,7 @@ def normalize(expression: exp.Expr, dnf: bool = False, max_distance: int = 128) 
     ):
         if isinstance(node, exp.Connector):
             # Distribution rewrites the entire predicate and can duplicate its operands.
-            if normalized(node, dnf=dnf) or any(is_rewrite_boundary(n) for n in node.walk()):
+            if normalized(node, dnf=dnf) or node.find(exp.MatchRecognize):
                 continue
             root = node is expression
             original = node.copy()

@@ -37,8 +37,10 @@ def eliminate_joins(expression: E) -> E:
         # If any columns in this scope aren't qualified, it's hard to determine if a join isn't used.
         # It's probably possible to infer this from the outputs of derived tables.
         # But for now, let's just skip this rule.
-        if scope.unqualified_columns or (
-            scope.scans_all_subscope_columns and scope.has_implicit_source
+        if (
+            scope.unqualified_columns
+            or scope.has_correlated_pattern
+            or (scope.scans_all_subscope_columns and scope.has_implicit_source)
         ):
             continue
 
@@ -76,7 +78,6 @@ def _should_eliminate_join(scope: Scope, join: exp.Join, alias: str) -> bool:
                 and _has_single_output_row(inner_source)
             )
         )
-        and not scope.reads_join_key_from(inner_source)
     )
 
 

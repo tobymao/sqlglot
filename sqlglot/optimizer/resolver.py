@@ -14,24 +14,6 @@ if t.TYPE_CHECKING:
     from collections.abc import Sequence, Mapping
 
 
-class _SourceColumns(t.NamedTuple):
-    names: t.Sequence[str]
-    # The first star standing for a variable number of positions. Other unnamed
-    # positions (such as a computed partition key) each occupy exactly one slot.
-    open_at: int | None = None
-
-    def aliased(self, aliases: t.Sequence[str]) -> _SourceColumns:
-        if not aliases:
-            return self
-        suffix = self.names[len(aliases) :]
-        if self.open_at is not None and len(aliases) > self.open_at:
-            return _SourceColumns([*aliases, "*", *suffix], len(aliases))
-        return _SourceColumns(
-            [alias or name for name, alias in itertools.zip_longest(self.names, aliases)],
-            self.open_at,
-        )
-
-
 class Resolver:
     """
     Helper for resolving columns.
@@ -47,7 +29,7 @@ class Resolver:
         self._source_nodes: dict[str, exp.Selectable] | None = None
         self._unambiguous_columns: Mapping[str, str] | None = None
         self._all_columns: set[str] | None = None
-        self._get_source_columns_cache: dict[tuple[str, bool], _SourceColumns] = {}
+        self._get_source_columns_cache: dict[tuple[str, bool], Sequence[str]] = {}
         self._column_type_from_scope_cache: dict[tuple[int, str], exp.DataType | None] = {}
         self._outer_resolvers: list[Resolver] | None = None
         self._select_aliases: set[str] | None = None
@@ -140,51 +122,6 @@ class Resolver:
                 self._outer_resolvers.append(Resolver(scope, self.schema))
         return self._outer_resolvers
 
-    def binds_join_column(self, column: exp.Column, keys: set[str | None]) -> bool:
-        """Can this unqualified name bind once in the row produced by the retained joins?"""
-        name = column.name
-        if not keys or (name not in keys and None not in keys):
-            return False
-
-        select = self.scope.expression
-        from_ = select.args.get("from_")
-        if not from_:
-            return False
-        context = column.find_ancestor(exp.Join, exp.Query)
-        visible: int | None = None
-
-        def occurrences(relation: exp.Expr) -> int | None:
-            nonlocal visible
-            if relation is select:
-                count = occurrences(from_.this)
-            elif isinstance(relation, exp.Subquery) and not relation.alias:
-                count = occurrences(relation.this)
-            elif relation.alias_or_name in self.scope.selected_sources:
-                names = self.get_source_columns(relation.alias_or_name)
-                count = names.count(name) if names and "*" not in names else None
-            else:
-                count = None
-
-            for join in relation.args.get("joins") or ():
-                right = occurrences(join.this)
-                combined = None if count is None or right is None else count + right
-                if join is context:
-                    visible = combined
-                if join.is_semi_or_anti_join:
-                    continue
-                if any(k.name == name for k in join.args.get("using") or ()):
-                    count = 1 if count in (1, None) and right in (1, None) else 0
-                elif join.method == "NATURAL" and count == right == 1:
-                    count = 1
-                else:
-                    count = combined
-            return count
-
-        count = occurrences(select)
-        if isinstance(context, exp.Join):
-            count = visible
-        return count is None or count == 1
-
     def _get_unknown_tvf_table(self, source_columns: dict[str, Sequence[str]]) -> str | None:
         if not self.has_unknown_sources or self.scope.can_be_correlated:
             return None
@@ -272,60 +209,12 @@ class Resolver:
 
     def get_source_columns(self, name: str, only_visible: bool = False) -> Sequence[str]:
         """Resolve the source columns for a given source `name`."""
-        return self._resolve_source_columns(name, only_visible).names
-
-    def _query_columns(self, scope: Scope) -> _SourceColumns:
-        # A positional set operation inherits its output schema from its first operand.
-        while scope.set_operation_scopes and scope.has_implicit_outputs:
-            op = scope.expression
-            if any(op.args.get(key) for key in ("by_name", "on", "side", "kind")):
-                break
-            scope = scope.set_operation_scopes[0]
-
-        query = scope.expression.assert_is(exp.Selectable)
-        if isinstance(query, exp.SetOperation):
-            names = self.get_source_columns_from_set_op(query)
-        elif isinstance(select := seq_get(query.selects, 0), exp.QueryTransform):
-            schema = select.args.get("schema")
-            return _SourceColumns(
-                [c.name for c in schema.expressions] if schema else ["key", "value"]
-            )
-        elif (
-            self.dialect.MATCH_RECOGNIZE_KEEPS_INPUT_NAMES
-            and isinstance(query, exp.Select)
-            and scope.implicit_sources
-        ):
-            names = []
-            open_at = None
-            for projection in self.match_recognize_input_projections(scope) or query.selects:
-                if projection.is_star and open_at is None:
-                    open_at = len(names)
-                if isinstance(projection, exp.Aliases):
-                    names.extend(alias.name for alias in projection.expressions)
-                elif isinstance(projection, (exp.Column, exp.Alias)):
-                    names.append(projection.output_name)
-                else:
-                    names.append("*")
-            return _SourceColumns(names, open_at)
-        else:
-            names = query.named_selects
-        open_at = (
-            names.index("*")
-            if query.is_star
-            and "*" in names
-            and (self.scope.is_match_recognize or scope.has_implicit_outputs)
-            else None
-        )
-        return _SourceColumns(names, open_at)
-
-    def _resolve_source_columns(self, name: str, only_visible: bool) -> _SourceColumns:
         cache_key = (name, only_visible)
         if cache_key not in self._get_source_columns_cache:
             if name not in self.scope.sources:
                 raise OptimizeError(f"Unknown table: {name}")
 
             source = self.scope.sources[name]
-            open_at: int | None = None
 
             # A pivoted CTE reference is stored as an exp.Table in the scope sources (see
             # _traverse_tables in scope.py), but the underlying CTE Scope still holds the
@@ -382,19 +271,19 @@ class Resolver:
                 ):
                     columns = source_expr.this.named_selects
             elif isinstance(source, Scope) and source.is_match_recognize:
-                if source.outer_columns and self.dialect.MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST:
-                    return _SourceColumns(source.outer_columns)
-                columns, open_at = self._get_match_recognize_columns(source, only_visible)
+                columns = self._get_match_recognize_columns(source, only_visible)
+            elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
+                columns = self.get_source_columns_from_set_op(source.expression)
             else:
-                columns, open_at = self._query_columns(source)
-            resolved = _SourceColumns(columns, open_at)
-            if (
-                isinstance(source, Scope)
-                and source.outer_columns
-                and source.expression.is_star
-                and source.has_implicit_outputs
-            ):
-                resolved = resolved.aliased(source.outer_columns)
+                selectable = source.expression.assert_is(exp.Selectable)
+                select = seq_get(selectable.selects, 0)
+
+                if isinstance(select, exp.QueryTransform):
+                    # https://spark.apache.org/docs/3.5.1/sql-ref-syntax-qry-select-transform.html
+                    schema = select.args.get("schema")
+                    columns = [c.name for c in schema.expressions] if schema else ["key", "value"]
+                else:
+                    columns = selectable.named_selects
 
             node, _ = self.scope.selected_sources.get(name) or (None, None)
             if node is None and name in self.scope.semi_or_anti_join_tables:
@@ -410,122 +299,80 @@ class Resolver:
             else:
                 column_aliases = []
 
-            self._get_source_columns_cache[cache_key] = resolved.aliased(column_aliases)
+            if column_aliases:
+                # If the source's columns are aliased, their aliases shadow the corresponding column names.
+                # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
+                columns = [
+                    alias or name
+                    for (name, alias) in itertools.zip_longest(columns, column_aliases)
+                ]
+
+            self._get_source_columns_cache[cache_key] = columns
 
         return self._get_source_columns_cache[cache_key]
 
-    def inherited_columns(self, source: Scope, qualifier: str) -> t.Sequence[str]:
-        """Columns individually addressable through an input qualifier of an anonymous relation."""
-        if source.expression.text("rows").startswith("ALL ROWS"):
-            return Resolver(source, self.schema).get_source_columns(qualifier) or ["*"]
-        if len(source.selected_sources) == 1:
-            return self._match_recognize_keys(source.expression)
-        # A computed or unqualified partition key over a join can have ambiguous provenance.
-        return ["*"]
-
-    def binds_implicit_column(self, name: str) -> bool:
-        """An anonymous relation's measure may be referenced without a writable qualifier."""
-        if "" not in self.scope.sources:
-            return False
-        if any(
-            qualifier and (name in columns or "*" in columns or not columns)
-            for qualifier, columns in self._get_all_source_columns().items()
-        ):
-            return False
-        candidates = 0
-        for source in self.scope.implicit_sources:
-            names, _ = self._get_match_recognize_columns(source, False)
-            candidates += names.count(name) or int("*" in names)
-        return candidates == 1
-
-    def match_recognize_input_projections(self, source: Scope) -> list[exp.Expr] | None:
-        """Expand plain Databricks input stars when their columns are known."""
-        if not source.expression.is_star:
-            return None
-        implicit = source.implicit_sources
-        if len(implicit) != 1 or len(implicit[0].selected_sources) != 1:
-            return None
-        match_scope = implicit[0]
-
-        input_name = next(iter(match_scope.selected_sources))
-        if input_name in source.selected_sources:
-            return None
-
-        keys = self._match_recognize_keys(match_scope.expression, input_star=True)
-        if not keys or "*" in keys or len(keys) != len(set(keys)):
-            return None
-
-        projections: list[exp.Expr] = []
-        for projection in source.expression.assert_is(exp.Selectable).selects:
-            if projection.is_star:
-                if not (
-                    isinstance(projection, exp.Column)
-                    and isinstance(projection.this, exp.Star)
-                    and projection.table == input_name
-                    and projection.this.is_leaf()
-                ):
-                    return None
-                for key in keys:
-                    column = projection.copy()
-                    column.set("this", exp.to_identifier(key))
-                    projections.append(column)
-            else:
-                projections.append(projection)
-        return projections
-
-    def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> _SourceColumns:
+    def _get_match_recognize_columns(self, source: Scope, only_visible: bool) -> list[str]:
         """
         The names of the columns that a MATCH_RECOGNIZE outputs, with `*` in place of each one
         that its text doesn't tell, e.g. `PARTITION BY k, k + 1 MEASURES SUM(v) AS total`
         gives `k, *, total`. The clause is left as written, so its names are normalized here.
         """
         match = source.expression
+        aliases = match.alias_column_names
+        if aliases and self.dialect.MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST:
+            return aliases
+
+        keys = [self._match_recognize_key_name(key) for key in match.args.get("partition_by") or []]
         measures = [
             self.dialect.normalize_identifier(measure.this.args["alias"].copy()).name
             for measure in match.args.get("measures") or []
         ]
 
         if not match.text("rows").startswith("ALL ROWS"):
-            return _SourceColumns([*self._match_recognize_keys(match), *measures])
+            return [*keys, *measures]
 
-        inputs: list[str | None] = []
-        # A USING or NATURAL input supplies one merged row. Concatenating its
-        # source columns would count the merged keys twice under positional aliases.
-        if source.pivots or not source.selected_sources or source.implicit_join_keys:
-            inputs.append(None)
+        # A USING or NATURAL join in the input outputs each of its keys once, so its columns
+        # aren't those of its sources put together, e.g. (d JOIN f USING (k)) MATCH_RECOGNIZE (...)
+        if (
+            source.pivots
+            or not source.selected_sources
+            or any(
+                join.args.get("using") or join.method == "NATURAL"
+                for join in source.find_all(exp.Join)
+            )
+        ):
+            inputs = ["*"]
         else:
             resolver = Resolver(source, self.schema)
-            for name in source.selected_sources:
-                child = resolver._resolve_source_columns(name, only_visible)
-                start = len(inputs)
-                inputs.extend(child.names or [None])
-                if child.open_at is not None:
-                    inputs[start + child.open_at] = None
+            inputs = [
+                column
+                for name in source.selected_sources
+                for column in resolver.get_source_columns(name, only_visible) or ["*"]
+            ]
 
         if self.dialect.MATCH_RECOGNIZE_ALL_ROWS_INPUT_COLUMNS_FIRST:
-            slots = [*inputs, *measures]
+            columns = [*inputs, *measures]
+            first_input = 0
         else:
-            # One key moves one input position, even when both sides of a join expose k.
-            keys = self._match_recognize_keys(match)
+            order = match.args.get("order")
+            for ordered in order.expressions if order else []:
+                if isinstance(ordered.this, exp.Column):
+                    keys.append(self._match_recognize_key_name(ordered.this))
+
+            # One key moves one input position, even when both sides of a join expose k
             for key in keys:
                 if key != "*" and key in inputs:
                     inputs.remove(key)
-            slots = [*keys, *measures, *inputs]
 
-        return _SourceColumns(
-            [s if s is not None else "*" for s in slots],
-            slots.index(None) if None in slots else None,
-        )
+            columns = [*keys, *measures, *inputs]
+            first_input = len(keys) + len(measures)
 
-    def _match_recognize_keys(self, match: exp.Expr, input_star: bool = False) -> list[str]:
-        keys = [self._match_recognize_key_name(key) for key in match.args.get("partition_by") or []]
-        if match.text("rows").startswith("ALL ROWS") and (order := match.args.get("order")):
-            for ordered in order.expressions:
-                if isinstance(ordered.this, exp.Column):
-                    name = self._match_recognize_key_name(ordered.this)
-                    if not input_star or name not in keys:
-                        keys.append(name)
-        return keys
+        # An alias list that reaches an input of unknown width names an unknown number of
+        # columns, e.g. m(a, b) over the columns `*, total` of a table without a schema
+        if "*" in inputs and len(aliases) > columns.index("*", first_input):
+            return [*aliases, "*", *columns[len(aliases) :]]
+
+        return columns
 
     def _match_recognize_key_name(self, key: exp.Expr) -> str:
         if not isinstance(key, exp.Column) or (
@@ -769,7 +616,7 @@ class Resolver:
                 result = col_type
         elif isinstance(source, Scope):
             if isinstance(source.expression, exp.Select):
-                for projection in source.expression.assert_is(exp.Selectable).selects:
+                for projection in source.expression.selects:
                     if projection.alias_or_name == column.name:
                         if projection.type and not projection.type.is_type(exp.DType.UNKNOWN):
                             result = projection.type

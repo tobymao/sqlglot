@@ -160,18 +160,10 @@ def qualify_tables(
                 if any(c.text("table") in input_names for c in (*scope.columns, *scope.stars)):
                     continue
 
-            taken_names = set(scope.sources)
-            for column in scope.expression.find_all(exp.Column, exp.TableColumn):
-                if qualifier := column.text("table"):
-                    taken_names.add(qualifier)
-                elif dialect.TABLES_REFERENCEABLE_AS_COLUMNS:
-                    # In BigQuery a generated alias can capture a bare outer name in TO_JSON_STRING(_0).
-                    taken_names.add(column.name)
-
             _set_alias(
                 match,
                 canonical_aliases,
-                target_alias=find_new_name(taken_names, next_alias_name()),
+                target_alias=find_new_name(scope.sources, next_alias_name()),
                 scope=scope,
             )
 

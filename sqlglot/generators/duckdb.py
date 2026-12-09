@@ -1650,6 +1650,7 @@ class DuckDBGenerator(generator.Generator):
     RENAME_TABLE_WITH_DB = False
     NVL2_SUPPORTED = False
     SEMI_ANTI_JOIN_WITH_SIDE = False
+    WRAP_JOINED_MATCH_RECOGNIZE = True
     CAST_TO_INT_ROUNDS = True
     SAFE_INT_DIVISION = True
     INT_DIV_OPERATOR: str | None = "//"
@@ -3370,13 +3371,6 @@ class DuckDBGenerator(generator.Generator):
         return super().interval_sql(expression)
 
     def join_sql(self, expression: exp.Join, join_op: str | None = None) -> str:
-        if isinstance(expression.this, exp.MatchRecognize) and any(
-            expression.args.get(key) for key in exp.Join.QUALIFIERS
-        ):
-            # A trailing MATCH_RECOGNIZE on an unparenthesized join consumes both inputs.
-            expression = expression.copy()
-            expression.set("this", exp.Subquery(this=expression.this))
-
         if expression.kind in ("MARK", "SINGLE") or (
             expression.side == "RIGHT" and expression.is_semi_or_anti_join
         ):

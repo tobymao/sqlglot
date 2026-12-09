@@ -78,13 +78,7 @@ def eliminate_subqueries(expression: E) -> E:
         recursive = with_.args.get("recursive")
         with_exprs: list[exp.CTE] = with_.expressions
         for cte in with_exprs:
-            cte_source = root.cte_sources.get(cte.alias)
-            if not (
-                cte.alias_column_names
-                and isinstance(cte_source, Scope)
-                and cte_source.has_implicit_outputs
-            ):
-                existing_ctes[cte.this] = cte.alias
+            existing_ctes[cte.this] = cte.alias
     new_ctes: list[exp.Expr] = []
 
     # We're adding more CTEs, but we want to maintain the DAG order.
@@ -128,8 +122,8 @@ def eliminate_subqueries(expression: E) -> E:
 def _eliminate(
     scope: Scope, existing_ctes: ExistingCTEsMapping, taken: TakenNameMapping
 ) -> exp.Expr | None:
-    # A retained positional alias list is part of the relation's output contract.
-    if scope.outer_columns and scope.has_implicit_outputs:
+    # A correlated MATCH_RECOGNIZE would lose the outer columns it reads if it moved to a CTE
+    if scope.has_correlated_pattern:
         return None
 
     if scope.is_derived_table:

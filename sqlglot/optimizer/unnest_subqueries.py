@@ -43,7 +43,11 @@ def unnest_subqueries(expression: E) -> E:
         parent = select.parent_select
         if not parent or (
             scope.parent
-            and (scope.parent.is_match_recognize or scope.parent.exposes_implicit_join_columns)
+            and (
+                scope.parent.is_match_recognize
+                or scope.parent.has_correlated_pattern
+                or scope.parent.exposes_implicit_join_columns
+            )
         ):
             continue
 

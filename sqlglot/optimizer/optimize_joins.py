@@ -88,14 +88,12 @@ def _reorderable_join_groups(
         joins = parent.args.get("joins") or []
         if not joins or not _is_reorderable(joins):
             continue
-        if isinstance(parent, exp.Select) and (
-            any(join.args.get("using") or join.method == "NATURAL" for join in joins)
-            or any(s.find(exp.Star) for s in parent.selects)
-        ):
+        if isinstance(parent, exp.Select) and any(isinstance(s, exp.Star) for s in parent.selects):
             if scopes is None:
                 scopes = {id(s.expression): s for s in traverse_scope(expression)}
             scope = scopes.get(id(parent))
-            if scope and (scope.exposes_implicit_join_columns or scope.implicit_join_keys):
+            # A star retained over a MATCH_RECOGNIZE outputs the sources in their written order
+            if scope and scope.exposes_implicit_join_columns:
                 continue
         yield parent, joins
 
@@ -104,19 +102,7 @@ def normalize(expression: E) -> E:
     """
     Remove INNER and OUTER from joins as they are optional.
     """
-    natural_joins = None
     for join in expression.find_all(exp.Join):
-        if join.method == "NATURAL":
-            if natural_joins is None:
-                natural_joins = {
-                    id(j)
-                    for s in traverse_scope(expression)
-                    if None in s.implicit_join_keys
-                    for j in s.joins
-                    if j.method == "NATURAL"
-                }
-            if id(join) in natural_joins:
-                continue
         if (
             join.kind in ("ASOF", "PASTE")
             or join.method in ("ASOF", "POSITIONAL")

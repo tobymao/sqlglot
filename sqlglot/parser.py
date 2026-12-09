@@ -1958,9 +1958,11 @@ class Parser:
     # path (x:y.z, e.g. Snowflake) or each colon extracts from the previous result (e.g. Databricks)
     COLON_CHAIN_IS_SINGLE_EXTRACT: t.ClassVar = True
 
-    # Whether or not a VALUES keyword needs to be followed by '(' to form a VALUES clause.
-    # If this is True and '(' is not found, the keyword will be treated as an identifier
+    # Whether or not a VALUES keyword needs to be followed by VALUES_CLAUSE_START_TOKENS, e.g. '(',
+    # to form a VALUES clause. If this is True and none is found, the keyword is an identifier
     VALUES_FOLLOWED_BY_PAREN: t.ClassVar = True
+
+    VALUES_CLAUSE_START_TOKENS: t.ClassVar[frozenset] = frozenset({TokenType.L_PAREN})
 
     # Whether implicit unnesting is supported, e.g. SELECT 1 FROM y.z AS z, z.a (Redshift)
     SUPPORTS_IMPLICIT_UNNEST: t.ClassVar = False
@@ -4531,6 +4533,9 @@ class Parser:
         if self._curr.text.upper() == "START" and self._next.text.upper() == "WITH":
             return None
 
+        if self._can_parse_insert():
+            return None
+
         any_token = self._match(TokenType.ALIAS)
         alias = (
             self._parse_id_var(any_token=any_token, tokens=alias_tokens or self.TABLE_ALIAS_TOKENS)
@@ -5950,13 +5955,15 @@ class Parser:
         elif self._match(TokenType.DISTINCT):
             elements["all"] = False
 
+        parse_elements = True
         while True:
             # Stop before consuming modifier tokens like LIMIT, OFFSET and WINDOW,
             # which are also valid identifiers
             if self._match_set(self.QUERY_MODIFIER_TOKENS, advance=False):
                 break
 
-            elements["expressions"].extend(self._parse_csv(self._parse_grouping_element))
+            if parse_elements:
+                elements["expressions"].extend(self._parse_csv(self._parse_grouping_element))
 
             before_with_index = self._index
 
@@ -5975,6 +5982,8 @@ class Parser:
             if before_with_index <= self._index <= before_with_index + 1:
                 self._retreat(before_with_index)
                 break
+
+            parse_elements = self._match(TokenType.COMMA)
 
         return self.expression(exp.Group(**elements), comments=comments)  # type: ignore
 
@@ -6257,6 +6266,12 @@ class Parser:
             result = False
 
         return result
+
+    def _can_parse_insert(self) -> bool:
+        return self._curr.token_type == TokenType.INSERT and self._next.token_type in (
+            TokenType.INTO,
+            TokenType.OVERWRITE,
+        )
 
     def _can_parse_named_window(self) -> bool:
         # `WINDOW` is in ID_VAR_TOKENS so it could be mistakenly consumed as an implicit alias.
@@ -7472,12 +7487,7 @@ class Parser:
 
     def _parse_column_reference(self) -> exp.Expr | None:
         this = self._parse_field()
-        if (
-            not this
-            and self._match(TokenType.VALUES, advance=False)
-            and self.VALUES_FOLLOWED_BY_PAREN
-            and (not self._next or self._next.token_type != TokenType.L_PAREN)
-        ):
+        if not this and self._is_values_identifier():
             this = self._parse_id_var()
 
         if isinstance(this, exp.Identifier):
@@ -9428,7 +9438,7 @@ class Parser:
 
         # WINDOW is in ID_VAR_TOKENS, so it can be consumed as an implicit alias. Detect the
         # named-window clause shape (`WINDOW <ident> AS (...)`) and avoid swallowing it.
-        if self._can_parse_named_window():
+        if self._can_parse_named_window() or self._can_parse_insert():
             return this
 
         any_token = self._match(TokenType.ALIAS)
@@ -9620,6 +9630,13 @@ class Parser:
                 self._next.token_type in self.ID_VAR_TOKENS
                 or self._next.token_type == TokenType.ONLY
             )
+        )
+
+    def _is_values_identifier(self) -> bool:
+        return (
+            self.VALUES_FOLLOWED_BY_PAREN
+            and self._curr.token_type == TokenType.VALUES
+            and self._next.token_type not in self.VALUES_CLAUSE_START_TOKENS
         )
 
     def _parse_select_or_expression(self, alias: bool = False) -> exp.Expr | None:

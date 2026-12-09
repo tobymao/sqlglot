@@ -3205,6 +3205,34 @@ OPTIONS (
             },
         )
         self.validate_all(
+            "SELECT foo, bar FROM (SELECT bar AS foo, bar_2 AS bar FROM (SELECT bar + 1 AS bar, x + 1 AS bar_2 FROM tbl) AS _t) AS t",
+            read={
+                "postgres": "SELECT foo, bar FROM (SELECT bar + 1 AS bar, x + 1 FROM tbl) AS t(foo, bar)"
+            },
+        )
+        self.validate_all(
+            "SELECT foo FROM (SELECT x AS foo FROM (SELECT x FROM tbl ORDER BY foo NULLS LAST LIMIT 1) AS _t) AS t",
+            read={"postgres": "SELECT foo FROM (SELECT x FROM tbl ORDER BY foo LIMIT 1) AS t(foo)"},
+        )
+        self.validate_all(
+            "SELECT x, foo FROM (SELECT x, foo_2 AS foo FROM (SELECT x, SUM(foo) AS foo_2 FROM tbl GROUP BY x HAVING SUM(foo) > 1) AS _t) AS t",
+            read={
+                "postgres": "SELECT x, foo FROM (SELECT x, SUM(foo) FROM tbl GROUP BY x HAVING SUM(foo) > 1) AS t(x, foo)"
+            },
+        )
+        self.validate_all(
+            "SELECT foo, bar FROM (SELECT foo_2 AS foo, x AS bar FROM (SELECT tbl.x AS foo_2, x + 1 AS x FROM tbl ORDER BY foo NULLS LAST LIMIT 1) AS _t) AS t",
+            read={
+                "postgres": "SELECT foo, bar FROM (SELECT tbl.x, x + 1 AS x FROM tbl ORDER BY foo LIMIT 1) AS t(foo, bar)"
+            },
+        )
+        self.validate_all(
+            "SELECT foo, bar FROM (SELECT x AS foo, y AS bar FROM (SELECT 1 AS x, 2 AS y UNION ALL BY NAME SELECT 3 AS y, 4 AS x) AS _t) AS t",
+            read={
+                "duckdb": "SELECT foo, bar FROM (SELECT 1 AS x, 2 AS y UNION ALL BY NAME SELECT 3 AS y, 4 AS x) AS t(foo, bar)"
+            },
+        )
+        self.validate_all(
             "WITH RECURSIVE cte AS (SELECT x + 0 AS n FROM tbl UNION ALL SELECT n + 1 FROM cte WHERE n < 3) SELECT n FROM cte",
             read={
                 "postgres": "WITH RECURSIVE cte(n) AS (SELECT x + 0 AS x FROM tbl UNION ALL SELECT n + 1 FROM cte WHERE n < 3) SELECT n FROM cte"

@@ -370,12 +370,7 @@ class DuckDBParser(parser.Parser):
         if self._curr.text.upper() == "DEFER_BINDING" and self._match_set(
             (TokenType.VAR, TokenType.IDENTIFIER)
         ):
-            if not self._match(TokenType.EQ):
-                return self.expression(exp.DeferBindingProperty())
-            value = self._parse_bitwise()
-            if value is None:
-                self.raise_error("Expected a value after DEFER_BINDING =")
-            return self.expression(exp.DeferBindingProperty(this=value))
+            return self._parse_property_assignment(exp.DeferBindingProperty)
         return super()._parse_property()
 
     def _parse_function_properties(self) -> exp.Properties | None:

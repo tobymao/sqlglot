@@ -1777,9 +1777,6 @@ class DuckDBGenerator(generator.Generator):
             f"CAST(STRFTIME({self.sql(e, 'this')}, {self.dialect.DATEINT_FORMAT}) AS INT)"
         ),
         exp.Decode: lambda self, e: encode_decode_sql(self, e, "DECODE", replace=False),
-        exp.DeferBindingProperty: lambda self, e: self.format_args(
-            "DEFER_BINDING", e.this, sep=" = "
-        ),
         exp.HexDecodeString: lambda self, e: self.sql(exp.Decode(this=exp.Unhex(this=e.this))),
         exp.DiToDate: lambda self, e: (
             f"CAST(STRPTIME(CAST({self.sql(e, 'this')} AS TEXT), {self.dialect.DATEINT_FORMAT}) AS DATE)"
@@ -2821,6 +2818,10 @@ class DuckDBGenerator(generator.Generator):
 
         lambda_sql = super().lambda_sql(expression, arrow_sep=arrow_sep, wrap=wrap)
         return f"{prefix}{lambda_sql}"
+
+    def deferbindingproperty_sql(self, expression: exp.DeferBindingProperty) -> str:
+        value = self.sql(expression, "this")
+        return f"DEFER_BINDING = {value}" if value else "DEFER_BINDING"
 
     def show_sql(self, expression: exp.Show) -> str:
         from_ = self.sql(expression, "from_")

@@ -611,6 +611,7 @@ EXPRESSION_METADATA = {
         )
     },
     exp.Median: {"annotator": _annotate_median},
+    exp.Nvl2: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false")},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
     exp.Sub: {"annotator": _annotate_sub},

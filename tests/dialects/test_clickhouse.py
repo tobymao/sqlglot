@@ -2339,6 +2339,23 @@ LIFETIME(MIN 0 MAX 0)""",
             },
         )
 
+        self.validate_identity(
+            "SELECT groupConcat(part_name, ', ') FROM t",
+            "SELECT groupConcat(', ')(part_name) FROM t",
+        )
+        self.validate_identity(
+            "SELECT GROUP_CONCAT(', ')(DISTINCT part_name) FROM t",
+            "SELECT groupConcat(', ')(DISTINCT part_name) FROM t",
+        )
+        self.validate_all(
+            "SELECT GROUP_CONCAT(DISTINCT part_name, ', ') FROM t",
+            write={
+                "clickhouse": "SELECT groupConcat(', ')(DISTINCT part_name) FROM t",
+                "mysql": "SELECT GROUP_CONCAT(DISTINCT part_name SEPARATOR ', ') FROM t",
+                "doris": "SELECT GROUP_CONCAT(DISTINCT part_name, ', ') FROM t",
+            },
+        )
+
     def test_functions(self):
         self.validate_identity("SELECT TRANSFORM(foo, [1, 2], ['first', 'second']) FROM table")
         self.validate_identity(

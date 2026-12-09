@@ -2085,6 +2085,7 @@ class DuckDBGenerator(generator.Generator):
         exp.SequenceProperties: exp.Properties.Location.POST_EXPRESSION,
         exp.TriggerProperties: exp.Properties.Location.POST_EXPRESSION,
         exp.IcebergProperty: exp.Properties.Location.POST_CREATE,
+        exp.DeferBindingProperty: exp.Properties.Location.POST_WITH,
     }
 
     IGNORE_RESPECT_NULLS_WINDOW_FUNCTIONS: t.ClassVar = _IGNORE_RESPECT_NULLS_WINDOW_FUNCTIONS
@@ -2817,6 +2818,10 @@ class DuckDBGenerator(generator.Generator):
 
         lambda_sql = super().lambda_sql(expression, arrow_sep=arrow_sep, wrap=wrap)
         return f"{prefix}{lambda_sql}"
+
+    def deferbindingproperty_sql(self, expression: exp.DeferBindingProperty) -> str:
+        value = self.sql(expression, "this")
+        return f"DEFER_BINDING = {value}" if value else "DEFER_BINDING"
 
     def show_sql(self, expression: exp.Show) -> str:
         from_ = self.sql(expression, "from_")

@@ -770,6 +770,7 @@ class Generator:
         exp.DataBlocksizeProperty: exp.Properties.Location.POST_NAME,
         exp.DatabaseProperty: exp.Properties.Location.POST_CREATE,
         exp.DataDeletionProperty: exp.Properties.Location.POST_SCHEMA,
+        exp.DeferBindingProperty: exp.Properties.Location.UNSUPPORTED,
         exp.DefinerProperty: exp.Properties.Location.POST_CREATE,
         exp.DictRange: exp.Properties.Location.POST_SCHEMA,
         exp.DictProperty: exp.Properties.Location.POST_SCHEMA,

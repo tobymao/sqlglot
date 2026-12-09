@@ -3822,6 +3822,23 @@ class TestDuckDB(Validator):
         self.validate_identity("MAP {'1': 'a', '2': 'b'}")
         self.validate_identity("MAP {[1, 2]: 'a', [3, 4]: 'b'}")
 
+    def test_defer_binding(self):
+        self.validate_identity("CREATE VIEW v (a) WITH (DEFER_BINDING) AS SELECT * FROM t")
+        self.validate_identity("CREATE VIEW v WITH (DEFER_BINDING = TRUE) AS SELECT * FROM t")
+        self.validate_identity("CREATE VIEW v WITH (DEFER_BINDING = FALSE) AS SELECT * FROM t")
+        self.validate_identity(
+            'CREATE VIEW v WITH ("defer_binding") AS SELECT * FROM t',
+            "CREATE VIEW v WITH (DEFER_BINDING) AS SELECT * FROM t",
+        )
+        self.validate_identity(
+            'CREATE VIEW v WITH ("defer_binding" = TRUE) AS SELECT * FROM t',
+            "CREATE VIEW v WITH (DEFER_BINDING = TRUE) AS SELECT * FROM t",
+        )
+        self.validate_identity(
+            'CREATE VIEW v WITH ("defer_binding" = FALSE) AS SELECT * FROM t',
+            "CREATE VIEW v WITH (DEFER_BINDING = FALSE) AS SELECT * FROM t",
+        )
+
     def test_create_sequence(self):
         self.validate_identity(
             "CREATE SEQUENCE serial START 101", "CREATE SEQUENCE serial START WITH 101"

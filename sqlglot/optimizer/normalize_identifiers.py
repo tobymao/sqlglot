@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
-from sqlglot.optimizer.helpers import match_recognize_body_identifiers
+from sqlglot.optimizer.scope import walk_in_rewrite_scope
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
@@ -69,11 +69,9 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     if isinstance(expression, str):
         expression = exp.parse_identifier(expression, dialect=dialect)
 
-    # The body of a MATCH_RECOGNIZE is left as written, e.g. in BigQuery the spelling of
-    # a in DEFINE a AS ... is what CLASSIFIER() returns
-    unnormalized = set()
-
-    for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
+    for node in walk_in_rewrite_scope(
+        expression, prune=lambda n: bool(n.meta_get("case_sensitive"))
+    ):
         if node.meta_get("case_sensitive"):
             continue
 
@@ -101,9 +99,6 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
                 root.meta["dot_parts"] = dot_parts
 
         if isinstance(node, exp.Identifier):
-            if not (unnormalized and id(node) in unnormalized):
-                dialect.normalize_identifier(node)
-        elif isinstance(node, exp.MatchRecognize):
-            unnormalized.update(match_recognize_body_identifiers(node))
+            dialect.normalize_identifier(node)
 
     return expression

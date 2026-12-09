@@ -103,6 +103,309 @@ def annotate_functions(expression, **kwargs):
     return annotated.expressions[0]
 
 
+class TestMatchRecognizeScope(unittest.TestCase):
+    def test_join_ownership(self):
+        match = (
+            "t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS p.v > (SELECT MIN(b) FROM bounds)) AS m"
+        )
+        for wrapped in (False, True):
+            with self.subTest(wrapped=wrapped):
+                source = f"{match} CROSS JOIN d"
+                if wrapped:
+                    source = f"({source})"
+                query = parse_one(f"SELECT m.n FROM {source}", read="trino")
+                outer = build_scope(query)
+                inner = outer.sources["m"]
+                self.assertEqual(list(inner.selected_sources), ["t"])
+                self.assertTrue(inner.scans_all_subscope_columns)
+                self.assertEqual(inner.joins, [])
+                self.assertEqual([j.alias_or_name for j in outer.joins], ["d"])
+                self.assertEqual(len(outer.direct_joins), int(not wrapped))
+                self.assertIs(inner.subquery_scopes[0].parent, inner)
+
+    def test_prune_independent_inputs(self):
+        for predicate in ("v > 0", "p.v > 0"):
+            with self.subTest(predicate=predicate):
+                query = parse_one(
+                    "WITH events AS (SELECT 1 AS k, 2 AS v), "
+                    "other AS (SELECT 3 AS id, 4 AS unused) "
+                    "SELECT n, o.id FROM events MATCH_RECOGNIZE "
+                    "(PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+                    f"PATTERN (p) DEFINE p AS {predicate}) AS m CROSS JOIN other AS o",
+                    read="trino",
+                )
+                qualified = qualify(query, dialect="trino")
+                result = optimizer.pushdown_projections.pushdown_projections(qualified)
+                self.assertEqual(result.ctes[0].this.named_selects, ["k", "v"])
+                self.assertEqual(result.ctes[1].this.named_selects, ["id"])
+                self.assertEqual(result.selects[0].this.table, "m")
+
+    def test_order_and_aliases_on_a_retained_star(self):
+        match = (
+            "t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES SUM(v) AS n "
+            "ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(a,b,c,d)"
+        )
+        query = optimizer.optimize(
+            f"SELECT * FROM (SELECT *, -m.b AS h FROM {match} ORDER BY 2 LIMIT 1) AS s(w,x,y,z,h)",
+            dialect="duckdb",
+        )
+        self.assertEqual(query.find(exp.Ordered).this, exp.Literal.number(2))
+        self.assertTrue(
+            any(
+                alias.columns and [c.name for c in alias.columns] == ["w", "x", "y", "z", "h"]
+                for alias in query.find_all(exp.TableAlias)
+            )
+        )
+
+    def test_pattern_partition_labels_survive_scalar_rules(self):
+        for key in (
+            "k + (1 + 1)",
+            "CAST(CAST(k AS BIGINT) AS BIGINT)",
+            "(k = 7 AND v = 2) OR k = 8",
+        ):
+            with self.subTest(key=key):
+                query = parse_one(
+                    "SELECT * FROM (VALUES (7,2)) AS t(k,v) MATCH_RECOGNIZE "
+                    f"(PARTITION BY {key} ORDER BY v MEASURES MATCH_NUMBER() AS n "
+                    "PATTERN (p) DEFINE p AS TRUE) AS m",
+                    read="duckdb",
+                )
+                before = query.find(exp.MatchRecognize).args["partition_by"][0]
+                after = optimizer.optimize(query, dialect="duckdb").find(exp.MatchRecognize)
+                self.assertEqual(after.args["partition_by"][0].sql("duckdb"), before.sql("duckdb"))
+
+    def test_inherited_qualifier_and_generated_name(self):
+        prefix = (
+            "WITH t(k, v) AS (VALUES (7, 2)), q AS (SELECT t.*, t.k + 1 "
+            "FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS TRUE)) "
+        )
+        result = optimizer.optimize(prefix + "SELECT `(k + 1)` FROM q", dialect="databricks")
+        self.assertEqual(result.selects[0].this.name, "(k + 1)")
+        self.assertTrue(
+            any(isinstance(s, exp.Add) for q in result.find_all(exp.Select) for s in q.selects)
+        )
+
+        invalid = (
+            "WITH t(k,v) AS (VALUES (1,2)), d(a) AS (VALUES (3)) "
+            "SELECT t.k, d.missing FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v "
+            "MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE) CROSS JOIN d"
+        )
+        with self.assertRaises(OptimizeError):
+            qualify(parse_one(invalid, read="databricks"), dialect="databricks")
+
+    def test_positional_union_preserves_first_operand_names(self):
+        match = (
+            "SELECT t.*, t.k + 1 FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v "
+            "MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)"
+        )
+        named = "SELECT 0 AS k, 0 AS extra"
+        for union, names in (
+            (f"{match} UNION ALL {named}", ["*"]),
+            (f"{named} UNION ALL {match}", ["k", "extra"]),
+            (f"({match} UNION ALL {named}) UNION ALL {named}", ["*"]),
+        ):
+            with self.subTest(union=union):
+                sql = f"WITH t(k,v) AS (VALUES (7,2)), q AS ({union}) SELECT * FROM q"
+                for rewrite in (qualify, optimizer.optimize):
+                    result = rewrite(parse_one(sql, read="databricks"), dialect="databricks")
+                    self.assertEqual(result.named_selects, names)
+
+    def test_inherited_star_and_individual_columns(self):
+        def query(projections, mode):
+            return parse_one(
+                f"WITH t(k,v,z) AS (VALUES (7,2,13)), q AS (SELECT {projections} "
+                "FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+                f"{mode} PER MATCH PATTERN (p) DEFINE p AS TRUE)) SELECT * FROM q",
+                read="databricks",
+            )
+
+        for mode, keys in (("ONE ROW", ["k"]), ("ALL ROWS", ["k", "v"])):
+            with self.subTest(mode=mode):
+                result = qualify(query("t.*, n", mode), dialect="databricks")
+                self.assertEqual(result.named_selects, [*keys, "n"])
+        self.assertEqual(
+            qualify(query("t.z, n", "ALL ROWS"), dialect="databricks").named_selects, ["z", "n"]
+        )
+        with self.assertRaises(OptimizeError):
+            qualify(query("t.z", "ONE ROW"), dialect="databricks")
+        with self.assertRaises(OptimizeError):
+            qualify(query("t.n", "ALL ROWS"), dialect="databricks")
+
+    def test_unnesting_preserves_struct_star(self):
+        result = optimizer.optimize(
+            "WITH t(k,v) AS (VALUES (7,2),(8,3)) SELECT STRUCT(*) AS r "
+            "FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS TRUE) AS m WHERE m.k IN (SELECT id FROM VALUES (7), (9) AS keep(id))",
+            dialect="databricks",
+        )
+        self.assertIsNotNone(result.find(exp.In))
+        self.assertFalse(result.args.get("joins"))
+
+    def test_duckdb_comma_join_preserves_match_input(self):
+        result = optimizer.optimize(
+            "WITH x(a,b) AS (VALUES (1,2)), y(c) AS (VALUES (3)) "
+            "SELECT * FROM y, x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS n "
+            "PATTERN (p) DEFINE p AS TRUE) AS m",
+            dialect="duckdb",
+        )
+        reparsed = parse_one(result.sql("duckdb"), read="duckdb")
+        right = reparsed.args["joins"][0].this
+        self.assertIsInstance(right, exp.Subquery)
+        self.assertIsInstance(right.this, exp.MatchRecognize)
+
+    def test_canonical_names_do_not_shadow_a_match_source(self):
+        query = parse_one(
+            "WITH _t0 AS (SELECT m.k FROM (VALUES (7,2)) AS t(k,v) "
+            "MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS TRUE) AS m), other AS (SELECT 3 AS v) "
+            "SELECT _t0.k, other.v FROM _t0 CROSS JOIN other",
+            read="trino",
+        )
+        result = canonicalize_internal_names(qualify(query, dialect="trino"))
+        self.assertEqual([cte.alias for cte in result.ctes], ["_t0", "_t1"])
+        self.assertEqual([s.this.table for s in result.selects], ["_t0", "_t1"])
+
+    def test_trino_match_recognize_values_and_joined_star(self):
+        match = "MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m"
+        values = parse_one(
+            "SELECT * FROM (VALUES (7, 1, 13)) AS t(k, v, z) "
+            f"MATCH_RECOGNIZE (PARTITION BY k ORDER BY v {match}",
+            dialect="trino",
+        )
+        self.assertEqual(qualify(values, dialect="trino").named_selects, ["k", "v", "n", "z"])
+
+        joined = optimizer.optimize(
+            "WITH t(k, v) AS (VALUES (1, 10)) "
+            f"SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k {match} "
+            "CROSS JOIN (SELECT 42 AS answer) d",
+            dialect="trino",
+        )
+        self.assertTrue(joined.is_star)
+        self.assertEqual([join.alias_or_name for join in joined.args.get("joins", [])], ["d"])
+
+    def test_match_recognize_using_chains(self):
+        prefix = (
+            "WITH t(k,v) AS (VALUES (7,2)), d(n,answer) AS (VALUES (1,42),(2,43)), "
+            "e(n,other) AS (VALUES (2,72),(3,73)), f(answer,flag) AS (VALUES (42,91)) "
+        )
+        match = (
+            "t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n "
+            "ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m"
+        )
+        for projection, joins, keys in (
+            ("*, n AS merged", "FULL JOIN d USING(n) FULL JOIN e USING(n)", ["n", "n"]),
+            ("*", "LEFT JOIN d USING(n) JOIN f USING(answer)", ["n", "answer"]),
+            ("m.*, n AS merged", "LEFT JOIN d USING(n)", ["n"]),
+            ("n, f.flag", "JOIN (d JOIN f USING(answer)) USING(n)", ["n", "answer"]),
+            ("*", "JOIN f ON n = f.answer - 41 JOIN d USING(n)", ["n"]),
+        ):
+            for rewrite in (qualify, optimizer.optimize):
+                with self.subTest(projection=projection, joins=joins, rewrite=rewrite.__name__):
+                    query = parse_one(
+                        f"{prefix}SELECT {projection} FROM {match} {joins}", read="trino"
+                    )
+                    result = rewrite(query, dialect="trino")
+                    self.assertEqual(
+                        [
+                            k.name
+                            for j in build_scope(result).joins
+                            for k in j.args.get("using") or []
+                        ],
+                        keys,
+                    )
+                    self.assertEqual(result.is_star, "*" in projection)
+                    if projection == "n, f.flag":
+                        sources = {c.alias: c.this.named_selects for c in result.ctes}
+                        self.assertEqual(sources["d"], ["n", "answer"])
+                        self.assertEqual(sources["f"], ["answer", "flag"])
+
+        known = match.replace("ORDER BY k", "ORDER BY v")
+        query = parse_one(
+            f"{prefix}SELECT * FROM {known} JOIN d USING(n) JOIN f USING(answer)", read="trino"
+        )
+        self.assertEqual(
+            qualify(query, dialect="trino").named_selects, ["answer", "n", "k", "v", "flag"]
+        )
+
+        ambiguous = f"{prefix}SELECT *, n FROM {match} JOIN d USING(n) CROSS JOIN e"
+        with self.assertRaisesRegex(OptimizeError, "Ambiguous column 'n'"):
+            qualify(parse_one(ambiguous, read="trino"), dialect="trino")
+
+        other = known.replace("AS m", "AS m2")
+        two_matches = optimizer.optimize(
+            f"{prefix}SELECT * FROM {match} JOIN ({other}) USING(n) CROSS JOIN f",
+            dialect="trino",
+        )
+        outer = build_scope(two_matches)
+        self.assertEqual(list(outer.sources["m"].selected_sources), ["t"])
+        self.assertEqual(list(outer.sources["m2"].selected_sources), ["t"])
+        self.assertEqual([k.name for k in outer.joins[0].args["using"]], ["n"])
+
+        joined = optimizer.optimize(
+            f"{prefix}SELECT m.v FROM {match} CROSS JOIN (SELECT 42 AS answer) c "
+            "CROSS JOIN (SELECT 9 AS unused) spare JOIN (f JOIN d USING(answer)) USING(answer)",
+            dialect="trino",
+        )
+        self.assertIn("c", build_scope(joined).selected_sources)
+        self.assertNotIn("spare", build_scope(joined).selected_sources)
+
+    def test_match_recognize_natural_join(self):
+        query = (
+            "WITH t(k,v) AS (VALUES (7,2)), d(n,answer) AS (VALUES (1,42)) "
+            "SELECT *, n AS merged FROM t MATCH_RECOGNIZE (PARTITION BY k + 1 ORDER BY k "
+            "MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN(p) DEFINE p AS TRUE) m "
+            "NATURAL JOIN d WHERE m.v < d.answer"
+        )
+        for rewrite in (qualify, optimizer.optimize):
+            result = rewrite(parse_one(query, read="duckdb"), dialect="duckdb")
+            join = result.args["joins"][0]
+            self.assertEqual(join.method, "NATURAL")
+            self.assertIsNone(join.args.get("on"))
+            self.assertEqual(result.named_selects, ["*", "merged"])
+
+    def test_match_recognize_join_filters(self):
+        prefix = (
+            "WITH t(k,v) AS (VALUES (7,2)), d(n,answer) AS (VALUES (1,42)), "
+            "f(flag) AS (VALUES (9)) SELECT * FROM f CROSS JOIN t MATCH_RECOGNIZE "
+            "(PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH "
+            "PATTERN(p) DEFINE p AS TRUE) m JOIN d USING(n) WHERE "
+        )
+        for predicate in ("m.v < d.answer", "f.flag > n", "f.flag > n OR d.answer = 42"):
+            with self.subTest(predicate=predicate):
+                result = optimizer.optimize(prefix + predicate, dialect="trino")
+                join = result.args["joins"][-1]
+                self.assertEqual([key.name for key in join.args["using"]], ["n"])
+                self.assertIsNone(join.args.get("on"))
+                self.assertIsNotNone(result.args.get("where"))
+
+    def test_match_recognize_guards_are_local(self):
+        query = parse_one(
+            "WITH m AS (SELECT * FROM (VALUES (7,2)) t(k,v) MATCH_RECOGNIZE "
+            "(PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH "
+            "PATTERN(p) DEFINE p AS TRUE) r CROSS JOIN (SELECT 42 AS answer) d), "
+            "q AS (SELECT t.* FROM (VALUES (1)) t(k) CROSS JOIN (SELECT 9 AS unused) d) "
+            "SELECT * FROM m CROSS JOIN q",
+            read="trino",
+        )
+        result = optimizer.eliminate_joins.eliminate_joins(query)
+        self.assertEqual(len(result.ctes[0].this.args["joins"]), 1)
+        self.assertFalse(result.ctes[1].this.args.get("joins"))
+
+    def test_match_recognize_joined_input_aliases(self):
+        query = (
+            "WITH d(n,answer) AS (VALUES (1,42)), f(answer,flag) AS (VALUES (42,91)) "
+            "SELECT * FROM (d JOIN f USING(answer)) MATCH_RECOGNIZE "
+            "(PARTITION BY flag ORDER BY answer MEASURES MATCH_NUMBER() AS num "
+            "ALL ROWS PER MATCH PATTERN(p) DEFINE p AS TRUE) m(a,b,c)"
+        )
+        for rewrite in (qualify, optimizer.optimize):
+            result = rewrite(parse_one(query, read="duckdb"), dialect="duckdb")
+            self.assertTrue(result.is_star)
+            self.assertEqual(result.find(exp.MatchRecognize).alias_column_names, ["a", "b", "c"])
+
+
 class TestOptimizer(unittest.TestCase):
     maxDiff = None
 

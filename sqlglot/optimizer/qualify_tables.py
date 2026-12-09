@@ -6,7 +6,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import find_new_name, name_sequence, seq_get, ensure_list
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
-from sqlglot.optimizer.scope import Scope, traverse_scope
+from sqlglot.optimizer.scope import Scope, fixed_source_names, traverse_scope
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
@@ -42,8 +42,7 @@ def qualify_tables(
         on_qualify: Callback after a table has been qualified.
         dialect: The dialect to parse catalog and schema into.
         canonicalize_table_aliases: Whether to use canonical aliases (_0, _1, ...) for all sources
-            instead of preserving table names. Defaults to False. It has no effect on a statement
-            that has a MATCH_RECOGNIZE.
+            instead of preserving table names. Defaults to False. Aliases used by pattern scopes are preserved.
 
     Returns:
         The qualified expression.
@@ -85,7 +84,7 @@ def qualify_tables(
     ) -> None:
         alias = expression.args.get("alias") or exp.TableAlias()
 
-        if canonicalize_table_aliases:
+        if rename_aliases:
             new_alias_name = next_alias_name()
             canonical_aliases[alias.name or target_alias or ""] = new_alias_name
         elif not alias.name:
@@ -115,12 +114,9 @@ def qualify_tables(
     while any([_expand_join_construct(d) for scope in scopes for d in scope.derived_tables]):
         scopes = traverse_scope(expression)
 
-    # The body of a MATCH_RECOGNIZE is left as written, and it can name its input by alias,
-    # e.g. the t of t MATCH_RECOGNIZE (PARTITION BY t.k ...), so the aliases are kept as well
-    if canonicalize_table_aliases and any(scope.is_match_recognize for scope in scopes):
-        canonicalize_table_aliases = False
-
+    fixed = fixed_source_names(scopes) if canonicalize_table_aliases else set()
     for scope in scopes:
+        rename_aliases = canonicalize_table_aliases and id(scope.expression) not in fixed
         parent = scope.parent
         local_columns = scope.local_columns
         canonical_aliases: dict[str, str] = {}
@@ -154,10 +150,8 @@ def qualify_tables(
             if pivot := seq_get(derived_table.args.get("pivots") or [], -1):
                 _set_alias(pivot, canonical_aliases)
 
-        for table_scope in scope.table_scopes:
+        for table_scope in scope.implicit_sources:
             match = table_scope.expression
-            if not table_scope.is_match_recognize or match.alias:
-                continue
 
             if dialect.MATCH_RECOGNIZE_KEEPS_INPUT_NAMES:
                 # In SELECT t.k FROM t MATCH_RECOGNIZE (...), t.k reads the output of the clause,

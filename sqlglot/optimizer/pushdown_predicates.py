@@ -45,22 +45,22 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
         scope_ref_count = root.ref_count()
 
         for scope in reversed(list(root.traverse())):
-            if scope.is_match_recognize:
-                continue
-
             select = scope.expression
             where: exp.Expr | None = select.args.get("where")
-            joins: list[exp.Join] = select.args.get("joins") or []
+            joins = scope.direct_joins
+            if not where and not joins:
+                continue
 
             # Filtering join inputs can change which rows these joins pair or select.
             if any(
                 join.method in ("ASOF", "POSITIONAL")
                 or join.kind in ("ASOF", "ANY", "PASTE")
                 or join.args.get("nearest")
-                for join in scope.find_all(exp.Join)
+                for join in scope.joins
             ):
                 continue
 
+            using_keys = scope.implicit_join_keys
             if where:
                 selected_sources: Sources = scope.selected_sources
                 source_positions: dict[str, int] = {}
@@ -94,6 +94,13 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                     # Keep dependency positions even for sources we cannot safely push filters into.
                     source_positions[k] = position
 
+                    # A retained USING or NATURAL join cannot take an additional ON predicate.
+                    if (
+                        using_keys
+                        and isinstance(parent, exp.Join)
+                        and (parent.args.get("using") or parent.method == "NATURAL")
+                    ):
+                        continue
                     if position >= last_null_extending:
                         reachable[k] = (node, source)
 
@@ -101,7 +108,12 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
 
                 if pushdown_allowed:
                     pushdown(
-                        where.this, selected_sources, scope_ref_count, dialect, source_positions
+                        where.this,
+                        selected_sources,
+                        scope_ref_count,
+                        dialect,
+                        source_positions,
+                        using_keys=using_keys,
                     )
 
             # joins should only pushdown into itself, not to other joins
@@ -118,6 +130,7 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                         {name: scope.selected_sources[name]},
                         scope_ref_count,
                         dialect,
+                        using_keys=using_keys,
                     )
 
     return expression
@@ -129,6 +142,7 @@ def pushdown(
     scope_ref_count: Mapping[int, int],
     dialect: DialectType,
     source_positions: Mapping[str, int] | None = None,
+    using_keys: set[str | None] | None = None,
 ) -> None:
     if not condition:
         return
@@ -141,6 +155,20 @@ def pushdown(
         if isinstance(condition, exp.And if cnf_like else exp.Or)
         else [condition]
     )
+
+    if using_keys:
+        # A merged key binds to the joined row and can bind differently inside either input.
+        eligible = [
+            p
+            for p in predicates
+            if not any(
+                not c.table and (c.name in using_keys or None in using_keys)
+                for c in p.find_all(exp.Column)
+            )
+        ]
+        if not cnf_like and len(eligible) != len(predicates):
+            return
+        predicates = eligible
 
     if cnf_like:
         pushdown_cnf(predicates, sources, scope_ref_count, source_positions=source_positions)
@@ -307,6 +335,8 @@ def nodes_for_predicate(
                 and not node.args.get("offset")
                 and not node.args.get("qualify")
                 and not (distinct and distinct.args.get("on"))
+                # Substituting columns inside a row pattern can capture its local names.
+                and not predicate.find(exp.MatchRecognize)
                 and _projections_allow_pushdown(node, {c.name for c in columns})
             ):
                 nodes[table] = node

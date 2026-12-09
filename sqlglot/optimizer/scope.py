@@ -33,6 +33,7 @@ COLLECTIBLE_TYPES = (
     exp.Star,
     exp.TableColumn,
     exp.JoinHint,
+    exp.Join,
     exp.Comprehension,
 )
 
@@ -93,6 +94,7 @@ class Scope:
     _ctes: list[exp.CTE]
     _subqueries: list[exp.Select | exp.SetOperation]
     _join_hints: list[exp.JoinHint]
+    _joins: list[exp.Join]
     _comprehensions: list[exp.Comprehension]
     _semi_anti_join_tables: set[str]
     _column_index: set[int]
@@ -152,6 +154,7 @@ class Scope:
         self._ordered_sources = []
         self._ctes = []
         self._subqueries = []
+        self._joins = []
         self._join_hints = []
         self._comprehensions = []
         self._semi_anti_join_tables = set()
@@ -197,6 +200,7 @@ class Scope:
         self._raw_columns = []
         self._table_columns = []
         self._stars = []
+        self._joins = []
         self._join_hints = []
         self._comprehensions = []
         self._semi_anti_join_tables = set()
@@ -237,10 +241,16 @@ class Scope:
                     self._table_arguments.append((node, None if node.db else node.name))
                 else:
                     self._ordered_sources.append(node)
+            elif isinstance(node, exp.Join):
+                self._joins.append(node)
             elif isinstance(node, exp.JoinHint):
                 self._join_hints.append(node)
             elif type(node) is exp.Lateral or (
-                isinstance(node, exp.UDTF) and isinstance(node.parent, (exp.From, exp.Join))
+                isinstance(node, exp.UDTF)
+                and (
+                    isinstance(node.parent, (exp.From, exp.Join))
+                    or (self.is_match_recognize and _is_from_or_join(node))
+                )
             ):
                 if _is_semi_or_anti_join_rhs(node):
                     self._semi_anti_join_tables.add(node.alias_or_name)
@@ -277,6 +287,7 @@ class Scope:
             # qualified with a pattern variable instead of a source, e.g. DEFINE a AS a.v > 0
             self._raw_columns = []
             self._stars = []
+            self._scans_all_subscope_columns = True
 
         self._collected = True
 
@@ -372,6 +383,112 @@ class Scope:
         """
         self._ensure_collected()
         return self._subqueries
+
+    @property
+    def joins(self) -> list[exp.Join]:
+        """Joins owned by this scope, including joins attached to a parenthesized relation."""
+        self._ensure_collected()
+        return self._joins
+
+    @property
+    def direct_joins(self) -> list[exp.Join]:
+        """Joins in the root's join list that can be rewritten without crossing a grouping."""
+        return [join for join in self.joins if join.parent is self.expression]
+
+    @property
+    def implicit_join_keys(self) -> set[str | None]:
+        """Merged keys over implicit outputs. None represents NATURAL's schema-dependent keys."""
+        keys: set[str | None] = set()
+        for join in self.joins:
+            if join.method == "NATURAL":
+                keys.add(None)
+            elif using := join.args.get("using"):
+                keys.update(key.name for key in using)
+        if keys and (self.is_match_recognize or self.has_implicit_source):
+            return keys
+        return set()
+
+    def reads_join_key_from(self, source: Scope) -> bool:
+        """Whether changing this source's outputs can change a retained USING or NATURAL join."""
+        keys = self.implicit_join_keys
+        query = source.expression
+        return bool(keys) and (
+            None in keys
+            or not isinstance(query, exp.Selectable)
+            or query.is_star
+            or source.has_implicit_outputs
+            or not keys.isdisjoint(source.outer_columns)
+            or not keys.isdisjoint(query.named_selects)
+        )
+
+    @property
+    def implicit_sources(self) -> list[Scope]:
+        """Unaliased relations that can expose their input qualifiers in the parent query."""
+        if "" not in self.sources:
+            return []
+        return [
+            source
+            for source in self.table_scopes
+            if source.is_match_recognize and not source.expression.alias
+        ]
+
+    @property
+    def inherited_sources(self) -> dict[str, Scope]:
+        """Input qualifiers forwarded by anonymous relations, e.g. Databricks t.*."""
+        inherited: dict[str, Scope] = {}
+        for source in self.implicit_sources:
+            for name in source.selected_sources:
+                if name and name not in self.selected_sources:
+                    inherited.setdefault(name, source)
+        return inherited
+
+    @property
+    def has_implicit_outputs(self) -> bool:
+        """Whether the output includes columns supplied by a relation without explicit projections."""
+        pending = [self]
+        seen: set[int] = set()
+        while pending:
+            scope = pending.pop()
+            if id(scope.expression) in seen:
+                continue
+            seen.add(id(scope.expression))
+            if scope.is_match_recognize:
+                return True
+            if isinstance(scope.expression, exp.Select) and any(
+                selection.meta_get("implicit_output_name") for selection in scope.expression.selects
+            ):
+                return True
+            if isinstance(scope.expression, exp.SetOperation):
+                pending.extend(scope.set_operation_scopes)
+            elif isinstance(scope.expression, exp.Subquery):
+                pending.extend(scope.derived_table_scopes)
+            elif isinstance(scope.expression, exp.Select) and scope.expression.is_star:
+                pending.extend(
+                    source
+                    for _, source in scope.selected_sources.values()
+                    if isinstance(source, Scope)
+                )
+        return False
+
+    @property
+    def has_implicit_source(self) -> bool:
+        """Whether a selected source exposes columns from a row pattern."""
+        return any(
+            isinstance(source, Scope) and source.has_implicit_outputs
+            for _, source in self.selected_sources.values()
+        )
+
+    @property
+    def exposes_implicit_join_columns(self) -> bool:
+        """Whether changing the joined sources would change a retained star in the result."""
+        if not isinstance(self.expression, exp.Select) or not self.scans_all_subscope_columns:
+            return False
+        return self.has_implicit_source and any(
+            not isinstance(star.parent, (exp.Column, exp.Dot))
+            and (not isinstance(star.parent, ROW_LEVEL_AGG_FUNCS) or star.args.get("except_"))
+            for projection in self.expression.selects
+            for star in find_all_in_scope(projection, exp.Star)
+        )
 
     @property
     def scans_all_subscope_columns(self) -> bool:
@@ -544,11 +661,15 @@ class Scope:
                 self._external_columns = left.external_columns + right.external_columns
             else:
                 local_source_names = {name for name, _ in self.references}
+                for source in self.implicit_sources:
+                    local_source_names.update(source.selected_sources)
+                using_keys = self.implicit_join_keys
                 self._external_columns = [
                     c
                     for c in self.columns
                     if c.text("table") not in local_source_names
                     and c.text("table") not in self.semi_or_anti_join_tables
+                    and (c.table or (None not in using_keys and c.name not in using_keys))
                 ]
 
         return self._external_columns
@@ -1176,6 +1297,72 @@ def _traverse_udtfs(scope: Scope) -> Iterator[Scope]:
     yield from _traverse_subqueries(scope)
 
     scope.sources.update(sources)
+
+
+def fixed_source_names(scopes: list[Scope]) -> set[int]:
+    """Relations whose names must survive renaming across a private namespace.
+
+    A row pattern can refer to an input qualifier or output alias verbatim. Keep the
+    declarations and references on both sides, including underlying CTEs and set operands.
+    Independent query blocks can still canonicalize their own names.
+    """
+    pending = []
+    for scope in scopes:
+        if scope.is_match_recognize:
+            pending.append(scope)
+            if scope.parent:
+                pending.append(scope.parent)
+
+    fixed: set[int] = set()
+    while pending:
+        scope = pending.pop()
+        if id(scope.expression) in fixed:
+            continue
+        fixed.add(id(scope.expression))
+        pending.extend(scope.set_operation_scopes)
+        for _, source in scope.selected_sources.values():
+            if isinstance(source, Scope):
+                pending.append(source)
+            else:
+                fixed.add(id(source))
+        if scope.can_be_correlated and scope.parent:
+            pending.append(scope.parent)
+    return fixed
+
+
+def is_rewrite_boundary(node: exp.Expr) -> bool:
+    """Whether descending into this node requires special handling to preserve its SQL."""
+    return isinstance(node, exp.MatchRecognize) or bool(node.meta_get("implicit_output_name"))
+
+
+def walk_in_rewrite_scope(
+    expression: exp.Expr,
+    prune: t.Callable[[exp.Expr], bool] | None = None,
+    *,
+    bfs: bool = True,
+) -> Iterator[exp.Expr]:
+    """Visit ordinary SQL expressions and nested queries, preserving pattern-local expressions.
+
+    Pattern spelling and partition expressions can determine result values and column names.
+    The input, alias and trailing joins are ordinary SQL. Queries in DEFINE and MEASURES
+    also have their own SQL namespace.
+    """
+    for node in expression.walk(
+        bfs=bfs,
+        prune=lambda n: is_rewrite_boundary(n) or bool(prune and prune(n)),
+    ):
+        if node.meta_get("implicit_output_name"):
+            continue
+        yield node
+        if isinstance(node, exp.MatchRecognize):
+            relation: exp.Expr = node
+            for part in relation.iter_expressions():
+                if part.arg_key in ("this", "alias", "joins", "sample"):
+                    yield from walk_in_rewrite_scope(part, prune, bfs=bfs)
+                else:
+                    for nested in part.walk(prune=lambda n: isinstance(n, exp.Query)):
+                        if isinstance(nested, exp.Query):
+                            yield from walk_in_rewrite_scope(nested, prune, bfs=bfs)
 
 
 def walk_in_scope(

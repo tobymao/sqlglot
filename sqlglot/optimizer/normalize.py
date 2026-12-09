@@ -6,8 +6,7 @@ import logging
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import while_changing
-from sqlglot.optimizer.helpers import is_match_recognize_body_part
-from sqlglot.optimizer.scope import find_all_in_scope
+from sqlglot.optimizer.scope import find_all_in_scope, is_rewrite_boundary, walk_in_rewrite_scope
 from sqlglot.optimizer.simplify import Simplifier, flatten
 
 logger = logging.getLogger("sqlglot")
@@ -32,20 +31,12 @@ def normalize(expression: exp.Expr, dnf: bool = False, max_distance: int = 128) 
     """
     simplifier = Simplifier(annotate_new_expressions=False)
 
-    # The body of a MATCH_RECOGNIZE is left as written, so the walk doesn't go below a part of it
     for node in tuple(
-        expression.walk(
-            prune=lambda e: isinstance(e, exp.Connector) or is_match_recognize_body_part(e)
-        )
+        walk_in_rewrite_scope(expression, prune=lambda e: isinstance(e, exp.Connector))
     ):
         if isinstance(node, exp.Connector):
-            # Normalizing a predicate rewrites all of it, e.g. the BETWEEN of a DEFINE under
-            # x OR EXISTS (SELECT ...)
-            if (
-                normalized(node, dnf=dnf)
-                or is_match_recognize_body_part(node)
-                or node.find(exp.MatchRecognize)
-            ):
+            # Distribution rewrites the entire predicate and can duplicate its operands.
+            if normalized(node, dnf=dnf) or any(is_rewrite_boundary(n) for n in node.walk()):
                 continue
             root = node is expression
             original = node.copy()

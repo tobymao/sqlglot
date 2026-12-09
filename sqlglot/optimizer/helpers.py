@@ -3,44 +3,9 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer.scope import Scope, find_all_in_scope, find_in_scope, walk_in_scope
+from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope, walk_in_scope
 
 WINDOW_HAS_AGGREGATE = "window_has_aggregate"
-
-# The args of a MATCH_RECOGNIZE that are not part of its body: the input relation and what
-# follows the closing parenthesis
-MATCH_RECOGNIZE_OUTER_ARGS = ("this", "alias", "sample", "joins")
-
-
-def is_match_recognize_body_part(node: exp.Expr) -> bool:
-    """
-    Whether `node` is one of the parts that make up the body of a MATCH_RECOGNIZE, e.g. a
-    PARTITION BY key, a measure or a DEFINE item, as opposed to its input relation or alias.
-    """
-    return (
-        isinstance(node.parent, exp.MatchRecognize)
-        and node.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
-    )
-
-
-def match_recognize_body_identifiers(match: exp.MatchRecognize) -> set[int]:
-    """The ids of the identifiers in the body of `match`, without those of nested queries."""
-    return {
-        id(identifier)
-        for part in match.iter_expressions()
-        if part.arg_key not in MATCH_RECOGNIZE_OUTER_ARGS
-        for identifier in find_all_in_scope(part, exp.Identifier)
-    }
-
-
-def reads_match_recognize_input(scope: Scope) -> bool:
-    """
-    Whether a query reads the output of a MATCH_RECOGNIZE through the name of its input, e.g.
-    in Databricks `SELECT t.k, t.* FROM t MATCH_RECOGNIZE (...)`. Such a clause is given no
-    alias, and the columns of the query that selects from it are left as written.
-    """
-    source = scope.sources.get("")
-    return isinstance(source, Scope) and source.is_match_recognize
 
 
 def is_table_pseudocolumn(column: exp.Column, names: set[str]) -> bool:

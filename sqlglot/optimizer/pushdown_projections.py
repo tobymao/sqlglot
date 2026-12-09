@@ -18,8 +18,8 @@ def pushdown_projections(expression: E, journal: Journal | None = None) -> E:
     """
     Remove unused projections and CTEs while preserving all outermost outputs.
 
-    The expression must be qualified, with projection stars expanded. An unresolved
-    projection star raises OptimizeError before any changes are made.
+    The expression must be qualified. A star retained over a relation with implicit
+    outputs keeps its input columns. Other unexpanded projection stars raise OptimizeError.
 
     Example:
         >>> import sqlglot
@@ -108,8 +108,9 @@ def projection_reachability(
     each outermost output its own bit and propagate bits along dependency edges until
     nothing changes. The result records which scopes and columns each output reaches.
 
-    The input must be qualified with projection stars expanded. Normally bit i represents
-    output i of the outermost query; whole_query=True uses bit 0 for all its outputs together.
+    The input must be qualified. Per-output reachability requires expanded stars so
+    bit i can represent output i. Whole-query reachability uses bit 0 for all outputs
+    together and can retain the dependencies of a star over implicit outputs.
     For statements containing multiple queries, whole_query=True retains all top-level
     outputs, including statement-level CTE outputs that the statement itself may reference.
     """
@@ -118,9 +119,7 @@ def projection_reachability(
 
     scopes = traverse_scope(expression)
 
-    # A statement with a MATCH_RECOGNIZE is not pruned, because the columns its body reads are
-    # not qualified, e.g. the v of (SELECT b AS v FROM x) AS t MATCH_RECOGNIZE (... SUM(v) ...)
-    if not scopes or (whole_query and any(scope.is_match_recognize for scope in scopes)):
+    if not scopes:
         if whole_query:
             return ProjectionReachability(
                 scopes=[],
@@ -181,7 +180,11 @@ def projection_reachability(
     # can point outside the descendants already visited in this post-order traversal.
     for scope in scopes:
         query = scope.expression
-        if isinstance(query, exp.Select) and query.is_star:
+        if (
+            isinstance(query, exp.Select)
+            and query.is_star
+            and not (whole_query and scope.has_implicit_outputs)
+        ):
             raise OptimizeError("projection_reachability requires star-free selections")
 
         scopes_by_expression[id(query)] = scope
@@ -230,7 +233,8 @@ def projection_reachability(
         outputs = output_nodes[scope]
         order = query.args.get("order")
         keep_all = bool(
-            query.args.get("distinct")
+            query.is_star
+            or query.args.get("distinct")
             or isinstance(query, (exp.Intersect, exp.Except))
             or _is_self_referencing_cte(scope)
             or not isinstance(query, (exp.Select, exp.SetOperation))
@@ -258,23 +262,30 @@ def projection_reachability(
             if query.kind or query.side or (by_name and scope.outer_columns):
                 keep_all = True
 
-            if not by_name and len(output_nodes[left]) != len(output_nodes[right]):
-                raise OptimizeError(f"Invalid set operation due to column mismatch: {query.sql()}.")
-
-            # Match outputs by name for BY NAME, otherwise by position. A retained output
-            # requires its matching branch outputs. Reverse edges propagate columns required
-            # within a branch (e.g. by ORDER BY) back to the set operation and matching outputs
-            # in the other branch, preserving the combined schema.
-            for branch in (left, right):
-                for i, output_node in enumerate(output_nodes[branch]):
-                    targets = (
-                        outputs_by_name[scope].get(output_names[branch][i], [])
-                        if by_name
-                        else [outputs[i]]
+            if scope.has_implicit_outputs:
+                for branch in (left, right):
+                    scope_node.dependencies.extend(output_nodes[branch])
+                keep_all = True
+            else:
+                if not by_name and len(output_nodes[left]) != len(output_nodes[right]):
+                    raise OptimizeError(
+                        f"Invalid set operation due to column mismatch: {query.sql()}."
                     )
-                    for output in targets:
-                        output.dependencies.append(output_node)
-                        output_node.dependencies.append(output)
+
+                # Match outputs by name for BY NAME, otherwise by position. A retained output
+                # requires its matching branch outputs. Reverse edges propagate columns required
+                # within a branch (e.g. by ORDER BY) back to the set operation and matching outputs
+                # in the other branch, preserving the combined schema.
+                for branch in (left, right):
+                    for i, output_node in enumerate(output_nodes[branch]):
+                        targets = (
+                            outputs_by_name[scope].get(output_names[branch][i], [])
+                            if by_name
+                            else [outputs[i]]
+                        )
+                        for output in targets:
+                            output.dependencies.append(output_node)
+                            output_node.dependencies.append(output)
 
         if keep_all:
             scope_node.dependencies.extend(outputs)
@@ -314,7 +325,12 @@ def projection_reachability(
                 if implicit_grouping and not aggregate and has_column:
                     has_grouping_key = True
 
-                if id(selection) in ordinals or (implicit_grouping and not aggregate) or has_srf:
+                if (
+                    id(selection) in ordinals
+                    or (implicit_grouping and not aggregate)
+                    or has_srf
+                    or selection.meta_get("implicit_output_name")
+                ):
                     scope_node.dependencies.append(output_node)
 
             is_agg[scope] = first_aggregate is not None
@@ -327,8 +343,13 @@ def projection_reachability(
                 for output_node in non_aggregates:
                     output_node.dependencies.append(first_aggregate)
 
+        using_keys = scope.implicit_join_keys
         for name, reference in scope.references:
-            source = scope.sources.get(name)
+            source = (
+                scopes_by_expression.get(id(reference))
+                if isinstance(reference, exp.MatchRecognize)
+                else scope.sources.get(name)
+            )
             if not isinstance(source, Scope):
                 continue
 
@@ -345,10 +366,15 @@ def projection_reachability(
             if (
                 name in scope.semi_or_anti_join_tables
                 or scope.scans_all_subscope_columns
+                or None in using_keys
                 or scope.pivots
                 or isinstance(first, exp.QueryTransform)
             ):
                 scope_node.dependencies.extend(source_outputs)
+            elif using_keys:
+                for key, nodes in outputs_by_name[source].items():
+                    if key in using_keys:
+                        scope_node.dependencies.extend(nodes)
 
             # Column alias lists bind by position, so keep every projection they name.
             scope_node.dependencies.extend(source_outputs[: len(reference.alias_column_names)])

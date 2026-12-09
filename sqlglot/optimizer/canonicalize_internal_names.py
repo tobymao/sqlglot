@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.helper import name_sequence
-from sqlglot.optimizer.scope import Scope, find_all_in_scope, traverse_scope
+from sqlglot.optimizer.scope import Scope, find_all_in_scope, fixed_source_names, traverse_scope
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
@@ -50,7 +50,7 @@ def canonicalize_internal_names(expression: E) -> E:
         else:
             output_scope_exprs.add(id(node))
 
-    next_table = name_sequence("_t")
+    table_name = name_sequence("_t")
     next_column = name_sequence("_c")
 
     def _canon(ident: exp.Identifier, name: str) -> None:
@@ -70,14 +70,27 @@ def canonicalize_internal_names(expression: E) -> E:
     udtf_aliases: dict[int, set[str]] = {}
 
     scopes = traverse_scope(expression)
+    fixed = fixed_source_names(scopes)
+    reserved: set[str] = set()
+    if fixed:
+        # A generated CTE or reference alias must not shadow a preserved declaration.
+        reserved = {
+            name.lower()
+            for scope in scopes
+            for name, source in scope.sources.items()
+            if id(source.expression if isinstance(source, Scope) else source) in fixed
+        }
 
-    # The body of a MATCH_RECOGNIZE is left as written, so the names it reads are kept as well,
-    # e.g. the k of (SELECT a AS k FROM x) AS t MATCH_RECOGNIZE (PARTITION BY k ...)
-    if any(scope.is_match_recognize for scope in scopes):
-        return expression
+    def next_table() -> str:
+        name = table_name()
+        while name in reserved:
+            name = table_name()
+        return name
 
     for scope in scopes:
         scope_expr = scope.expression
+        if id(scope_expr) in fixed:
+            continue
         is_output_scope = id(scope_expr) in output_scope_exprs
 
         columns_by_source: dict[str, list[exp.Column | exp.TableColumn]] = {}
@@ -103,6 +116,8 @@ def canonicalize_internal_names(expression: E) -> E:
         ref_canon_taken: set[str] = set()
 
         for source_name, source in scope.sources.items():
+            if fixed and id(source.expression if isinstance(source, Scope) else source) in fixed:
+                continue
             source_cols = columns_by_source.get(source_name, [])
 
             alias_holder: exp.Expr | None = None

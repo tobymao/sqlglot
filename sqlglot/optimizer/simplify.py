@@ -13,8 +13,7 @@ import sqlglot
 from sqlglot import Dialect, exp
 from sqlglot.helper import first, is_date_unit, merge_ranges, to_int, while_changing
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import is_match_recognize_body_part
-from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
+from sqlglot.optimizer.scope import find_all_in_scope, walk_in_rewrite_scope, walk_in_scope
 from sqlglot.parser import Parser
 from sqlglot.schema import ensure_schema
 
@@ -733,13 +732,10 @@ class Simplifier:
         wheres: list[exp.Where] = []
         joins: list[exp.Join] = []
 
-        # The body of a MATCH_RECOGNIZE is left as written, e.g. SUM(b + (1 + 1)) in MEASURES
-        for node in expression.walk(
-            prune=lambda n: bool(
-                isinstance(n, exp.Condition) or n.meta_get(FINAL) or is_match_recognize_body_part(n)
-            )
+        for node in walk_in_rewrite_scope(
+            expression, prune=lambda n: isinstance(n, exp.Condition) or bool(n.meta_get(FINAL))
         ):
-            if node.meta_get(FINAL) or is_match_recognize_body_part(node):
+            if node.meta_get(FINAL):
                 continue
 
             # group by expressions cannot be simplified, for example

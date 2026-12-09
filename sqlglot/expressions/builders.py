@@ -700,14 +700,18 @@ def replace_tree(
     expression: Expr,
     fun: t.Callable[[Expr], Expr],
     prune: t.Callable[[Expr], bool] | None = None,
+    *,
+    nodes: t.Iterable[Expr] | None = None,
 ) -> Expr:
     """
     Replace an entire tree with the result of function calls on each node.
 
     This will be traversed in reverse dfs, so leaves first.
     If new nodes are created as a result of function calls, they will also be traversed.
+    Supply nodes in parent-first order to restrict rewriting to a custom traversal.
     """
-    stack = list(expression.dfs(prune=prune))
+    stack = list(expression.dfs(prune=prune) if nodes is None else nodes)
+    new_node = expression
 
     while stack:
         node = stack.pop()

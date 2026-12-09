@@ -1,10 +1,11 @@
 from __future__ import annotations
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from sqlglot import exp
-from sqlglot.errors import OptimizeError
 from sqlglot._typing import E
+from sqlglot.errors import OptimizeError
 from sqlglot.helper import tsort
+from sqlglot.optimizer.scope import traverse_scope
 
 
 def optimize_joins(expression: E) -> E:
@@ -17,20 +18,7 @@ def optimize_joins(expression: E) -> E:
         'SELECT * FROM x JOIN z ON x.a = z.a AND TRUE JOIN y ON y.a = z.a'
     """
 
-    match_recognize: bool | None = None
-
-    for select in expression.find_all(exp.Select):
-        joins: list[exp.Join] = select.args.get("joins", [])
-
-        if not _is_reorderable(joins):
-            continue
-
-        if _star_follows_join_order(select, joins):
-            if match_recognize is None:
-                match_recognize = expression.find(exp.MatchRecognize) is not None
-            if match_recognize:
-                continue
-
+    for _, joins in _reorderable_join_groups(expression, expression.find_all(exp.Select)):
         references: dict[str, list[exp.Join]] = {}
         cross_joins: list[tuple[str, exp.Join]] = []
 
@@ -74,23 +62,9 @@ def reorder_joins(expression: E) -> E:
     """
     Reorder joins by topological sort order based on predicate references.
     """
-    match_recognize: bool | None = None
-
-    for from_ in expression.find_all(exp.From):
-        parent = from_.parent
-        if parent is None:
-            raise OptimizeError("FROM clause without parent expression")
-        joins: list[exp.Join] = parent.args.get("joins", [])
-
-        if not _is_reorderable(joins):
-            continue
-
-        if _star_follows_join_order(parent, joins):
-            if match_recognize is None:
-                match_recognize = expression.find(exp.MatchRecognize) is not None
-            if match_recognize:
-                continue
-
+    parents = (from_.parent for from_ in expression.find_all(exp.From))
+    for parent, joins in _reorderable_join_groups(expression, parents):
+        from_ = parent.args["from_"]
         joins_by_name = {join.alias_or_name: join for join in joins}
         dag = {name: other_table_names(join) for name, join in joins_by_name.items()}
         parent.set(
@@ -104,11 +78,45 @@ def reorder_joins(expression: E) -> E:
     return expression
 
 
+def _reorderable_join_groups(
+    expression: exp.Expr, parents: Iterable[exp.Expr | None]
+) -> Iterator[tuple[exp.Expr, list[exp.Join]]]:
+    scopes = None
+    for parent in parents:
+        if parent is None:
+            raise OptimizeError("FROM clause without parent expression")
+        joins = parent.args.get("joins") or []
+        if not joins or not _is_reorderable(joins):
+            continue
+        if isinstance(parent, exp.Select) and (
+            any(join.args.get("using") or join.method == "NATURAL" for join in joins)
+            or any(s.find(exp.Star) for s in parent.selects)
+        ):
+            if scopes is None:
+                scopes = {id(s.expression): s for s in traverse_scope(expression)}
+            scope = scopes.get(id(parent))
+            if scope and (scope.exposes_implicit_join_columns or scope.implicit_join_keys):
+                continue
+        yield parent, joins
+
+
 def normalize(expression: E) -> E:
     """
     Remove INNER and OUTER from joins as they are optional.
     """
+    natural_joins = None
     for join in expression.find_all(exp.Join):
+        if join.method == "NATURAL":
+            if natural_joins is None:
+                natural_joins = {
+                    id(j)
+                    for s in traverse_scope(expression)
+                    if None in s.implicit_join_keys
+                    for j in s.joins
+                    if j.method == "NATURAL"
+                }
+            if id(join) in natural_joins:
+                continue
         if (
             join.kind in ("ASOF", "PASTE")
             or join.method in ("ASOF", "POSITIONAL")
@@ -133,14 +141,6 @@ def normalize(expression: E) -> E:
             if not join.args.get("on") and not join.args.get("using"):
                 join.set("on", exp.true())
     return expression
-
-
-def _star_follows_join_order(select: exp.Expr, joins: list[exp.Join]) -> bool:
-    # A star that qualify couldn't expand selects the columns of the sources in the order they
-    # are joined. In a statement with a MATCH_RECOGNIZE whose output columns aren't all known,
-    # the joins of such a SELECT are left in the written order, e.g.
-    # SELECT * FROM x CROSS JOIN y JOIN t MATCH_RECOGNIZE (...) AS m ON x.a = m.a AND y.b = m.b
-    return bool(joins) and select.is_star
 
 
 def other_table_names(join: exp.Join) -> set[str]:

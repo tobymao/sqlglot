@@ -4179,7 +4179,15 @@ VARCHAR;
 
 # dialect: snowflake
 NVL2(NULL, 2, 3::DOUBLE);
-DOUBLE;
+UNKNOWN;
+
+# dialect: snowflake
+NVL2(col1, 2::NUMBER(8, 2), 3::NUMBER(8, 2));
+NUMBER(8, 2);
+
+# dialect: snowflake
+NVL2(col1, 2::NUMBER(8, 2), 3::NUMBER(8, 3));
+UNKNOWN;
 
 # dialect: snowflake
 NVL2(col1, col2, col3);

@@ -81,6 +81,15 @@ def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
     return expression
 
 
+def _annotate_nvl2(self: TypeAnnotator, expression: exp.Nvl2) -> exp.Expr:
+    true_type = expression.args["true"].type
+    false = expression.args.get("false")
+    return self._set_type(
+        expression,
+        true_type if false is not None and true_type == false.type else exp.DType.UNKNOWN,
+    )
+
+
 def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.DecodeCase:
     """Annotate DecodeCase with the type inferred from return values only.
 
@@ -611,7 +620,7 @@ EXPRESSION_METADATA = {
         )
     },
     exp.Median: {"annotator": _annotate_median},
-    exp.Nvl2: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false")},
+    exp.Nvl2: {"annotator": _annotate_nvl2},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
     exp.Sub: {"annotator": _annotate_sub},

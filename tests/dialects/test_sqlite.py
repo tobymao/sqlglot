@@ -1801,10 +1801,6 @@ class TestSQLite(Validator):
             "SELECT a FROM (SELECT 1 AS a, 2 AS b) AS c",
             read={"duckdb": "SELECT a FROM (SELECT 1 AS x, 2 AS y) AS c(a, b)"},
         )
-        self.validate_all(
-            "SELECT a, b FROM (SELECT a AS a, COUNT(*) AS b FROM t GROUP BY a) AS c",
-            read={"duckdb": "SELECT a, b FROM (SELECT a, COUNT(*) FROM t GROUP BY a) AS c(a, b)"},
-        )
 
     def test_trunc(self):
         # SQLite TRUNC only accepts one argument

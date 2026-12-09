@@ -690,11 +690,6 @@ def pushdown_alias_column_names(expression: exp.Expr) -> exp.Expr:
     Pushes the column names of a CTE or subquery alias down to the projections of its query, e.g.
 
         (SELECT 1 AS x) AS t(a) -> (SELECT 1 AS a) AS t
-
-    If that could change what a name in the query refers to, the projections are left as they
-    are and an outer query renames them instead, e.g.
-
-        (SELECT 1 AS x ORDER BY x) AS t(a) -> (SELECT x AS a FROM (SELECT 1 AS x ORDER BY x) AS _t) AS t
     """
     if isinstance(expression, (exp.CTE, exp.Subquery)) and expression.alias_column_names:
         query = expression.this
@@ -711,72 +706,9 @@ def pushdown_alias_column_names(expression: exp.Expr) -> exp.Expr:
         column_names = expression.alias_column_names
         expression.args["alias"].set("columns", None)
 
-        selects = query.selects
-        rest = selects[len(column_names) :]
-        names = [
-            s.alias_or_name.lower() if isinstance(s, (exp.Alias, exp.Column)) else ""
-            for s in selects
-        ]
-        columns = [c for c in query.find_all(exp.Column) if not c.table]
-        references = {c.name.lower() for c in columns}
-
-        # GROUP BY, HAVING, QUALIFY and ORDER BY resolve a name to a projection alias first, so a
-        # new alias would capture the names they refer to, e.g. (SELECT x FROM t ORDER BY a) AS c(a)
-        # can't become (SELECT x AS a FROM t ORDER BY a) AS c
-        taken = {
-            c.name.lower()
-            for c in columns
-            if not isinstance(
-                c.find_ancestor(exp.Group, exp.Having, exp.Qualify, exp.Order, exp.Select),
-                exp.Select,
-            )
-        }
-
-        # The queries of a BY NAME set operation are matched by their column names
-        by_name = any(s.args.get("by_name") for s in query.find_all(exp.SetOperation))
-
-        # A recursive CTE can't be wrapped, because its query has to remain a set operation
-        can_wrap = all(isinstance(select, (exp.Alias, exp.Column)) for select in rest) and not (
-            isinstance(expression.parent, exp.With) and expression.parent.recursive
-        )
-
-        if can_wrap and any(
-            alias != name.lower()
-            and (
-                by_name
-                or name.lower() in taken
-                or (isinstance(select, exp.Alias) and alias in references)
-            )
-            for name, select, alias in zip(column_names, selects, names)
-        ):
-            taken.update(names)
-            outer_selects: list[exp.Expr] = []
-
-            for name, select, alias in zip(column_names, selects, names):
-                # The outer query needs a unique name to refer to the projection, but an alias
-                # that the query refers to has to stay
-                if not alias or (
-                    names.count(alias) > 1
-                    and not (isinstance(select, exp.Alias) and alias in references)
-                ):
-                    alias = find_new_name(taken, name.lower())
-                    taken.add(alias)
-                    select = select.replace(exp.alias_(select.unalias(), alias))
-
-                column = exp.column((select.args.get("alias") or select.this).copy())
-                outer_selects.append(column if alias == name else column.as_(name))
-
-            outer_selects.extend(exp.column(select.alias_or_name) for select in rest)
-            expression.set(
-                "this",
-                exp.select(*outer_selects, copy=False).from_(
-                    query.subquery("_t", copy=False), copy=False
-                ),
-            )
-        else:
-            for name, select in zip(column_names, selects):
-                # Inner aliases are shadowed by the alias column names
-                select.replace(exp.alias_(select.unalias(), name))
+        for name, select in zip(column_names, query.selects):
+            # Inner aliases are shadowed by the alias column names
+            select.replace(exp.alias_(select.unalias(), name))
 
     return expression
 

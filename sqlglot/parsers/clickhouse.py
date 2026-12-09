@@ -470,8 +470,8 @@ class ClickHouseParser(parser.Parser):
 
     FUNCTION_PARSERS = {
         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "MATCH"},
-        "ARRAYJOIN": lambda self: self.expression(exp.Explode(this=self._parse_expression())),
         **dict.fromkeys(("GROUPCONCAT", "GROUP_CONCAT"), lambda self: self._parse_group_concat()),
+        "ARRAYJOIN": lambda self: self.expression(exp.Explode(this=self._parse_expression())),
         "QUANTILE": lambda self: self._parse_quantile(exp.ApproxQuantile),
         "QUANTILEEXACT": lambda self: self._parse_quantile(exp.Quantile),
         "MEDIAN": lambda self: self._parse_quantile(exp.ApproxQuantile),

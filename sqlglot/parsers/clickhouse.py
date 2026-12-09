@@ -470,8 +470,8 @@ class ClickHouseParser(parser.Parser):
 
     FUNCTION_PARSERS = {
         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "MATCH"},
+        **dict.fromkeys(("GROUPCONCAT", "GROUP_CONCAT"), lambda self: self._parse_group_concat()),
         "ARRAYJOIN": lambda self: self.expression(exp.Explode(this=self._parse_expression())),
-        "GROUPCONCAT": lambda self: self._parse_group_concat(),
         "QUANTILE": lambda self: self._parse_quantile(exp.ApproxQuantile),
         "QUANTILEEXACT": lambda self: self._parse_quantile(exp.Quantile),
         "MEDIAN": lambda self: self._parse_quantile(exp.ApproxQuantile),
@@ -894,8 +894,12 @@ class ClickHouseParser(parser.Parser):
                 this = exp.Limit(this=this, expression=limit)
             return self.expression(exp.GroupConcat(this=this, separator=separator))
 
-        # groupConcat(expr)
-        return self.expression(exp.GroupConcat(this=seq_get(args, 0)))
+        # groupConcat([DISTINCT] expr [, sep])
+        this = seq_get(args, 0)
+        separator = seq_get(args, 1)
+        if isinstance(this, exp.Distinct) and len(this.expressions) == 2:
+            separator = this.expressions.pop()
+        return self.expression(exp.GroupConcat(this=this, separator=separator))
 
     def _parse_quantile(self, expr_type: Type[exp.Quantile]) -> exp.Quantile:
         this = self._parse_lambda()

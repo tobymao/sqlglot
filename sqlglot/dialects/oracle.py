@@ -50,7 +50,8 @@ class Oracle(Dialect):
         "MONTH": "%B",  # Name of month
         "SS": "%S",  # Second (0-59)
         "TZH:TZM": "%z",
-        "TZR": "%Z",
+        "TZD": "%Z",
+        "TZR": "%Z_region",
         "WW": "%W",  # Week of year (1-53)
         "YY": "%y",  # 15
         "YYYY": "%Y",  # 2015

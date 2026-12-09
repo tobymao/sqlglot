@@ -197,9 +197,9 @@ class OracleParser(parser.Parser):
         # A space in the mask can consume an adjacent negative offset's minus sign.
         if separator:
             fmt += " "
-        fmt += "%z" if offset else "%Z"
+        fmt += "%z" if offset else "%Z_region"
         if daylight:
-            fmt += " TZD"
+            fmt += " %Z"
         return self.expression(
             exp.StrToTime(
                 this=this,

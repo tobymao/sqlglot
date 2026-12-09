@@ -2411,7 +2411,10 @@ class Parser:
         try:
             return self._parse_batch_statements(parse_method, sep_first_statement=False)
         except RecursionError as e:
-            raise self._make_error("Maximum recursion depth exceeded while parsing") from e
+            error = self._make_error("Maximum recursion depth exceeded while parsing")
+            # mypyc drops the explicit cause in `raise ... from ...`.
+            error.__cause__ = e
+            raise error
 
     def _warn_unsupported(self) -> None:
         if self._tokens_size <= 1:

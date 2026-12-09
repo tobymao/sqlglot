@@ -2296,6 +2296,9 @@ class Parser:
                 return self._parse(parser, raw_tokens, sql)
             except ParseError as e:
                 e.errors[0]["into_expression"] = expression_type
+                if isinstance(e.__cause__, RecursionError):
+                    raise
+
                 errors.append(e)
 
         raise ParseError(

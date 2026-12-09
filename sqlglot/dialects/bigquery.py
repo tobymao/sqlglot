@@ -76,6 +76,7 @@ class BigQuery(Dialect):
         # Milliseconds are only written, so BigQuery's own %E3S is read and kept as is
         "%S.%f_three": "%E3S",
         "%H:%M:%S.%f_three": "%H:%M:%E3S",
+        "%Z_region": "%Z",
     }
 
     FORMAT_MAPPING = {

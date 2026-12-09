@@ -36,6 +36,7 @@ class Spark(Spark2):
         "hh": "%Istrict",
         "mm": "%Mstrict",
         "ss": "%Sstrict",
+        "VV": "%Z_region",
     }
 
     class Tokenizer(Spark2.Tokenizer):

@@ -99,9 +99,6 @@ class OracleGenerator(generator.Generator):
         exp.StrPosition: lambda self, e: strposition_sql(
             self, e, func_name="INSTR", supports_position=True, supports_occurrence=True
         ),
-        exp.StrToTime: lambda self, e: self.func(
-            "TO_TIMESTAMP", e.this, self.format_time(e), e.args.get("nlsparam")
-        ),
         exp.StrToDate: lambda self, e: self.func(
             "TO_DATE", e.this, self.format_time(e), e.args.get("nlsparam")
         ),
@@ -151,6 +148,17 @@ class OracleGenerator(generator.Generator):
 
     def storageproperty_sql(self, expression: exp.StorageProperty) -> str:
         return f"STORAGE ({self.expressions(expression, sep=' ', flat=True)})"
+
+    def strtotime_sql(self, expression: exp.StrToTime) -> str:
+        target_type = expression.args.get("target_type")
+        name = (
+            "TO_TIMESTAMP_TZ"
+            if target_type and target_type.is_type(exp.DType.TIMESTAMPTZ)
+            else "TO_TIMESTAMP"
+        )
+        return self.func(
+            name, expression.this, self.format_time(expression), expression.args.get("nlsparam")
+        )
 
     def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:
         if expression.args.get("sysdate"):

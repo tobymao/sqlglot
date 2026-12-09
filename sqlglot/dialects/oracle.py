@@ -11,6 +11,7 @@ from sqlglot.dialects.dialect import (
 from sqlglot.generators.oracle import OracleGenerator
 from sqlglot.parsers.oracle import OracleParser
 from sqlglot.tokens import TokenType
+from sqlglot.typing.oracle import EXPRESSION_METADATA
 
 
 class Oracle(Dialect):
@@ -25,6 +26,7 @@ class Oracle(Dialect):
     ALTER_TABLE_ADD_REQUIRED_FOR_EACH_COLUMN = False
     DISABLES_ALIAS_REF_EXPANSION = True
     INTERSECT_BINDS_TIGHTER_THAN_UNION_AND_EXCEPT = False
+    EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
 
     # See section 8: https://docs.oracle.com/cd/A97630_01/server.920/a96540/sql_elements9a.htm
     NORMALIZATION_STRATEGY = NormalizationStrategy.UPPERCASE
@@ -47,10 +49,13 @@ class Oracle(Dialect):
         "MON": "%b",  # Abbreviated name of month
         "MONTH": "%B",  # Name of month
         "SS": "%S",  # Second (0-59)
+        "TZH:TZM": "%z",
+        "TZR": "%Z",
         "WW": "%W",  # Week of year (1-53)
         "YY": "%y",  # 15
         "YYYY": "%Y",  # 2015
         "FF6": "%f",  # only 6 digits are supported in python formats
+        "FF9": "%f_nine",
     }
 
     CONNECT_BY_PSEUDOCOLUMNS = {"LEVEL", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE"}

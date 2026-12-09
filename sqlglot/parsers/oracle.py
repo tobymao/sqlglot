@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import typing as t
 
 from sqlglot import exp, parser
@@ -16,6 +17,10 @@ if t.TYPE_CHECKING:
     from sqlglot._typing import E
     from sqlglot.dialects.dialect import Dialect
 
+ZONED_TIMESTAMP_RE = re.compile(
+    r":\d{1,2}:\d{1,2}(?:\.(\d+))?(\s*)(?:([+-]\d{1,2}:\d{1,2})|[A-Za-z][\w/+.-]*(\s+[A-Za-z]+)?)\s*$"
+)
+
 
 def _build_str_to_time(exp_class: type[E]) -> t.Callable[[list, Dialect], E]:
     def _builder(args: list, dialect: Dialect) -> E:
@@ -26,11 +31,17 @@ def _build_str_to_time(exp_class: type[E]) -> t.Callable[[list, Dialect], E]:
     return _builder
 
 
-def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:
+def _build_to_timestamp(
+    args: list, dialect: Dialect, with_tz: bool = False
+) -> exp.StrToTime | exp.Anonymous:
     if len(args) == 1:
-        return exp.Anonymous(this="TO_TIMESTAMP", expressions=args)
+        name = "TO_TIMESTAMP_TZ" if with_tz else "TO_TIMESTAMP"
+        return exp.Anonymous(this=name, expressions=args)
 
-    return _build_str_to_time(exp.StrToTime)(args, dialect)
+    expression = _build_str_to_time(exp.StrToTime)(args, dialect)
+    if with_tz:
+        expression.set("target_type", exp.DType.TIMESTAMPTZ.into_expr())
+    return expression
 
 
 class OracleParser(parser.Parser):
@@ -71,6 +82,7 @@ class OracleParser(parser.Parser):
         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
         "TO_CHAR": build_timetostr_or_tochar,
         "TO_TIMESTAMP": _build_to_timestamp,
+        "TO_TIMESTAMP_TZ": lambda args, dialect: _build_to_timestamp(args, dialect, with_tz=True),
         "TO_DATE": _build_str_to_time(exp.StrToDate),
         "TRUNC": build_formatted_trunc,
         "VARIANCE": lambda args: exp.Variance(
@@ -154,10 +166,7 @@ class OracleParser(parser.Parser):
 
     TYPE_LITERAL_PARSERS = {
         exp.DType.DATE: lambda self, this, _: self.expression(exp.DateStrToDate(this=this)),
-        # https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/NLS_TIMESTAMP_FORMAT.html
-        exp.DType.TIMESTAMP: lambda self, this, _: _build_to_timestamp(
-            [this, '"%Y-%m-%d %H:%M:%S.%f"'], self.dialect
-        ),
+        exp.DType.TIMESTAMP: lambda self, this, _: self._parse_timestamp_literal(this),
     }
 
     # SELECT UNIQUE .. is old-style Oracle syntax for SELECT DISTINCT ..
@@ -175,6 +184,29 @@ class OracleParser(parser.Parser):
         if join.args.get("on") or join.args.get("using"):
             return False
         return super()._match_recognize_binds_to_join(join)
+
+    def _parse_timestamp_literal(self, this: exp.Expr) -> exp.StrToTime:
+        fmt = "%Y-%m-%d %H:%M:%S"
+        match = ZONED_TIMESTAMP_RE.search(this.name)
+        if not match:
+            return self.expression(exp.StrToTime(this=this, format=exp.Literal.string(f"{fmt}.%f")))
+
+        fraction, separator, offset, daylight = match.groups()
+        if fraction:
+            fmt += ".%f_nine" if len(fraction) > 6 else ".%f"
+        # A space in the mask can consume an adjacent negative offset's minus sign.
+        if separator:
+            fmt += " "
+        fmt += "%z" if offset else "%Z"
+        if daylight:
+            fmt += " TZD"
+        return self.expression(
+            exp.StrToTime(
+                this=this,
+                format=exp.Literal.string(fmt),
+                target_type=exp.DType.TIMESTAMPTZ.into_expr(),
+            )
+        )
 
     def _parse_physical_property(self) -> exp.PhysicalProperty:
         name = self._prev.text.upper()

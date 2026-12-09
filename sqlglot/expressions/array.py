@@ -175,6 +175,10 @@ class ArraySize(Expression, Func):
     _sql_names = ["ARRAY_SIZE", "ARRAY_LENGTH"]
 
 
+class Cardinality(Expression, Func):
+    pass
+
+
 class ArraySum(Expression, Func):
     arg_types = {"this": True, "expression": False}
 

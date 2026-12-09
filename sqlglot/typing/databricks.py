@@ -33,6 +33,7 @@ EXPRESSION_METADATA = {
             exp.Secret,
         }
     },
+    exp.Cardinality: {"returns": exp.DType.INT},
     exp.RegrCount: {"returns": exp.DType.BIGINT},
     exp.Search: {"returns": exp.DType.BOOLEAN},
     exp.TimestampTrunc: {"returns": exp.DType.TIMESTAMP},

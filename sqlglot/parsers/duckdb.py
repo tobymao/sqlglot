@@ -131,6 +131,7 @@ class DuckDBParser(parser.Parser):
     PIVOT_COLUMN_NAMING = "agg_name_if_aliased_or_multiple"
 
     SUPPORTS_DIRECTED_JOIN = False
+    SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS = False
 
     JOIN_KINDS = parser.Parser.JOIN_KINDS - {TokenType.STRAIGHT_JOIN}
 

@@ -2009,6 +2009,9 @@ class Parser:
     # as BigQuery, where all joins have the same precedence.
     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = False
 
+    # Whether CROSS and NATURAL joins can consume an ON or USING clause.
+    SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS: t.ClassVar = True
+
     # Whether a MATCH_RECOGNIZE that follows a join reads the joined relations, e.g. whether
     # a CROSS JOIN b MATCH_RECOGNIZE (...) reads `a CROSS JOIN b` rather than `b`
     MATCH_RECOGNIZE_APPLIES_TO_JOINS: t.ClassVar = False
@@ -5004,9 +5007,12 @@ class Parser:
         if self._match(TokenType.MATCH_CONDITION):
             kwargs["match_condition"] = self._parse_wrapped(self._parse_comparison)
 
-        if self._match(TokenType.ON):
+        accepts_condition = self.SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS or (
+            kwargs.get("kind") != "CROSS" and kwargs.get("method") != "NATURAL"
+        )
+        if accepts_condition and self._match(TokenType.ON):
             kwargs["on"] = self._parse_disjunction()
-        elif self._match(TokenType.USING):
+        elif accepts_condition and self._match(TokenType.USING):
             kwargs["using"] = self._parse_using_identifiers()
         elif (
             not method

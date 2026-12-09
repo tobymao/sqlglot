@@ -2761,7 +2761,7 @@ WHERE
                 "WITH cte AS (SELECT * FROM t) SELECT * FROM cte",
             )
 
-            self.assertIn("Can't push down CTE column names for star queries.", cm.output[0])
+            self.assertIn("Can't push down alias column names for star queries.", cm.output[0])
             self.assertIn("Named columns are not supported in table alias.", cm.output[1])
 
         with self.assertLogs(helper_logger) as cm:
@@ -3161,8 +3161,7 @@ OPTIONS (
             },
         )
 
-    @mock.patch("sqlglot.generators.bigquery.logger")
-    def test_pushdown_cte_column_names(self, logger):
+    def test_pushdown_alias_column_names(self):
         with self.assertRaises(UnsupportedError):
             transpile(
                 "WITH cte(foo) AS (SELECT * FROM tbl) SELECT foo FROM cte",
@@ -3190,6 +3189,26 @@ OPTIONS (
         self.validate_all(
             "WITH cte AS (SELECT 1 AS foo UNION ALL SELECT 2) SELECT foo FROM cte",
             read={"postgres": "WITH cte(foo) AS (SELECT 1 UNION ALL SELECT 2) SELECT foo FROM cte"},
+        )
+        self.validate_all(
+            "SELECT foo FROM (SELECT 1 AS foo, 2 AS baz) AS t",
+            read={"postgres": "SELECT foo FROM (SELECT 1 AS bar, 2 AS baz) AS t(foo)"},
+        )
+        self.validate_all(
+            "SELECT foo FROM (SELECT 1 AS foo UNION ALL SELECT 2) AS t",
+            read={"postgres": "SELECT foo FROM (SELECT 1 UNION ALL SELECT 2) AS t(foo)"},
+        )
+        self.validate_all(
+            "SELECT foo FROM (SELECT bar AS foo FROM (SELECT x + 1 AS bar FROM tbl GROUP BY bar) AS _t) AS t",
+            read={
+                "postgres": "SELECT foo FROM (SELECT x + 1 AS bar FROM tbl GROUP BY bar) AS t(foo)"
+            },
+        )
+        self.validate_all(
+            "WITH RECURSIVE cte AS (SELECT x + 0 AS n FROM tbl UNION ALL SELECT n + 1 FROM cte WHERE n < 3) SELECT n FROM cte",
+            read={
+                "postgres": "WITH RECURSIVE cte(n) AS (SELECT x + 0 AS x FROM tbl UNION ALL SELECT n + 1 FROM cte WHERE n < 3) SELECT n FROM cte"
+            },
         )
 
     def test_json_literal(self):

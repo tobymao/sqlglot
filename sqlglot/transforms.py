@@ -685,6 +685,66 @@ def add_recursive_cte_column_names(expression: exp.Expr) -> exp.Expr:
     return expression
 
 
+def pushdown_alias_column_names(expression: exp.Expr) -> exp.Expr:
+    """
+    Pushes the column names of a CTE or subquery alias down to the projections of its query, e.g.
+
+        (SELECT 1 AS x) AS t(a) -> (SELECT 1 AS a) AS t
+
+    An alias that the query itself refers to is kept, and an outer query renames it instead, e.g.
+
+        (SELECT 1 AS x ORDER BY x) AS t(a) -> (SELECT x AS a FROM (SELECT 1 AS x ORDER BY x) AS _t) AS t
+    """
+    if isinstance(expression, (exp.CTE, exp.Subquery)) and expression.alias_column_names:
+        query = expression.this
+
+        if not isinstance(query, exp.Query):
+            return expression
+
+        if query.is_star:
+            raise UnsupportedError(
+                "Can't push down alias column names for star queries. Run the query through"
+                " the optimizer or use 'qualify' to expand the star projections first."
+            )
+
+        column_names = expression.alias_column_names
+        expression.args["alias"].set("columns", None)
+
+        selects = query.selects
+        rest = selects[len(column_names) :]
+        references = {c.name.lower() for c in query.find_all(exp.Column) if not c.table}
+
+        # A recursive CTE can't be wrapped, because its query has to remain a set operation
+        can_wrap = all(isinstance(select, (exp.Alias, exp.Column)) for select in rest) and not (
+            isinstance(expression.parent, exp.With) and expression.parent.recursive
+        )
+        outer_selects: list[exp.Expr] = []
+
+        for name, select in zip(column_names, selects):
+            if (
+                can_wrap
+                and isinstance(select, exp.Alias)
+                and select.alias != name
+                and select.alias.lower() in references
+            ):
+                outer_selects.append(exp.column(select.args["alias"].copy()).as_(name))
+            else:
+                # Inner aliases are shadowed by the alias column names
+                select.replace(exp.alias_(select.unalias(), name))
+                outer_selects.append(exp.column(name))
+
+        if any(isinstance(select, exp.Alias) for select in outer_selects):
+            outer_selects.extend(exp.column(select.alias_or_name) for select in rest)
+            expression.set(
+                "this",
+                exp.select(*outer_selects, copy=False).from_(
+                    query.subquery("_t", copy=False), copy=False
+                ),
+            )
+
+    return expression
+
+
 def epoch_cast_to_ts(expression: exp.Expr) -> exp.Expr:
     """Replace 'epoch' in casts by the equivalent date literal."""
     if (

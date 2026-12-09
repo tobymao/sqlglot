@@ -97,6 +97,7 @@ class Scope:
     _column_index: set[int]
     _selected_sources: dict[str, tuple[exp.Selectable, exp.Table | Scope]] | None
     _join_nullability: dict[str, bool] | None
+    _has_grouping_sets: bool
     _columns: list[exp.Column] | None
     _external_columns: list[exp.Column] | None
     _local_columns: list[exp.Column] | None
@@ -486,15 +487,29 @@ class Scope:
         for table, cte_name in self._table_arguments:
             yield table, self.cte_sources.get(cte_name, table) if cte_name is not None else table
 
-    def is_null_extended(self, source_name: str) -> bool:
-        """Whether a join can supply NULLs for this source, including correlated references."""
+    def is_null_extended(self, column: exp.Column) -> bool:
+        """Whether joins, or grouping sets at the reference site, can supply NULL."""
+        source_name = column.table
+        reference: exp.Expr = column
         scope: Scope | None = self
         while scope:
             if scope._join_nullability is None:
                 scope._join_nullability = _get_join_nullability(scope.expression)
+                group = scope.expression.args.get("group")
+                scope._has_grouping_sets = bool(
+                    group
+                    and any(
+                        isinstance(e, (exp.Rollup, exp.Cube, exp.GroupingSets))
+                        for e in group.iter_expressions()
+                    )
+                )
             nullable = scope._join_nullability.get(source_name)
             if nullable is not None:
-                return nullable
+                return nullable or (
+                    scope._has_grouping_sets and _reads_grouped_rows(reference, scope.expression)
+                )
+            # A correlated column is evaluated where its subquery appears in the owning scope.
+            reference = scope.expression
             scope = scope.parent
         return False
 
@@ -951,6 +966,29 @@ def _is_derived_table(expression: exp.Expr) -> bool:
         expression.alias
         or expression.args.get("pivots")
         or isinstance(expression.this, exp.UNWRAPPED_QUERIES)
+    )
+
+
+def _reads_grouped_rows(node: exp.Expr, select: exp.Expr) -> bool:
+    in_aggregate = False
+    while (parent := node.parent) is not None and parent is not select:
+        # OVER applies only to its function, not to nested aggregates or partition keys.
+        if in_aggregate and (node.arg_key != "this" or isinstance(parent, exp.Func)):
+            return False
+        # Grouping indicators reference the grouping keys, not the aggregate's input rows.
+        if isinstance(parent, (exp.Window, exp.Grouping, exp.GroupingId)):
+            return True
+        in_aggregate = in_aggregate or isinstance(
+            parent, (exp.AggFunc, exp.Filter, exp.WithinGroup)
+        )
+        node = parent
+    return not in_aggregate and node.arg_key in (
+        "expressions",
+        "having",
+        "order",
+        "qualify",
+        "windows",
+        "distinct",
     )
 
 

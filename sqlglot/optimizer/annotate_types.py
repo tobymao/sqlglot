@@ -508,7 +508,7 @@ class TypeAnnotator:
                     stack.append((child_expr, False))
                 continue
 
-            # A rewrite may have moved an already annotated expression across an outer join.
+            # A rewrite may have moved an already annotated expression into a nullable context.
             if scope and expr.meta_get("nonnull"):
                 expr.meta.pop("nonnull")
 
@@ -580,7 +580,7 @@ class TypeAnnotator:
                 self._restore_dot_parts(expr)
 
                 if expr.type and expr.type.args.get("nullable") is False:
-                    if scope.is_null_extended(expr.table):
+                    if scope.is_null_extended(expr):
                         # The schema or an inner projection may share this type.
                         expr.type = expr.type.copy()
                         expr.type.set("nullable", None)

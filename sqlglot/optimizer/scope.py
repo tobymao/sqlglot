@@ -978,6 +978,9 @@ def _reads_grouped_rows(node: exp.Expr, select: exp.Expr) -> bool:
         # Grouping indicators reference the grouping keys, not the aggregate's input rows.
         if isinstance(parent, (exp.Window, exp.Grouping, exp.GroupingId)):
             return True
+        if isinstance(parent, (exp.Limit, exp.Offset)) and parent.parent is select:
+            # LIMIT ... [OFFSET ...] BY keys read grouped rows; the counts do not.
+            return not in_aggregate and node.arg_key == "expressions"
         in_aggregate = in_aggregate or isinstance(
             parent, (exp.AggFunc, exp.Filter, exp.WithinGroup)
         )
@@ -986,6 +989,9 @@ def _reads_grouped_rows(node: exp.Expr, select: exp.Expr) -> bool:
         "expressions",
         "having",
         "order",
+        "sort",
+        "cluster",
+        "distribute",
         "qualify",
         "windows",
         "distinct",

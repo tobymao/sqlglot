@@ -14,7 +14,7 @@ from sqlglot.helper import (
     seq_get,
 )
 from sqlglot.errors import OptimizeError
-from sqlglot.optimizer.scope import Scope, traverse_scope
+from sqlglot.optimizer.scope import Scope, _reads_grouped_rows, traverse_scope
 from sqlglot.schema import MappingSchema, Schema, ensure_schema
 
 if t.TYPE_CHECKING:
@@ -492,6 +492,7 @@ class TypeAnnotator:
         scope: Scope | None = None,
     ) -> None:
         """Annotate an expression and its descendants using the supplied scope."""
+        grouping_keys = scope.grouping_set_keys if scope else None
         stack = [(expression, False)]
 
         while stack:
@@ -601,6 +602,22 @@ class TypeAnnotator:
                 self._set_type(expr, exp.DType.UNKNOWN)
 
             self._restore_dot_parts(expr)
+
+            # A subtotal substitutes NULL for the whole key, even for a predicate like x IS NULL.
+            if (
+                grouping_keys
+                and (
+                    expr.meta_get("nonnull")
+                    or (expr.type and expr.type.args.get("nullable") is False)
+                )
+                and expr in grouping_keys
+                and scope
+                and _reads_grouped_rows(expr, scope.expression)
+            ):
+                expr.meta.pop("nonnull", None)
+                if expr.type and expr.type.args.get("nullable") is False:
+                    expr.type = expr.type.copy()
+                    expr.type.set("nullable", None)
 
     def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
         source = scope.sources.get(expression.name)

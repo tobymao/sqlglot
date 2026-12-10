@@ -13,6 +13,7 @@ from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
+    GROUPING_CONTAINERS,
     Scope,
     build_scope,
     find_all_in_scope,
@@ -26,9 +27,6 @@ from sqlglot.schema import Schema, ensure_schema
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
     from collections.abc import Iterable
-
-
-GROUPING_CONTAINERS = (exp.Group, exp.GroupingSets, exp.Cube, exp.Rollup, exp.Tuple, exp.Paren)
 
 
 def qualify_columns(

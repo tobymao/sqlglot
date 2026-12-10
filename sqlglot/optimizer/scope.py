@@ -20,6 +20,8 @@ if t.TYPE_CHECKING:
 TRAVERSABLES = (exp.Query, exp.DDL, exp.DML)
 
 ROW_LEVEL_AGG_FUNCS = (exp.Count,)
+GROUPING_CONTAINERS = (exp.Group, exp.GroupingSets, exp.Cube, exp.Rollup, exp.Tuple, exp.Paren)
+_NO_GROUPING_KEYS: frozenset[exp.Expr] = frozenset()
 
 # The node types `Scope._collect` classifies, roughly ordered by frequency. `exp.Query`
 # covers subqueries, and `exp.UDTF` covers laterals.
@@ -97,7 +99,7 @@ class Scope:
     _column_index: set[int]
     _selected_sources: dict[str, tuple[exp.Selectable, exp.Table | Scope]] | None
     _join_nullability: dict[str, bool] | None
-    _has_grouping_sets: bool
+    _grouping_set_keys: frozenset[exp.Expr] | None
     _columns: list[exp.Column] | None
     _external_columns: list[exp.Column] | None
     _local_columns: list[exp.Column] | None
@@ -158,6 +160,7 @@ class Scope:
         self._column_index = set()
         self._selected_sources = None
         self._join_nullability = None
+        self._grouping_set_keys = None
         self._columns = None
         self._external_columns = None
         self._local_columns = None
@@ -487,6 +490,23 @@ class Scope:
         for table, cte_name in self._table_arguments:
             yield table, self.cte_sources.get(cte_name, table) if cte_name is not None else table
 
+    @property
+    def grouping_set_keys(self) -> frozenset[exp.Expr]:
+        if self._grouping_set_keys is None:
+            group = self.expression.args.get("group")
+            if group and any(
+                isinstance(e, (exp.Rollup, exp.Cube, exp.GroupingSets))
+                for e in group.iter_expressions()
+            ):
+                self._grouping_set_keys = frozenset(
+                    key
+                    for key in group.walk(prune=lambda n: not isinstance(n, GROUPING_CONTAINERS))
+                    if not isinstance(key, GROUPING_CONTAINERS)
+                )
+            else:
+                self._grouping_set_keys = _NO_GROUPING_KEYS
+        return self._grouping_set_keys
+
     def is_null_extended(self, column: exp.Column) -> bool:
         """Whether joins, or grouping sets at the reference site, can supply NULL."""
         source_name = column.table
@@ -495,18 +515,11 @@ class Scope:
         while scope:
             if scope._join_nullability is None:
                 scope._join_nullability = _get_join_nullability(scope.expression)
-                group = scope.expression.args.get("group")
-                scope._has_grouping_sets = bool(
-                    group
-                    and any(
-                        isinstance(e, (exp.Rollup, exp.Cube, exp.GroupingSets))
-                        for e in group.iter_expressions()
-                    )
-                )
             nullable = scope._join_nullability.get(source_name)
             if nullable is not None:
                 return nullable or (
-                    scope._has_grouping_sets and _reads_grouped_rows(reference, scope.expression)
+                    bool(scope.grouping_set_keys)
+                    and _reads_grouped_rows(reference, scope.expression)
                 )
             # A correlated column is evaluated where its subquery appears in the owning scope.
             reference = scope.expression

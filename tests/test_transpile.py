@@ -1141,66 +1141,6 @@ WHERE
                 self.assertEqual(result.type, exp.DataType.build(dtype))
                 self.assertEqual(result.sql(target), expected)
 
-    def test_indexed_array_lambdas(self):
-        for source, target, sql, expected in (
-            (
-                "spark",
-                "duckdb",
-                "TRANSFORM(ARRAY(ARRAY(10,20), ARRAY(30,40)), (x,i) -> x[i])",
-                "LIST_TRANSFORM([[10, 20], [30, 40]], LAMBDA x, i : x[CAST(i - 1 AS INT) + 1])",
-            ),
-            (
-                "duckdb",
-                "spark",
-                "LIST_TRANSFORM([[10,20],[30,40]], LAMBDA x,i: x[i])",
-                "TRANSFORM(ARRAY(ARRAY(10, 20), ARRAY(30, 40)), (x, i) -> x[CAST(i + 1 AS BIGINT) - 1])",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "TRANSFORM(ARRAY(MAP(0,10), MAP(1,40)), (x,i) -> x[i])",
-                "LIST_TRANSFORM([MAP([0], [10]), MAP([1], [40])], LAMBDA x, i : x[CAST(i - 1 AS INT)])",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "FILTER(ARRAY(10,20), (x,i) -> i = 0)",
-                "LIST_FILTER([10, 20], LAMBDA x, i : CAST(i - 1 AS INT) = 0)",
-            ),
-            (
-                "duckdb",
-                "spark",
-                "LIST_FILTER([10,20], LAMBDA x,i: i = 1)",
-                "FILTER(ARRAY(10, 20), (x, i) -> CAST(i + 1 AS BIGINT) = 1)",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "TRANSFORM(ARRAY(1), (x,i) -> TRANSFORM(ARRAY(10), (y,j) -> i+j))",
-                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA y, j : CAST(i - 1 AS INT) + CAST(j - 1 AS INT)))",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "TRANSFORM(ARRAY(1), (x,i) -> TRANSFORM(ARRAY(10), i -> i))",
-                "LIST_TRANSFORM([1], LAMBDA x, i : LIST_TRANSFORM([10], LAMBDA i : i))",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "TRANSFORM(ARRAY(STRUCT(10 AS i)), (x,i) -> STRUCT(x.i+i AS i))",
-                "LIST_TRANSFORM([{'i': 10}], LAMBDA x, i : {'i': x.i + CAST(i - 1 AS INT)})",
-            ),
-        ):
-            with self.subTest(source=source, sql=sql):
-                query = qualify(
-                    parse_one(f"SELECT {sql} AS v", read=source), dialect=source, identify=False
-                )
-                func = annotate_types(query, dialect=source).selects[0].this
-                original = func.sql(source)
-                self.assertEqual(func.sql(target, copy=False), expected)
-                self.assertEqual(func.sql(source), original)
-
     def test_nested_subscript_types(self):
         for source, target, sql, expected in (
             (

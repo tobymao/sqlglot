@@ -679,7 +679,7 @@ class GroupingSets(Expression):
 
 
 class Lambda(Expression):
-    arg_types = {"this": True, "expressions": True, "index_offset": False, "index_type": False}
+    arg_types = {"this": True, "expressions": True}
 
     def parameter_references(self, parameter: Identifier) -> t.Iterator[Identifier]:
         """Yield uses of a parameter in the body, including captures by nested lambdas."""

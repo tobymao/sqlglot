@@ -2646,7 +2646,7 @@ class TestDuckDB(Validator):
             self.assertEqual(bracket.sql("duckdb"), "t.x[1]")
             self.assertEqual(bracket.sql("bigquery"), "t.x[1]")
             self.assertEqual(self.parse_one("x[3 - 1]").sql("bigquery"), "x[3 - 1]")
-            self.assertEqual(self.parse_one("[10, 20][i]").sql("bigquery"), "[10, 20][i - 1]")
+            self.assertEqual(self.parse_one("[10, 20][2]").sql("bigquery"), "[10, 20][1]")
             infer.assert_not_called()
 
         for dtype, target, expected in (

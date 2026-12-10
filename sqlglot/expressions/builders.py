@@ -1195,14 +1195,12 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return expressions
 
-    if not (
-        positional
-        or this.is_type(DType.ARRAY)
-        or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
-        or (
-            this.is_type(DType.VARIANT, DType.STRUCT)
-            and (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
-            and not _is_parsed_json(this)
+    if not positional and not (
+        (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
+        and (
+            this.is_type(DType.ARRAY)
+            or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
+            or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
         )
     ):
         return expressions

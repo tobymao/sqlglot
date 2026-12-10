@@ -613,27 +613,24 @@ class TypeAnnotator:
 
     def _bind_lambda_parameters(self, expression: exp.Lambda) -> None:
         func = expression.parent
-        if not isinstance(func, (exp.Transform, exp.ArrayFilter)):
+        param = seq_get(expression.expressions, 0)
+        if not (
+            isinstance(func, (exp.Transform, exp.ArrayFilter))
+            and func.this.is_type(exp.DType.ARRAY)
+            and isinstance(param, exp.Identifier)
+        ):
             return
 
-        element_type = (
-            seq_get(func.this.type.expressions, 0) if func.this.is_type(exp.DType.ARRAY) else None
-        )
-        index = self.dialect.ARRAY_LAMBDA_INDEX
-        for param, dtype in zip(
-            expression.expressions, (element_type, index[1] if index else None)
-        ):
-            if not isinstance(param, exp.Identifier):
-                continue
-            if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
-                dtype = param.type
-            if not dtype:
-                continue
+        dtype = seq_get(func.this.type.expressions, 0)
+        if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
+            dtype = param.type
+        if not dtype:
+            return
 
-            self._set_type(param, dtype)
-            for ref in expression.parameter_references(param):
-                if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
-                    self._set_type(ref, dtype)
+        self._set_type(param, dtype)
+        for ref in expression.parameter_references(param):
+            if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
+                self._set_type(ref, dtype)
 
     def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
         source = scope.sources.get(expression.name)

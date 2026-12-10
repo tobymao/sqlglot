@@ -6686,7 +6686,21 @@ class Parser:
             this = self.expression(exp.In(this=this, unnest=unnest))
         elif self._match_set((TokenType.L_PAREN, TokenType.L_BRACKET)):
             matched_l_paren = self._prev.token_type == TokenType.L_PAREN
-            expressions = self._parse_csv(lambda: self._parse_select_or_expression(alias=alias))
+
+            if matched_l_paren and self._is_values_identifier():
+                index = self._index
+                expressions = self._try_parse(
+                    lambda: self._parse_csv(lambda: self._parse_select_or_expression(alias=alias))
+                )
+                if (
+                    not expressions
+                    or self._curr.token_type != TokenType.R_PAREN
+                    or any(isinstance(e, exp.SetOperation) for e in expressions)
+                ):
+                    self._retreat(index)
+                    expressions = self._parse_csv(self._parse_select)
+            else:
+                expressions = self._parse_csv(lambda: self._parse_select_or_expression(alias=alias))
 
             if len(expressions) == 1 and isinstance(query := expressions[0], exp.Query):
                 this = self.expression(

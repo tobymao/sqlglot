@@ -1268,6 +1268,46 @@ WHERE
         typed = annotate_types(qualified, schema=schema, dialect="presto")
         self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
 
+    def test_schema_typed_subscripts(self):
+        schema = {
+            "t": {
+                "m": "MAP(VARCHAR, INTEGER)",
+                "mi": "MAP(INTEGER, INTEGER)",
+                "a": "ARRAY(INTEGER)",
+                "aa": "ARRAY(ARRAY(INTEGER))",
+                "am": "ARRAY(MAP(INTEGER, INTEGER))",
+                "k": "VARCHAR",
+                "i": "INTEGER",
+            }
+        }
+        for sql, expected in (
+            ("m['k']", "t.m['k']"),
+            ("mi[1]", "t.mi[1]"),
+            ("mi[i]", "t.mi[t.i]"),
+            ("a[1]", "t.a[0]"),
+            ("a[i + 1]", "t.a[(t.i + 1) - 1]"),
+            ("aa[1][2]", "t.aa[0][1]"),
+            ("am[1][3]", "t.am[0][3]"),
+            ("SPLIT(k, ',')[1]", "SPLIT(t.k, ',')[0]"),
+            (
+                "ARRAY_REMOVE(a, 0)[1]",
+                "ARRAY(SELECT _u FROM UNNEST(t.a) AS _u WHERE _u <> 0)[0]",
+            ),
+            ("ARRAY_EXCEPT(a, a)[1]", "ARRAY_EXCEPT(t.a, t.a)[0]"),
+            ("ARRAY_INTERSECT(a, a)[1]", "ARRAY_INTERSECT(t.a, t.a)[0]"),
+            ("FLATTEN(aa)[1]", "FLATTEN(t.aa)[0]"),
+            ("MAP_KEYS(m)[1]", "MAP_KEYS(t.m)[0]"),
+        ):
+            with self.subTest(sql=sql):
+                query = qualify(
+                    parse_one(f"SELECT {sql} FROM t", read="trino"),
+                    schema=schema,
+                    dialect="trino",
+                    identify=False,
+                )
+                typed = annotate_types(query, schema=schema, dialect="trino")
+                self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
+
     def test_row_index_offset(self):
         schema = {"t": {"r": "ROW(a ARRAY(INTEGER))"}}
         query = parse_one("SELECT r[1][1] FROM t", read="trino")

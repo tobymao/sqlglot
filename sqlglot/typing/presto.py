@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
+from sqlglot.helper import seq_get
 from sqlglot.typing import EXPRESSION_METADATA, annotate_array_transform
 
 if t.TYPE_CHECKING:
@@ -49,6 +50,7 @@ EXPRESSION_METADATA = {
         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
         for expr_type in {
             exp.ArrayDistinct,
+            exp.ArrayExcept,
             exp.ArrayFilter,
             exp.DateTrunc,
             exp.Reverse,
@@ -59,6 +61,24 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
+    exp.ArrayIntersect: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+    exp.Split: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
+    exp.Flatten: {
+        "annotator": lambda self, e: self._set_type(
+            e,
+            seq_get(e.this.type.expressions, 0) if e.this.is_type(exp.DType.ARRAY) else None,
+        )
+    },
+    exp.MapKeys: {
+        "annotator": lambda self, e: self._set_type(
+            e,
+            exp.DataType(
+                this=exp.DType.ARRAY, expressions=[e.this.type.expressions[0].copy()], nested=True
+            )
+            if e.this.is_type(exp.DType.MAP) and e.this.type.expressions
+            else None,
+        )
+    },
     exp.Transform: {"annotator": annotate_array_transform},
     exp.Div: {"annotator": lambda self, e: self._annotate_div(e, coerce_integer_operands=True)},
     exp.Mod: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "expression")},

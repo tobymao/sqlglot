@@ -1165,8 +1165,6 @@ def null() -> Null:
 def _is_parsed_json(this: Expr) -> bool:
     while isinstance(this, (Bracket, Dot, Paren)):
         this = this.this
-    if isinstance(this, Array):
-        return bool(this.expressions) and all(isinstance(e, ParseJSON) for e in this.expressions)
     return isinstance(this, ParseJSON)
 
 

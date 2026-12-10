@@ -28,6 +28,7 @@ from sqlglot.expressions.core import (
     Neg,
     Not,
     Null,
+    Parameter,
     Paren,
     Placeholder,
     Slice,
@@ -1169,6 +1170,16 @@ def _is_parsed_json(this: Expr) -> bool:
     return isinstance(this, ParseJSON)
 
 
+def _literal_type(expression: Expr) -> Expr:
+    """Annotates a copy of a column-free expression, e.g. a literal array or integer arithmetic."""
+    if expression.type is not None or expression.find(Column, Identifier, Placeholder, Parameter):
+        return expression
+
+    from sqlglot.optimizer.annotate_types import annotate_types
+
+    return annotate_types(expression.copy())
+
+
 def unwrap_text_casts(expression: Expr) -> Expr:
     """
     Strips parentheses and casts to text types, e.g. so that `CAST('a' AS VARCHAR)` can be
@@ -1228,8 +1239,9 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
+    this = _literal_type(this)
     if not positional and not (
-        (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
+        (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
         and (
             this.is_type(DType.ARRAY)
             or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))

@@ -1094,16 +1094,16 @@ WHERE
             ),
             (
                 "duckdb",
-                "spark",
+                "duckdb",
                 "SELECT LIST_TRANSFORM([10], LAMBDA x, i: i) AS v",
-                "TRANSFORM(ARRAY(10), (x, i) -> i)",
+                "LIST_TRANSFORM([10], LAMBDA x, i : i)",
                 "ARRAY<BIGINT>",
             ),
             (
                 "spark",
-                "duckdb",
+                "spark",
                 "SELECT TRANSFORM(ARRAY(10), (x, i) -> i) AS v",
-                "LIST_TRANSFORM([10], LAMBDA x, i : i)",
+                "TRANSFORM(ARRAY(10), (x, i) -> i)",
                 "ARRAY<INT>",
             ),
             (

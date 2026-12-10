@@ -28,7 +28,7 @@ from sqlglot.dialects.dialect import (
     var_map_sql,
 )
 from sqlglot.generator import unsupported_args
-from sqlglot.helper import find_new_name, flatten, seq_get
+from sqlglot.helper import csv, find_new_name, flatten, seq_get
 from sqlglot.optimizer.scope import build_scope, find_all_in_scope
 from sqlglot.parsers.snowflake import (
     RANKING_WINDOW_FUNCTIONS_WITH_FRAME,
@@ -867,12 +867,11 @@ class SnowflakeGenerator(generator.Generator):
         like = self.sql(expression, "like")
         like = f" LIKE {like}" if like else ""
 
-        scope = self.sql(expression, "scope")
-        scope = f" {scope}" if scope else ""
+        scope = csv(self.sql(expression, "scope_kind"), self.sql(expression, "scope"), sep=" ")
+        scope = f" IN {scope}" if scope else ""
 
-        scope_kind = self.sql(expression, "scope_kind")
-        if scope_kind:
-            scope_kind = f" IN {scope_kind}"
+        for_metric = self.sql(expression, "for_metric")
+        for_metric = f" FOR METRIC {for_metric}" if for_metric else ""
 
         starts_with = self.sql(expression, "starts_with")
         if starts_with:
@@ -887,7 +886,7 @@ class SnowflakeGenerator(generator.Generator):
         privileges = self.expressions(expression, key="privileges", flat=True)
         privileges = f" WITH PRIVILEGES {privileges}" if privileges else ""
 
-        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope_kind}{scope}{starts_with}{limit}{from_}{privileges}"
+        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope}{for_metric}{starts_with}{limit}{from_}{privileges}"
 
     def rowaccessproperty_sql(self, expression: exp.RowAccessProperty) -> str:
         if not expression.this:

@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.helper import seq_get
-from sqlglot.typing import EXPRESSION_METADATA, annotate_array_transform
+from sqlglot.typing import EXPRESSION_METADATA
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -104,7 +104,6 @@ EXPRESSION_METADATA = {
             else None,
         )
     },
-    exp.Transform: {"annotator": annotate_array_transform},
     exp.Div: {"annotator": lambda self, e: self._annotate_div(e, coerce_integer_operands=True)},
     exp.Mod: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "expression")},
     exp.Rand: {

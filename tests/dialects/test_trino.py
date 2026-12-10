@@ -2,11 +2,37 @@ from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, p
 from sqlglot.generator import logger as generator_logger
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
 
 
 class TestTrino(Validator):
     dialect = "trino"
+
+    def test_typed_array_subscripts(self):
+        schema = {"t": {"a": "ARRAY(INT)", "b": "ARRAY(BIGINT)", "m": "MAP(INT, VARCHAR)"}}
+        for source, element_type, targets in (
+            ("ARRAY_UNION(a, b)", "BIGINT", {"spark": "ARRAY_UNION(t.a, t.b)[0]"}),
+            ("MAP_VALUES(m)", "VARCHAR", {"spark": "MAP_VALUES(t.m)[0]"}),
+            (
+                "CONCAT(a, a)",
+                "INT",
+                {"bigquery": "ARRAY_CONCAT(t.a, t.a)[0]", "duckdb": "(t.a || t.a)[1]"},
+            ),
+            ("REVERSE(a)", "INT", {"duckdb": "LIST_REVERSE(t.a)[1]"}),
+        ):
+            with self.subTest(source=source):
+                query = qualify(
+                    parse_one(f"SELECT {source}[1] FROM t", read="trino"),
+                    dialect="trino",
+                    schema=schema,
+                    quote_identifiers=False,
+                )
+                annotate_types(query, schema=schema, dialect="trino", overwrite_types=False)
+                bracket = query.find(exp.Bracket)
+                self.assertEqual(bracket.this.type, exp.DataType.build(f"ARRAY<{element_type}>"))
+                for target, expected in targets.items():
+                    self.assertEqual(bracket.sql(target), expected)
 
     def test_hash_inputs(self):
         self.validate_all(

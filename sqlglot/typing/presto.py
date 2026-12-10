@@ -59,6 +59,13 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
+    exp.Concat: {
+        "annotator": lambda self, e: (
+            annotate_array_args(self, e, e.expressions)
+            if e.expressions and all(arg.is_type(exp.DType.ARRAY) for arg in e.expressions)
+            else self._set_type(e, exp.DType.VARCHAR)
+        )
+    },
     **{
         expr_type: {"annotator": lambda self, e: annotate_array_args(self, e, e.iter_expressions())}
         for expr_type in (exp.ArrayExcept, exp.ArrayIntersect)

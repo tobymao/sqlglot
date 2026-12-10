@@ -1321,6 +1321,7 @@ WHERE
             ),
             ("spark", "duckdb", "SELECT ARRAY_SORT(ARRAY(10, 20))[0]", "LIST_SORT([10, 20])[1]"),
             ("spark", "duckdb", "SELECT (SELECT ARRAY(10, 20))[0]", "(SELECT [10, 20])[1]"),
+            ("spark", "duckdb", "SELECT (ARRAY(10, 20))[0]", "([10, 20])[1]"),
             ("trino", "bigquery", "SELECT SPLIT('a,b', ',')[1]", "SPLIT('a,b', ',')[0]"),
             (
                 "trino",

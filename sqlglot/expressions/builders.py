@@ -1184,6 +1184,9 @@ def apply_index_offset(
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
         return expressions
 
+    if isinstance(this, Paren) and this.type is None:
+        this = this.unnest()
+
     if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
         if len(this.this.selects) == 1:
             this = this.this.selects[0].unalias().unnest()

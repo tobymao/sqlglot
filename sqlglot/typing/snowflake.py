@@ -17,10 +17,18 @@ MAX_SCALE = 37
 
 
 def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Expr:
-    # Arrays of parsed JSON keep that element type, e.g. for JSON's zero-based subscripts
-    values = [v for v in expression.expressions if not v.is_type(exp.DType.NULL)]
-    if values and all(isinstance(v, exp.ParseJSON) or v.is_type(exp.DType.JSON) for v in values):
-        return self._set_type(expression, exp.DataType.build("ARRAY<JSON>"))
+    # Values are VARIANTs, but arrays of parsed JSON or of arrays keep that element type, so that
+    # e.g. JSON's zero-based subscripts can be told apart from SQL arrays' at any nesting depth
+    types = {
+        exp.DataType.build(exp.DType.JSON if isinstance(v, exp.ParseJSON) else v.type)
+        for v in expression.expressions
+        if not v.is_type(exp.DType.NULL)
+    }
+    element = types.pop() if len(types) == 1 else None
+    if element and element.is_type(exp.DType.JSON, exp.DType.ARRAY):
+        return self._set_type(
+            expression, exp.DataType.build(exp.DType.ARRAY, expressions=[element], nested=True)
+        )
     return self._set_type(expression, exp.DType.ARRAY)
 
 

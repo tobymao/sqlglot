@@ -4422,12 +4422,13 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             SELECT
               a[0][0]::INT,
               ARRAY_CONSTRUCT(PARSE_JSON('[10,20]'), NULL)[0][0]::INT,
-              ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(10, 20))[0][0]::INT
+              ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(10, 20))[0][0]::INT,
+              ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(PARSE_JSON('[10,20]')))[0][0][0]::INT
             FROM t
         """
         query = qualify(parse_one(sql, read="snowflake"), dialect="snowflake")
         duckdb_sql = annotate_types(query, dialect="snowflake").sql("duckdb")
-        self.assertEqual(self.conn.execute(duckdb_sql).fetchall(), [(10, 10, 10)])
+        self.assertEqual(self.conn.execute(duckdb_sql).fetchall(), [(10, 10, 10, 10)])
 
     def test_bracket_annotation(self):
         expression = annotate_types(parse_one("SELECT A[:]")).expressions[0]

@@ -1227,7 +1227,9 @@ def apply_index_offset(
     *,
     positional: bool = False,
 ) -> list[E] | list[Expr]:
-    # `dialect` is unused and kept for backwards compatibility
+    if not offset and isinstance(expressions, list):
+        return expressions
+
     if not offset or len(expressions) != 1:
         return list(expressions)
 
@@ -1262,10 +1264,10 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    if not positional and index.type is None:
+    if not positional and index.type is None and not index.is_int:
         from sqlglot.optimizer.annotate_types import annotate_types
 
-        annotate_types(index, dialect=dialect)
+        annotate_types(index, dialect=dialect, overwrite_types=False)
 
     if not positional and not (
         (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))

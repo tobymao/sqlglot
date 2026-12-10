@@ -1149,6 +1149,30 @@ WHERE
         indices: list[exp.Literal] = [exp.Literal(this="1", is_string=False)]
         self.assertIs(exp.apply_index_offset(exp.column("a"), indices, 0), indices)
 
+    def test_index_offset_typed_child(self):
+        this = exp.column("a")
+        this.type = exp.DataType.build("ARRAY<INT>")
+        i = exp.column("i")
+        i.type = exp.DataType.build("INT")
+        index = exp.apply_index_offset(this, [i + 1], 1)
+        self.assertEqual(index[0].sql(), "i + 1 + 1")
+        self.assertTrue(i.is_type(exp.DType.INT))
+
+    def test_postgres_unnest_json_array(self):
+        for sql, expected in (
+            (
+                "SELECT v FROM UNNEST(CAST(CAST(JSON_PARSE('[1]') AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM JSON_ARRAY_ELEMENTS(CAST(CAST('[1]' AS JSON) AS JSON)) AS u(v)",
+            ),
+            (
+                "SELECT v FROM UNNEST(CAST(CAST(ARRAY[JSON '1'] AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM UNNEST(CAST(CAST(ARRAY[CAST('1' AS JSON)] AS JSON[]) AS JSON[])) AS u(v)",
+            ),
+        ):
+            with self.subTest(sql=sql):
+                query = qualify(parse_one(sql, read="trino"), dialect="trino", identify=False)
+                self.assertEqual(annotate_types(query, dialect="trino").sql("postgres"), expected)
+
     def test_typed_index_offset(self):
         schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
         sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"

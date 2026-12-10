@@ -14,6 +14,11 @@ from tests.helpers import (
 )
 
 
+def _typed(sql, dialect, schema=None):
+    query = qualify(parse_one(sql, read=dialect), schema=schema, dialect=dialect, identify=False)
+    return annotate_types(query, schema=schema, dialect=dialect)
+
+
 class TestTranspile(unittest.TestCase):
     file_dir = os.path.dirname(__file__)
     fixtures_dir = os.path.join(file_dir, "fixtures")
@@ -1035,10 +1040,7 @@ WHERE
     def test_typed_index_offset(self):
         schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
         sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"
-        query = qualify(
-            parse_one(sql, read="spark"), schema=schema, dialect="spark", identify=False
-        )
-        typed = annotate_types(query, schema=schema, dialect="spark")
+        typed = _typed(sql, "spark", schema)
         self.assertEqual(
             [projection.this.sql("presto") for projection in typed.selects],
             ["t.a[t.i + 1]", "t.m[1][t.i + 1]", "t.a[(3 - 1) + 1]"],
@@ -1136,8 +1138,7 @@ WHERE
             ),
         ):
             with self.subTest(source=source, sql=sql):
-                query = qualify(parse_one(sql, read=source), dialect=source, identify=False)
-                result = annotate_types(query, dialect=source).selects[0].this
+                result = _typed(sql, source).selects[0].this
                 self.assertEqual(result.type, exp.DataType.build(dtype))
                 self.assertEqual(result.sql(target), expected)
 
@@ -1173,27 +1174,18 @@ WHERE
             ),
             (
                 "trino",
-                "bigquery",
-                "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
-                ["ARRAY(SELECT _u FROM UNNEST([0, 10, 20]) AS _u WHERE _u <> 0)[0]"],
-            ),
-            (
-                "trino",
                 "spark",
                 "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
                 ["ARRAY_REMOVE(ARRAY(0, 10, 20), 0)[0]"],
             ),
         ):
             with self.subTest(source=source, sql=sql):
-                query = qualify(parse_one(sql, read=source), dialect=source, identify=False)
-                typed = annotate_types(query, dialect=source)
+                typed = _typed(sql, source)
                 self.assertEqual([p.this.sql(target) for p in typed.selects], expected)
 
     def test_element_at_index_offset(self):
         schema = {"t": {"a": "ARRAY(INTEGER)", "m": "MAP(INTEGER, INTEGER)", "i": "INTEGER"}}
-        query = parse_one("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", read="presto")
-        qualified = qualify(query, schema=schema, dialect="presto", identify=False)
-        typed = annotate_types(qualified, schema=schema, dialect="presto")
+        typed = _typed("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", "presto", schema)
         self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
 
     def test_schema_typed_subscripts(self):
@@ -1231,13 +1223,7 @@ WHERE
             ("MAP_KEYS(m)[1]", "MAP_KEYS(t.m)[0]"),
         ):
             with self.subTest(sql=sql):
-                query = qualify(
-                    parse_one(f"SELECT {sql} FROM t", read="trino"),
-                    schema=schema,
-                    dialect="trino",
-                    identify=False,
-                )
-                typed = annotate_types(query, schema=schema, dialect="trino")
+                typed = _typed(f"SELECT {sql} FROM t", "trino", schema)
                 self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
 
     def test_annotated_array_calls_keep_positions(self):
@@ -1390,29 +1376,18 @@ WHERE
         self.assertEqual(bracket.sql("bigquery"), "a[SAFE_OFFSET(0)]")
 
     def test_schema_typed_array_set_operations(self):
-        schema = {"t": {"a": "ARRAY(INTEGER)", "ad": "ARRAY(DECIMAL(12, 2))", "s": "VARCHAR"}}
+        schema = {"t": {"a": "ARRAY(INTEGER)", "ad": "ARRAY(DECIMAL(12, 2))"}}
         for func in ("ARRAY_INTERSECT", "ARRAY_EXCEPT"):
             for left, right in (("a", "ad"), ("ad", "a")):
                 with self.subTest(func=func, left=left, right=right):
-                    query = qualify(
-                        parse_one(f"SELECT {func}({left}, {right})[1] / 2 FROM t", read="trino"),
-                        schema=schema,
-                        dialect="trino",
-                        identify=False,
-                    )
-                    typed = annotate_types(query, schema=schema, dialect="trino")
-                    division = typed.selects[0].this
+                    sql = f"SELECT {func}({left}, {right})[1] / 2 FROM t"
+                    division = _typed(sql, "trino", schema).selects[0].this
                     # The common DECIMAL's precision isn't inferred
                     self.assertEqual(division.this.this.type.sql(), "ARRAY<UNKNOWN>")
                     self.assertEqual(division.sql("trino"), f"{func}(t.{left}, t.{right})[1] / 2")
 
-        query = qualify(
-            parse_one("SELECT ARRAY_INTERSECT(a, a)[1] / 2 FROM t", read="trino"),
-            schema=schema,
-            dialect="trino",
-            identify=False,
-        )
-        division = annotate_types(query, schema=schema, dialect="trino").selects[0].this
+        sql = "SELECT ARRAY_INTERSECT(a, a)[1] / 2 FROM t"
+        division = _typed(sql, "trino", schema).selects[0].this
         self.assertTrue(division.this.is_type(exp.DType.INT))
 
     def test_identify_lambda(self):

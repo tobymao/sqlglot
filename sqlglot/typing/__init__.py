@@ -76,8 +76,11 @@ def annotate_array_of(
     return self._set_type(expression, _array_type(element))
 
 
-def annotate_array_transform(self: TypeAnnotator, expression: exp.Transform) -> exp.Expr:
-    func = expression.expression
+def annotate_array_transform(
+    self: TypeAnnotator, expression: exp.Expr, lambda_arg: str = "expression"
+) -> exp.Expr:
+    """Annotates an array of the values a lambda argument returns, e.g. for TRANSFORM."""
+    func = expression.args.get(lambda_arg)
     return annotate_array_of(
         self, expression, func.this.type if isinstance(func, exp.Lambda) else None
     )
@@ -561,13 +564,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
             self, e, element_type(e.this, exp.DType.MAP, 1)
         )
     },
-    exp.ZipWith: {
-        "annotator": lambda self, e: annotate_array_of(
-            self,
-            e,
-            e.args["function"].this.type if isinstance(e.args["function"], exp.Lambda) else None,
-        )
-    },
+    exp.ZipWith: {"annotator": lambda self, e: annotate_array_transform(self, e, "function")},
     exp.Bracket: {"annotator": lambda self, e: self._annotate_bracket(e)},
     exp.Case: {
         "annotator": lambda self, e: self._annotate_by_args(

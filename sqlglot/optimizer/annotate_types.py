@@ -530,18 +530,14 @@ class TypeAnnotator:
 
             if not children_annotated:
                 stack.append((expr, True))
+                children: t.Iterable[exp.Expr] = expr.iter_expressions()
                 if isinstance(expr, LAMBDA_FUNCS):
-                    # Lambda parameters depend on the types of the function's other arguments
-                    args: list[exp.Expr] = sorted(
-                        expr.iter_expressions(), key=lambda arg: not isinstance(arg, exp.Lambda)
-                    )
-                    for arg in args:
-                        stack.append((arg, False))
-                else:
-                    if isinstance(expr, exp.Lambda):
-                        self._bind_lambda_parameters(expr)
-                    for child_expr in expr.iter_expressions():
-                        stack.append((child_expr, False))
+                    # Push the lambda first so the arguments its parameters depend on pop first
+                    children = sorted(children, key=lambda arg: not isinstance(arg, exp.Lambda))
+                elif isinstance(expr, exp.Lambda):
+                    self._bind_lambda_parameters(expr)
+                for child_expr in children:
+                    stack.append((child_expr, False))
                 continue
 
             # A rewrite may have moved an already annotated expression across an outer join.

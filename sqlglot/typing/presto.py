@@ -3,12 +3,13 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
+from sqlglot.helper import seq_get
 from sqlglot.typing import (
     EXPRESSION_METADATA,
-    _common_element_type,
     annotate_array_args,
     annotate_array_of,
     annotate_array_transform,
+    coerce_element_types,
     element_type,
 )
 
@@ -37,24 +38,40 @@ def _annotate_approx_percentile(self: TypeAnnotator, expression: exp.ApproxQuant
     return self._set_type(expression, value_type)
 
 
+def _array_depth(dtype: exp.DataType | exp.DType | None) -> int:
+    depth = 0
+    while isinstance(dtype, exp.DataType) and dtype.is_type(exp.DType.ARRAY):
+        dtype = seq_get(dtype.expressions, 0)
+        depth += 1
+    return depth
+
+
 def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
     args = expression.expressions
-    if any(arg.is_type(exp.DType.ARRAY) for arg in args):
-        # Scalars are appended or prepended as elements, so they join the element type
-        return annotate_array_of(
-            self,
-            expression,
-            _common_element_type(
+    if len(args) == 2 and any(arg.is_type(exp.DType.ARRAY) for arg in args):
+        # The two-argument overloads append or prepend an element, which may be a shallower array
+        left, right = args
+        depth = _array_depth(left.type) - _array_depth(right.type)
+        if depth == 1:
+            return annotate_array_of(
                 self,
-                (element_type(arg) if arg.is_type(exp.DType.ARRAY) else arg.type for arg in args),
-            ),
-        )
+                expression,
+                coerce_element_types(self, element_type(left), right.type or exp.DType.UNKNOWN),
+            )
+        if depth == -1:
+            return annotate_array_of(
+                self,
+                expression,
+                coerce_element_types(self, left.type or exp.DType.UNKNOWN, element_type(right)),
+            )
+    if args and all(arg.is_type(exp.DType.ARRAY) for arg in args):
+        return annotate_array_args(self, expression, args)
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
         return self._set_type(expression, exp.DType.VARBINARY)
-    # CHAR concatenation returns CHAR, so VARCHAR needs at least one non-CHAR text argument
-    if all(arg.is_type(*exp.DataType.TEXT_TYPES) for arg in args) and not all(
-        arg.is_type(exp.DType.CHAR, exp.DType.NCHAR) for arg in args
-    ):
+    if args and all(arg.is_type(*exp.DataType.TEXT_TYPES) for arg in args):
+        # Only the two-argument CHAR overload returns CHAR, the variadic one returns VARCHAR
+        if len(args) == 2 and all(arg.is_type(exp.DType.CHAR) for arg in args):
+            return self._set_type(expression, exp.DType.CHAR)
         return self._set_type(expression, exp.DType.VARCHAR)
     return self._set_type(expression, exp.DType.UNKNOWN)
 

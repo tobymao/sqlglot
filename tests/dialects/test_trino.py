@@ -10,7 +10,14 @@ class TestTrino(Validator):
     dialect = "trino"
 
     def test_typed_array_subscripts(self):
-        schema = {"t": {"a": "ARRAY(INT)", "b": "ARRAY(BIGINT)", "m": "MAP(INT, VARCHAR)"}}
+        schema = {
+            "t": {
+                "a": "ARRAY(INT)",
+                "b": "ARRAY(BIGINT)",
+                "m": "MAP(INT, VARCHAR)",
+                "n": "ARRAY(ARRAY(INT))",
+            }
+        }
         for source, element_type, targets in (
             ("ARRAY_UNION(a, b)", "BIGINT", {"spark": "ARRAY_UNION(t.a, t.b)[0]"}),
             ("MAP_VALUES(m)", "VARCHAR", {"spark": "MAP_VALUES(t.m)[0]"}),
@@ -25,6 +32,7 @@ class TestTrino(Validator):
             ),
             ("CONCAT(a, 2)", "INT", {"trino": "CONCAT(t.a, 2)[1]"}),
             ("CONCAT(2, a)", "INT", {"trino": "CONCAT(2, t.a)[1]"}),
+            ("CONCAT(n, a)", "ARRAY<INT>", {"trino": "CONCAT(t.n, t.a)[1]"}),
             ("REVERSE(a)", "INT", {"duckdb": "LIST_REVERSE(t.a)[1]"}),
         ):
             with self.subTest(source=source):
@@ -63,6 +71,18 @@ class TestTrino(Validator):
         self.assertEqual(binary_hash.sql("trino"), "MD5(CONCAT(x'00', x'FF'))")
         self.assertEqual(binary_hash.sql("duckdb"), "UNHEX(MD5(UNHEX('00') || UNHEX('FF')))")
         self.assertEqual(binary_hash.sql("spark"), "UNHEX(MD5(CONCAT(X'00', X'FF')))")
+
+        char_cast = annotate_types(
+            self.parse_one(
+                "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INTEGER)"
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(char_cast.this.type, exp.DataType.build("CHAR"))
+        self.assertEqual(
+            char_cast.sql("snowflake"),
+            "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INT)",
+        )
         self.validate_all(
             "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
             read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},

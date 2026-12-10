@@ -5365,11 +5365,13 @@ class Parser:
                 self._retreat(index)
 
         if relation := self._parse_stream() or self._parse_lateral() or self._parse_unnest():
-            return self._parse_match_recognize(relation)
+            source = self._parse_match_recognize(relation)
+            return self._parse_table_joins(source, alias_tokens=alias_tokens) if joins else source
 
         if values := self._parse_derived_table_values():
             values.set("pivots", self._parse_pivots())
-            return self._parse_match_recognize(values)
+            source = self._parse_match_recognize(values)
+            return self._parse_table_joins(source, alias_tokens=alias_tokens) if joins else source
 
         if subquery := self._parse_select(table=True, consume_pipe=consume_pipe):
             if not subquery.args.get("pivots"):

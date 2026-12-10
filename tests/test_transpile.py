@@ -29,7 +29,7 @@ class TestTranspile(unittest.TestCase):
 
     def test_transpile_with_schema(self):
         sql = "SELECT MD5(s) AS digest FROM t"
-        for dtype, arg in (("STRING", "TO_UTF8(t.s)"), ("BINARY", "t.s")):
+        for dtype, arg in (("STRING", "CAST(t.s AS VARBINARY)"), ("BINARY", "t.s")):
             with self.subTest(dtype=dtype):
                 self.assertEqual(
                     transpile(sql, read="spark", write="trino", schema={"t": {"s": dtype}}),
@@ -37,7 +37,7 @@ class TestTranspile(unittest.TestCase):
                 )
         self.assertEqual(
             transpile(sql, read="spark", write="trino"),
-            ["SELECT LOWER(TO_HEX(MD5(s))) AS digest FROM t"],
+            ["SELECT LOWER(TO_HEX(MD5(CAST(s AS VARBINARY)))) AS digest FROM t"],
         )
         self.assertEqual(
             Dialect.get_or_raise("athena").transpile("SELECT * FROM t", schema={"t": {"n": "INT"}}),
@@ -50,7 +50,7 @@ class TestTranspile(unittest.TestCase):
                 write="trino",
                 schema={"t": {"s": "STRING", "digest": "STRING"}},
             ),
-            ["UPDATE t SET digest = LOWER(TO_HEX(MD5(TO_UTF8(t.s))))"],
+            ["UPDATE t SET digest = LOWER(TO_HEX(MD5(CAST(t.s AS VARBINARY))))"],
         )
 
     def test_weird_chars(self):

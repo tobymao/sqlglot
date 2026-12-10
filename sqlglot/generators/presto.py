@@ -520,8 +520,8 @@ class PrestoGenerator(generator.Generator):
             suffix="]",
             normalize=False,
         )
-        # Both array extrema return NULL when no non-NULL arguments remain.
-        return self.func(array_func, self.func("FILTER", array, "_u -> NOT _u IS NULL"))
+        # Presto disallows lambdas in GROUP BY. Removing duplicates does not affect extrema.
+        return self.func(array_func, self.func("ARRAY_EXCEPT", array, "ARRAY[NULL]"))
 
     def greatest_sql(self, expression: exp.Greatest) -> str:
         return self._greatest_least_sql(expression, "ARRAY_MAX")

@@ -417,15 +417,19 @@ class TestSnowflake(Validator):
             "SELECT REGR_VALX(y, x)",
             write={
                 "snowflake": "SELECT REGR_VALX(y, x)",
-                "duckdb": "SELECT CASE WHEN y IS NULL THEN CAST(NULL AS DOUBLE) ELSE x END",
+                "duckdb": "SELECT CASE WHEN y IS NULL THEN NULL ELSE x END",
             },
         )
         self.validate_all(
             "SELECT REGR_VALY(y, x)",
             write={
                 "snowflake": "SELECT REGR_VALY(y, x)",
-                "duckdb": "SELECT CASE WHEN x IS NULL THEN CAST(NULL AS DOUBLE) ELSE y END",
+                "duckdb": "SELECT CASE WHEN x IS NULL THEN NULL ELSE y END",
             },
+        )
+        self.validate_all(
+            "SELECT REGR_VALX(NULL, NULL)",
+            write={"duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE NULL END"},
         )
         self.validate_identity("SELECT REGR_AVGX(y, x)")
         self.validate_identity("SELECT REGR_AVGY(y, x)")

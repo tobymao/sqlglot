@@ -262,22 +262,17 @@ def _versioned_anyvalue_sql(self: PostgresGenerator, expression: exp.AnyValue) -
 
 
 def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
-    this = self.sql(expression, "this")
+    this = expression.this
     decimals = self.sql(expression, "decimals")
 
     if not decimals:
         return self.func("ROUND", this)
 
-    if not expression.type:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        expression = annotate_types(expression, dialect=self.dialect)
-
     # ROUND(double precision, integer) is not permitted in Postgres
     # so it's necessary to cast to decimal before rounding.
-    if expression.this.is_type(exp.DType.DOUBLE):
+    if self._with_inferred_type(this).is_type(exp.DType.DOUBLE):
         decimal_type = exp.DType.DECIMAL.into_expr(expressions=expression.expressions)
-        this = self.sql(exp.Cast(this=this, to=decimal_type))
+        this = exp.cast(this, decimal_type)
 
     return self.func("ROUND", this, decimals)
 
@@ -628,14 +623,12 @@ class PostgresGenerator(generator.Generator):
                     )
                 return self.sql(generate_series)
 
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            this = annotate_types(arg, dialect=self.dialect)
-            if this.is_type("array<json>"):
-                while isinstance(this, exp.Cast):
-                    this = this.this
-
-                arg_as_json = self.sql(exp.cast(this, exp.DType.JSON))
+            if (
+                isinstance(arg, exp.Cast)
+                and arg.to.is_type("array<json>")
+                and not arg.this.is_type(exp.DType.ARRAY)
+            ):
+                arg_as_json = self.sql(exp.cast(arg.this, exp.DType.JSON))
                 alias = self.sql(expression, "alias")
                 alias = f" AS {alias}" if alias else ""
 

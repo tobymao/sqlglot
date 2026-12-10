@@ -2075,9 +2075,7 @@ def timestamptrunc_sql(
 def no_timestamp_sql(self: Generator, expression: exp.Timestamp) -> str:
     zone = expression.args.get("zone")
     if not zone:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        target_type = annotate_types(expression, dialect=self.dialect).type or exp.DType.TIMESTAMP
+        target_type = self._with_inferred_type(expression).type or exp.DType.TIMESTAMP
         return self.sql(exp.cast(expression.this, target_type))
     if zone.name.lower() in TIMEZONES:
         return self.sql(

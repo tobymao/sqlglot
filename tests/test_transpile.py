@@ -1037,6 +1037,118 @@ WHERE
         self.validate("x[3 - 1]", "x[3 - 1]", write="presto", identity=False)
         self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
 
+    def test_generation_without_schema(self):
+        for read, write, sql, expected in (
+            (
+                "spark",
+                "duckdb",
+                "SELECT a[size(a)-1] AS v FROM (SELECT array(10,20) AS a) t",
+                "SELECT a[(ARRAY_LENGTH(a) - 1) + 1] AS v FROM (SELECT [10, 20] AS a) AS t",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT a[array_length(a)] AS v FROM (SELECT [10,20] AS a) t",
+                "SELECT a[SIZE(a) - 1] AS v FROM (SELECT ARRAY(10, 20) AS a) AS t",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT SPLIT('a,b,c', ',')[0]",
+                "SELECT STR_SPLIT_REGEX('a,b,c', ',')[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT SPLIT('a,b,c', ',')[1]",
+                "SELECT SPLIT('a,b,c', CONCAT('\\\\Q', ',', '\\\\E'))[0]",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT ARRAY(10, 20, 30)[1 + 1]",
+                "SELECT [10, 20, 30][1 + 1 + 1]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT [10, 20, 30][3 - 1]",
+                "SELECT ARRAY(10, 20, 30)[3 - 1 - 1]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT CONCAT(['abc'], ['bcg'])",
+                "SELECT CONCAT(ARRAY('abc'), ARRAY('bcg'))",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ADD_MONTHS('2023-01-31', 1)",
+                "SELECT CASE WHEN LAST_DAY(CAST('2023-01-31' AS TIMESTAMP)) = CAST('2023-01-31' AS "
+                "TIMESTAMP) THEN LAST_DAY(CAST('2023-01-31' AS TIMESTAMP) + INTERVAL 1 MONTH) ELSE "
+                "CAST('2023-01-31' AS TIMESTAMP) + INTERVAL 1 MONTH END",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ADD_MONTHS('2016-05-15'::DATE, 2.7)",
+                "SELECT CAST(CASE WHEN LAST_DAY(CAST('2016-05-15' AS DATE)) = CAST('2016-05-15' AS DATE) "
+                "THEN LAST_DAY(CAST('2016-05-15' AS DATE) + TO_MONTHS(CAST(ROUND(2.7) AS INT))) ELSE "
+                "CAST('2016-05-15' AS DATE) + TO_MONTHS(CAST(ROUND(2.7) AS INT)) END AS DATE)",
+            ),
+            (
+                "spark",
+                "trino",
+                "SELECT TIMESTAMPADD(MINUTE, FLOOR(EXTRACT(MINUTE FROM TIMESTAMP '2024-01-01 "
+                "00:45:00')/30)*30, TIMESTAMP '2024-01-01 00:00:00')",
+                "SELECT DATE_ADD('MINUTE', CAST(FLOOR(CAST(EXTRACT(MINUTE FROM CAST('2024-01-01 00:45:00' "
+                "AS TIMESTAMP WITH TIME ZONE)) AS DOUBLE) / NULLIF(30, 0)) * 30 AS BIGINT), "
+                "CAST('2024-01-01 00:00:00' AS TIMESTAMP WITH TIME ZONE))",
+            ),
+            (
+                "duckdb",
+                "trino",
+                "SELECT struct_pack(a := 1, b := 'abc').a",
+                "SELECT CAST(ROW(1, 'abc') AS ROW(a INTEGER, b VARCHAR)).a",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT BITAND_AGG(1.5)",
+                "SELECT BIT_AND(CAST(ROUND(1.5) AS INT))",
+            ),
+            (
+                "duckdb",
+                "postgres",
+                "SELECT ROUND(CAST(1.25 AS DOUBLE) + CAST(0.1 AS DOUBLE),1)",
+                "SELECT ROUND(CAST(CAST(1.25 AS DOUBLE PRECISION) + CAST(0.1 AS DOUBLE PRECISION) AS "
+                "DECIMAL), 1)",
+            ),
+        ):
+            with self.subTest(sql=sql, read=read, write=write):
+                self.assertEqual(transpile(sql, read=read, write=write)[0], expected)
+
+    def test_generation_with_source_types(self):
+        query = qualify(
+            parse_one("SELECT ROUND(n, 1) FROM t", read="duckdb"),
+            schema={"t": {"n": "DOUBLE"}},
+            dialect="duckdb",
+            identify=False,
+        )
+        annotate_types(
+            query, schema={"t": {"n": "DOUBLE"}}, dialect="duckdb", overwrite_types=False
+        )
+        with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
+            self.assertEqual(
+                query.sql("postgres"), "SELECT ROUND(CAST(t.n AS DECIMAL), 1) AS _col_0 FROM t AS t"
+            )
+            infer.assert_not_called()
+
+    def test_index_offset_literal_list(self):
+        indices: list[exp.Literal] = [exp.Literal(this="1", is_string=False)]
+        self.assertIs(exp.apply_index_offset(exp.column("a"), indices, 0), indices)
+
     def test_typed_index_offset(self):
         schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
         sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"

@@ -101,7 +101,7 @@ def qualify_columns(
             if convert_dots_early:
                 _convert_columns_to_dots(scope, resolver, prefer_projection_aliases=True)
             if expand_forward:
-                _expand_forward_alias_refs(scope, resolver)
+                _expand_forward_alias_refs(scope, resolver, max_nodes)
 
         if dialect.FORCE_EARLY_ALIAS_REF_EXPANSION and expand_alias_refs:
             _expand_alias_refs(
@@ -377,7 +377,13 @@ def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], l
     return column_tables, using_columns
 
 
-def _expand_forward_alias_refs(scope: Scope, resolver: Resolver) -> None:
+def _check_max_nodes(size: int, max_nodes: int) -> None:
+    if size > max_nodes:
+        message = f"Maximum number of AST nodes ({max_nodes}) exceeded during alias expansion"
+        raise ParseError.new(message, description=message)
+
+
+def _expand_forward_alias_refs(scope: Scope, resolver: Resolver, max_nodes: int = -1) -> None:
     expression = scope.expression
     if not isinstance(expression, exp.Select) or len(expression.selects) < 2:
         return
@@ -418,18 +424,25 @@ def _expand_forward_alias_refs(scope: Scope, resolver: Resolver) -> None:
         if table:
             column.set("table", table)
 
+    size = sum(1 for _ in expression.walk()) if max_nodes > -1 else 0
     for i in order:
         projection = selects[i]
         for column, target in references.get(i, ()):
             definition = selects[target].this
-            if column is projection.unnest():
+            old = projection if column is projection.unnest() else column
+            if max_nodes > -1:
+                size -= sum(1 for _ in old.walk())
+            if old is projection:
                 # SELECT x, 1 AS x exposes two columns named x.
-                projection.replace(alias(definition, column.this))
+                new = projection.replace(alias(definition, column.this))
             else:
-                replacement = column.replace(exp.paren(definition))
-                simplified = simplify_parens(replacement, resolver.dialect)
-                if simplified is not replacement:
-                    replacement.replace(simplified)
+                new = column.replace(exp.paren(definition))
+                simplified = simplify_parens(new, resolver.dialect)
+                if simplified is not new:
+                    new = new.replace(simplified)
+            if max_nodes > -1:
+                size += sum(1 for _ in new.walk())
+                _check_max_nodes(size, max_nodes)
 
     scope.clear_cache()
 
@@ -457,13 +470,12 @@ def _expand_alias_refs(
     group_by_all_has_star = False
     projections = {s.alias_or_name for s in expression.selects}
     replaced = False
-    expanded_nodes = sum(1 for _ in expression.walk()) if max_nodes > -1 else 0
-    alias_node_counts: dict[int, int] = {}
+    size = sum(1 for _ in expression.walk()) if max_nodes > -1 else 0
 
     def replace_columns(
         node: exp.Expr | None, resolve_table: bool = False, literal_index: bool = False
     ) -> None:
-        nonlocal expanded_nodes, replaced
+        nonlocal size, replaced
         is_group_by = isinstance(node, exp.Group)
         is_having = isinstance(node, exp.Having)
         is_qualify = isinstance(node, exp.Qualify)
@@ -537,23 +549,17 @@ def _expand_alias_refs(
                         column.replace(exp.Literal.number(i))
                         replaced = True
                 else:
-                    if max_nodes > -1:
-                        alias_nodes = alias_node_counts.get(id(alias_expr))
-                        if alias_nodes is None:
-                            alias_nodes = sum(1 for _ in alias_expr.walk())
-                            alias_node_counts[id(alias_expr)] = alias_nodes
-                        if expanded_nodes + alias_nodes > max_nodes:
-                            raise ParseError(
-                                f"Maximum number of AST nodes ({max_nodes}) exceeded during alias expansion"
-                            )
-                        expanded_nodes += alias_nodes
-
                     replaced = True
+                    if max_nodes > -1:
+                        size -= sum(1 for _ in column.walk())
                     column = column.replace(exp.paren(alias_expr))
                     simplified = simplify_parens(column, dialect)
                     if simplified is not column:
                         column.replace(simplified)
                         column = simplified
+                    if max_nodes > -1:
+                        size += sum(1 for _ in column.walk())
+                        _check_max_nodes(size, max_nodes)
 
                     if resolve_table:
                         # Qualify any unqualified columns inside the spliced alias expression.

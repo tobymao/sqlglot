@@ -1659,6 +1659,20 @@ class TestParser(unittest.TestCase):
             parse_one(sql, read="snowflake", schema={}, max_nodes=1000)
         self.assertIn("Maximum number of AST nodes", str(ctx.exception))
 
+        # Replacing a column by its definition is counted by its net growth
+        self.assertEqual(
+            parse_one("SELECT 1 AS a, a AS b", schema={}, max_nodes=8).sql(),
+            "SELECT 1 AS a, 1 AS b",
+        )
+        sql = "SELECT b AS a, 1 + 2 + 3 AS b"
+        self.assertIsInstance(
+            parse_one(sql, read="clickhouse", schema={}, max_nodes=15), exp.Select
+        )
+        for kwargs in ({}, {"into": exp.Select}):
+            with self.assertRaises(ParseError) as ctx:
+                parse_one(sql, read="clickhouse", schema={}, max_nodes=12, **kwargs)
+            self.assertIn("Maximum number of AST nodes", ctx.exception.errors[0]["description"])
+
     def test_describe_followed_by_dot(self):
         # https://github.com/tobymao/sqlglot/issues/8870
         for dialect in (None, "spark", "mysql", "snowflake"):

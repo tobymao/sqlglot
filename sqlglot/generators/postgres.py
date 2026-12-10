@@ -623,14 +623,16 @@ class PostgresGenerator(generator.Generator):
                     )
                 return self.sql(generate_series)
 
-            # Peel redundant casts to the same type so the innermost cast's source decides
-            # whether the input is JSON or a native array.
+            # Repeated casts to the same type hide a JSON source behind an array-typed cast
+            inner = arg
             while (
-                isinstance(arg, exp.Cast)
-                and isinstance(arg.this, exp.Cast)
-                and arg.this.to == arg.to
+                isinstance(inner, exp.Cast)
+                and isinstance(inner.this, exp.Cast)
+                and inner.this.to == inner.to
             ):
-                arg = arg.this
+                inner = inner.this
+            if inner is not arg and inner.this.is_type(exp.DType.JSON):
+                arg = inner
 
             if (
                 isinstance(arg, exp.Cast)

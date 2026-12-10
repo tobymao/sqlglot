@@ -1168,6 +1168,10 @@ WHERE
                 "SELECT v FROM UNNEST(CAST(CAST(ARRAY[JSON '1'] AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
                 "SELECT u.v AS v FROM UNNEST(CAST(CAST(ARRAY[CAST('1' AS JSON)] AS JSON[]) AS JSON[])) AS u(v)",
             ),
+            (
+                "SELECT v FROM t CROSS JOIN UNNEST(CAST(CAST(t.a AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM t AS t CROSS JOIN UNNEST(CAST(CAST(t.a AS JSON[]) AS JSON[])) AS u(v)",
+            ),
         ):
             with self.subTest(sql=sql):
                 query = qualify(parse_one(sql, read="trino"), dialect="trino", identify=False)

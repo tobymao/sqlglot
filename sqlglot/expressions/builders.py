@@ -35,6 +35,7 @@ from sqlglot.expressions.core import (
     logger,
     SAFE_IDENTIFIER_RE,
     maybe_parse,
+    integer_literal_value,
     maybe_copy,
     to_identifier,
     convert,
@@ -1184,10 +1185,18 @@ def apply_index_offset(
     if not expression.type:
         annotate_types(expression, dialect=dialect)
 
-    if t.cast(DataType, expression.type).this in DataType.INTEGER_TYPES:
+    index_type = t.cast(DataType, expression.type)
+    # A decimal subscript on an unknown container may be a map key.
+    integral_decimal = index_type.is_integral_decimal and (
+        this.is_type(DType.ARRAY) or integer_literal_value(expression) is not None
+    )
+    if index_type.this in DataType.INTEGER_TYPES or integral_decimal:
         logger.info("Applying array index offset (%s)", offset)
-        expression = simplify(expression + offset)
-        return [expression]
+        index = simplify(expression + offset)
+        if integral_decimal and not index.is_int:
+            # Array subscripts can require an integer even when the decimal has zero scale.
+            index = cast(index, DType.BIGINT, copy=False)
+        return [index]
 
     return expressions
 

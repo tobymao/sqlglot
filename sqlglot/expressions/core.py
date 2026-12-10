@@ -2319,6 +2319,19 @@ class Neg(Unary):
         return super().to_py()
 
 
+def integer_literal_value(expression: Expr | None) -> int | None:
+    """Return the value of a possibly parenthesized, signed integer literal."""
+    negative = False
+    while isinstance(expression, (Paren, Pos, Neg)):
+        if isinstance(expression, Neg):
+            negative = not negative
+        expression = expression.this
+    if isinstance(expression, Literal) and expression.is_int:
+        value = int(expression.to_py())
+        return -value if negative else value
+    return None
+
+
 class AtIndex(Expression):
     arg_types = {"this": True, "expression": True}
 

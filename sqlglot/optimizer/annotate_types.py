@@ -330,20 +330,6 @@ class TypeAnnotator:
             for scope in traverse_scope(expression):
                 self.annotate_scope(scope)
 
-            for update in expression.find_all(exp.Update):
-                target = update.this
-                if not isinstance(target, exp.Table):
-                    continue
-
-                for column in update.find_all(exp.Column):
-                    if column.table == target.alias_or_name and (
-                        not column.type or column.is_type(exp.DType.UNKNOWN)
-                    ):
-                        self._set_type(
-                            column,
-                            self.schema.get_column_type(target, column, dialect=self.dialect),
-                        )
-
         # This takes care of non-traversable expressions
         self.annotate_expression(expression)
 

@@ -43,15 +43,6 @@ class TestTranspile(unittest.TestCase):
             Dialect.get_or_raise("athena").transpile("SELECT * FROM t", schema={"t": {"n": "INT"}}),
             ["SELECT t.n AS n FROM t AS t"],
         )
-        self.assertEqual(
-            transpile(
-                "UPDATE t SET digest = MD5(t.s)",
-                read="spark",
-                write="trino",
-                schema={"t": {"s": "STRING", "digest": "STRING"}},
-            ),
-            ["UPDATE t SET digest = LOWER(TO_HEX(MD5(CAST(t.s AS VARBINARY))))"],
-        )
 
     def test_weird_chars(self):
         self.assertEqual(transpile("0Êß")[0], "0 AS Êß")

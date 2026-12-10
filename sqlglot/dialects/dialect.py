@@ -1446,6 +1446,12 @@ class Dialect(metaclass=_Dialect):
     def decimal_literal_type(self, text: str) -> exp.DataType | exp.DType:
         return exp.DType.DOUBLE
 
+    def common_type(
+        self, left: exp.DataType | exp.DType, right: exp.DataType | exp.DType
+    ) -> exp.DataType | exp.DType | None:
+        """Return a dialect-specific common type, or defer to the coercion table."""
+        return None
+
 
 DialectType = t.Union[str, Dialect, Type[Dialect], None]
 

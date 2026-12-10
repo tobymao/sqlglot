@@ -1339,7 +1339,13 @@ class TestOptimizer(unittest.TestCase):
         # Each PIVOT's outputs take the type of its own aggregate
         self.assertEqual(
             [(s.alias_or_name, s.type.sql()) for s in expression.selects],
-            [("ID", "INT"), ("A", "BIGINT"), ("B", "BIGINT"), ("X", "DOUBLE"), ("Y", "DOUBLE")],
+            [
+                ("ID", "INT"),
+                ("A", "DECIMAL(38, 0)"),
+                ("B", "DECIMAL(38, 0)"),
+                ("X", "DOUBLE"),
+                ("Y", "DOUBLE"),
+            ],
         )
 
     def test_unpivot_cte_annotate_types(self):

@@ -734,15 +734,19 @@ class TypeAnnotator:
 
     def _maybe_coerce(
         self,
-        type1: exp.DataType | exp.DType,
+        type1: exp.DataType | exp.DType | None,
         type2: exp.DataType | exp.DType,
     ) -> exp.DataType | exp.DType:
         """
-        Returns type2 if type1 can be coerced into it, otherwise type1.
-
-        If either type is parameterized (e.g. DECIMAL(18, 2) contains two parameters),
-        we assume type1 does not coerce into type2, so we also return it in this case.
+        Resolve a dialect-specific common type first. The default coercion table
+        orders unparameterized types and preserves an existing parameterized type.
         """
+        if type1 is None:
+            return type2
+
+        if (common := self.dialect.common_type(type1, type2)) is not None:
+            return common
+
         if isinstance(type1, exp.DataType):
             if type1.expressions or not isinstance(type1.this, exp.DType):
                 return type1
@@ -1003,11 +1007,11 @@ class TypeAnnotator:
                 if expr_type.args.get("nested"):
                     nested_type = expr_type
                 elif isinstance(expr, exp.Literal):
-                    literal_type = self._maybe_coerce(literal_type or expr_type, expr_type)
+                    literal_type = self._maybe_coerce(literal_type, expr_type)
                 else:
-                    non_literal_type = self._maybe_coerce(non_literal_type or expr_type, expr_type)
+                    non_literal_type = self._maybe_coerce(non_literal_type, expr_type)
 
-        result_type = None
+        result_type: exp.DataType | exp.DType | None = None
 
         if nested_type:
             result_type = nested_type

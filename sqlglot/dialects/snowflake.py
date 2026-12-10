@@ -9,11 +9,18 @@ from sqlglot.dialects.dialect import (
     NormalizationStrategy,
 )
 from sqlglot.generators.snowflake import SnowflakeGenerator
+from sqlglot.helper import to_int
 from sqlglot.parsers.snowflake import (
     SnowflakeParser,
 )
 from sqlglot.tokens import TokenType
-from sqlglot.typing.snowflake import EXPRESSION_METADATA
+from sqlglot.typing.snowflake import (
+    EXPRESSION_METADATA,
+    MAX_PRECISION,
+    MAX_SCALE,
+    common_type,
+    number_type,
+)
 
 
 class Snowflake(Dialect):
@@ -117,6 +124,42 @@ class Snowflake(Dialect):
     EXTRACT_DATE_PART_MAPPING = {"ISOYEAR": "YEAROFWEEKISO"}
 
     PSEUDOCOLUMNS = {"LEVEL"}
+
+    def generate_values_aliases(self, expression: exp.Values) -> list[exp.Identifier]:
+        return [
+            exp.to_identifier(f"COLUMN{i}")
+            for i in range(1, len(expression.expressions[0].expressions) + 1)
+        ]
+
+    def int_literal_type(self, expression: exp.Literal) -> exp.DataType | exp.DType:
+        return self.decimal_literal_type(expression.this)
+
+    common_type = staticmethod(common_type)
+
+    def decimal_literal_type(self, text: str) -> exp.DataType | exp.DType:
+        mantissa, scientific, power = text.lower().lstrip("+-").partition("e")
+        whole, point, fraction = mantissa.partition(".")
+        coefficient = whole + fraction
+        if not coefficient.isdigit():
+            return exp.DType.DOUBLE
+        # Without an exponent, Snowflake discards an all-zero fraction before checking bounds.
+        if not scientific and not fraction.strip("0"):
+            fraction = ""
+            coefficient = whole
+        digits = coefficient.lstrip("0")
+        # A larger exponent cannot be offset by the length of a Python string.
+        exponent = to_int(power, max_digits=19) if scientific else 0
+        if exponent is None:
+            return exp.DType.DOUBLE
+        shift = exponent - len(fraction)
+        integer_width = max(1, len(digits) + shift) if digits else 1
+        if len(digits) > MAX_PRECISION or abs(shift) > MAX_SCALE or integer_width > MAX_PRECISION:
+            # Snowflake rejects oversized plain integers and promotes decimal spellings to FLOAT.
+            return exp.DType.DOUBLE if point or scientific else exp.DType.UNKNOWN
+
+        trailing_zeros = len(digits) - len(digits.rstrip("0"))
+        scale = max(0, -shift - trailing_zeros) if digits else 0
+        return number_type(integer_width + scale, scale)
 
     def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
         return name != "LEVEL" or bool(query.args.get("connect"))

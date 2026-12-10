@@ -432,6 +432,11 @@ class SnowflakeParser(parser.Parser):
         ),
     }
 
+    UNARY_PARSERS = {
+        **parser.Parser.UNARY_PARSERS,
+        TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
+    }
+
     FUNCTIONS = {
         **parser.Parser.FUNCTIONS,
         "CHARINDEX": lambda args: exp.StrPosition(

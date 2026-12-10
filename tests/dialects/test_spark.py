@@ -1992,3 +1992,34 @@ TBLPROPERTIES (
                 "duckdb": "SELECT CASE WHEN b <> 0 THEN a / b ELSE NULL END",
             },
         )
+
+    def test_keywords_as_identifiers(self):
+        self.validate_identity("SELECT TRANSFORM(arr, values -> values + 1) AS x FROM t")
+        self.validate_identity(
+            "SELECT AGGREGATE(arr, 0, (acc, values) -> acc + values) AS x FROM t"
+        )
+        self.validate_identity("SELECT values, insert FROM t WHERE insert > 0 AND values > 0")
+        self.validate_identity("SELECT COALESCE(values, 0), x IN (values + 1, 2) FROM t")
+        self.validate_identity("SELECT 5 AS insert, 6 AS values")
+        self.validate_identity(
+            "SELECT x insert FROM t insert", "SELECT x AS insert FROM t AS insert"
+        )
+        self.validate_identity(
+            "FROM x t INSERT OVERWRITE TABLE a SELECT k INSERT INTO b SELECT v",
+            "FROM x AS t INSERT OVERWRITE TABLE a SELECT k INSERT INTO b SELECT v",
+        )
+        self.validate_identity("VALUES -1, -2 LIMIT 1", "VALUES (-1), (-2) LIMIT 1")
+        self.validate_identity(
+            "SELECT EXISTS(VALUES -1), EXISTS(VALUES ARRAY(1)), 2 IN (VALUES -1) FROM t",
+            "SELECT EXISTS(VALUES (-1)), EXISTS(VALUES (ARRAY(1))), 2 IN (VALUES - 1) FROM t",
+        )
+        self.validate_identity(
+            "SELECT FIRST(values IGNORE NULLS) FROM t", "SELECT FIRST(values) IGNORE NULLS FROM t"
+        )
+        self.validate_identity(
+            "WITH a AS (VALUES ARRAY(1)) SELECT * FROM a",
+            "WITH a AS (SELECT * FROM VALUES (ARRAY(1)) AS _values) SELECT * FROM a",
+        )
+        self.validate_identity(
+            "FROM x INSERT OVERWRITE TABLE a SELECT k GROUP BY k WITH ROLLUP INSERT INTO b SELECT v"
+        )

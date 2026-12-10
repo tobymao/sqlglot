@@ -8,6 +8,24 @@ from tests.dialects.test_dialect import Validator
 class TestTSQL(Validator):
     dialect = "tsql"
 
+    def test_division_with_decimal_column(self):
+        sql = "SELECT t.n / 3, 3 / (t.n) FROM t"
+        query = annotate_types(parse_one(sql), schema={"t": {"n": "DECIMAL(20, 0)"}})
+        self.assertEqual(query.sql("tsql"), sql)
+
+        annotate_types(query, schema={"t": {"n": "BIGINT"}})
+        self.assertEqual(
+            query.sql("tsql"),
+            "SELECT CAST(t.n AS FLOAT) / 3, CAST(3 AS FLOAT) / (t.n) FROM t",
+        )
+
+        query = parse_one("SELECT 1 / d.n FROM (SELECT 2 AS n) AS d")
+        query.find(exp.Alias).this.type = exp.DataType.build("DECIMAL(1, 0)")
+        annotate_types(query, overwrite_types=False)
+        self.assertEqual(
+            query.sql("tsql"), "SELECT CAST(1 AS FLOAT) / d.n FROM (SELECT 2 AS n) AS d"
+        )
+
     def test_boolean_cast_predicates(self):
         for cast in ("CAST", "TRY_CAST"):
             for template in (

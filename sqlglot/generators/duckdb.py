@@ -3406,6 +3406,13 @@ class DuckDBGenerator(generator.Generator):
         return count_if_to_sum(self, expression)
 
     def bracket_sql(self, expression: exp.Bracket) -> str:
+        if expression.index_offset == self.dialect.INDEX_OFFSET and expression.this.is_type(
+            exp.DType.ARRAY
+        ):
+            index = seq_get(expression.expressions, 0)
+            if index and index.type and index.type.is_integral_decimal and not index.is_int:
+                index.replace(exp.cast(index, exp.DType.BIGINT))
+
         if self.dialect.version >= (1, 2):
             return super().bracket_sql(expression)
 

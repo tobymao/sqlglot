@@ -1988,7 +1988,14 @@ class Bracket(Expression, Condition):
         "safe": False,
         "returns_list_for_maps": False,
         "json_access": False,
+        "source_offset": False,
     }
+
+    @property
+    def index_offset(self) -> int:
+        """Index base given explicitly or retained when parsing could not normalize it."""
+        offset = self.args.get("offset")
+        return offset if offset is not None else self.args.get("source_offset") or 0
 
     @property
     def output_name(self) -> str:

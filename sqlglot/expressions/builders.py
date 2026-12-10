@@ -1165,6 +1165,7 @@ def apply_index_offset(
     offset: int,
     dialect: DialectType = None,
 ) -> list[E]:
+    """Return adjusted indices, or the original list when no offset was applied."""
     if not offset or len(expressions) != 1:
         return expressions
 

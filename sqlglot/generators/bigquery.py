@@ -1081,6 +1081,8 @@ class BigQueryGenerator(generator.Generator):
 
         if len(expressions) == 1 and this and this.is_type(exp.DType.STRUCT):
             arg = expressions[0].unnest()
+            while isinstance(arg, exp.Cast) and arg.is_type(*exp.DataType.TEXT_TYPES):
+                arg = arg.this.unnest()
             if arg.is_string:
                 # BQ doesn't support bracket syntax with string values for structs
                 return f"{self.sql(this)}.{arg.name}"

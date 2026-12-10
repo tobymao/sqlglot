@@ -1242,6 +1242,10 @@ WHERE
         bracket.this.type = exp.DataType.build("STRUCT<a INT>")
         self.assertEqual(bracket.sql("bigquery"), "s.a")
 
+        bracket = parse_one("s[CAST(CAST('field' AS VARCHAR) AS VARCHAR)]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<field INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s.field")
+
         bracket = parse_one("s[CONCAT('a', 'b')]", read="duckdb")
         bracket.this.type = exp.DataType.build("STRUCT<ab INT>")
         self.assertEqual(bracket.sql("bigquery"), "s[CONCAT('a', 'b')]")

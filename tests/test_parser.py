@@ -1652,6 +1652,13 @@ class TestParser(unittest.TestCase):
             parse_one("SELECT " + ",".join(f"x={i}" for i in range(100)), max_nodes=5)
         self.assertIsInstance(parse_one("SELECT 1, 2, 3"), exp.Select)
 
+        projections = ["1 AS a0"]
+        projections.extend(f"a{i - 1} + a{i - 1} AS a{i}" for i in range(1, 20))
+        sql = f"SELECT {', '.join(projections)}"
+        with self.assertRaises(ParseError) as ctx:
+            parse_one(sql, read="snowflake", schema={}, max_nodes=1000)
+        self.assertIn("Maximum number of AST nodes", str(ctx.exception))
+
     def test_describe_followed_by_dot(self):
         # https://github.com/tobymao/sqlglot/issues/8870
         for dialect in (None, "spark", "mysql", "snowflake"):

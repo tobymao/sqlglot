@@ -7,7 +7,7 @@ from collections import Counter
 
 from sqlglot import alias, exp
 from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, UsingColumnOrder
-from sqlglot.errors import OptimizeError, highlight_sql
+from sqlglot.errors import OptimizeError, ParseError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
 from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
@@ -38,6 +38,7 @@ def qualify_columns(
     expand_stars: bool = True,
     allow_partial_qualification: bool = False,
     dialect: DialectType = None,
+    max_nodes: int = -1,
 ) -> E:
     """
     Rewrite sqlglot AST to have fully qualified columns.
@@ -108,6 +109,7 @@ def qualify_columns(
                 resolver,
                 dialect,
                 expand_only_groupby=dialect.EXPAND_ONLY_GROUP_ALIAS_REF,
+                max_nodes=max_nodes,
             )
 
         if not convert_dots_early:
@@ -135,7 +137,7 @@ def qualify_columns(
 
         # HAVING precedence can depend on positional GROUP BY targets within a star.
         if expand_alias_refs:
-            _expand_alias_refs(scope, resolver, dialect)
+            _expand_alias_refs(scope, resolver, dialect, max_nodes=max_nodes)
 
         if is_select:
             qualify_outputs(scope, dialect=dialect)
@@ -433,7 +435,11 @@ def _expand_forward_alias_refs(scope: Scope, resolver: Resolver) -> None:
 
 
 def _expand_alias_refs(
-    scope: Scope, resolver: Resolver, dialect: Dialect, expand_only_groupby: bool = False
+    scope: Scope,
+    resolver: Resolver,
+    dialect: Dialect,
+    expand_only_groupby: bool = False,
+    max_nodes: int = -1,
 ) -> None:
     """
     Expand references to aliases.
@@ -451,11 +457,13 @@ def _expand_alias_refs(
     group_by_all_has_star = False
     projections = {s.alias_or_name for s in expression.selects}
     replaced = False
+    expanded_nodes = sum(1 for _ in expression.walk()) if max_nodes > -1 else 0
+    alias_node_counts: dict[int, int] = {}
 
     def replace_columns(
         node: exp.Expr | None, resolve_table: bool = False, literal_index: bool = False
     ) -> None:
-        nonlocal replaced
+        nonlocal expanded_nodes, replaced
         is_group_by = isinstance(node, exp.Group)
         is_having = isinstance(node, exp.Having)
         is_qualify = isinstance(node, exp.Qualify)
@@ -529,6 +537,17 @@ def _expand_alias_refs(
                         column.replace(exp.Literal.number(i))
                         replaced = True
                 else:
+                    if max_nodes > -1:
+                        alias_nodes = alias_node_counts.get(id(alias_expr))
+                        if alias_nodes is None:
+                            alias_nodes = sum(1 for _ in alias_expr.walk())
+                            alias_node_counts[id(alias_expr)] = alias_nodes
+                        if expanded_nodes + alias_nodes > max_nodes:
+                            raise ParseError(
+                                f"Maximum number of AST nodes ({max_nodes}) exceeded during alias expansion"
+                            )
+                        expanded_nodes += alias_nodes
+
                     replaced = True
                     column = column.replace(exp.paren(alias_expr))
                     simplified = simplify_parens(column, dialect)

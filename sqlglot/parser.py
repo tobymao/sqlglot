@@ -2451,7 +2451,12 @@ class Parser:
             for i, statement in enumerate(statements):
                 if statement is not None:
                     qualified = qualify(
-                        statement, dialect=self.dialect, schema=schema, identify=False, sql=sql
+                        statement,
+                        dialect=self.dialect,
+                        schema=schema,
+                        identify=False,
+                        sql=sql,
+                        max_nodes=self.max_nodes,
                     )
                     statements[i] = annotate_types(qualified, schema=schema)
 

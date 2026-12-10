@@ -54,10 +54,29 @@ class TestTranspile(unittest.TestCase):
                 "SELECT LOWER(TO_HEX(MD5(CAST(p.s AS VARBINARY)))) FROM (SELECT CAST(ROW('abc') AS ROW(s VARCHAR)) AS p) AS t"
             ],
         )
-        self.assertEqual(
-            transpile("SELECT [42, 17] AS a, a[1]", read="duckdb", write="spark", schema={}),
-            ["SELECT ARRAY(42, 17) AS a, a[0]"],
+        for sql, expected in (
+            ("SELECT [42, 17] AS a, a[1]", "SELECT ARRAY(42, 17) AS a, a[0]"),
+            ("SELECT [42] AS a, COALESCE(a, a)[1]", "SELECT ARRAY(42) AS a, COALESCE(a, a)[0]"),
+            ("SELECT [[42]] AS a, a[1][1]", "SELECT ARRAY(ARRAY(42)) AS a, a[0][0]"),
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    transpile(sql, read="duckdb", write="spark", schema={}), [expected]
+                )
+
+        for sql in (
+            "SELECT [42, 17] AS a, COALESCE(a, a) AS b",
+            "SELECT [42, 17] AS a, [a, a] AS b",
+        ):
+            with self.subTest(sql=sql):
+                columns = list(parse_one(sql, read="duckdb", schema={}).find_all(exp.Column))
+                self.assertEqual(len(columns), 2)
+                self.assertTrue(all(column.is_type("ARRAY<INT>") for column in columns))
+
+        star = parse_one(
+            "SELECT *, p.s FROM (SELECT NAMED_STRUCT('s', 'abc') AS p) t", read="spark", schema={}
         )
+        self.assertTrue(star.selects[1].is_type(exp.DType.VARCHAR))
 
         # The schema only adds types, so unknown columns stay unqualified and untyped
         for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):

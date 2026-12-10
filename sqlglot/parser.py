@@ -380,6 +380,40 @@ class IsPredicatePrecedence(Enum):
     LOW = auto()
 
 
+def _replacement(
+    parent: exp.Expr, arg_key: str, siblings: list[exp.Expr] | None, i: int | None
+) -> exp.Expr | None:
+    """Finds the node that took a column's place in its parent after qualification."""
+    current = parent.args.get(arg_key)
+    if siblings is None:
+        return current if isinstance(current, exp.Expr) else None
+    if not isinstance(current, list) or i is None:
+        return None
+
+    # Siblings that are still in the list anchor the alignment. Between two anchors, only a
+    # star can change the number of nodes, so the column is located from the side without one.
+    positions = {id(node): j for j, node in enumerate(current)}
+    lo = i - 1
+    while lo >= 0 and id(siblings[lo]) not in positions:
+        lo -= 1
+    hi = i + 1
+    while hi < len(siblings) and id(siblings[hi]) not in positions:
+        hi += 1
+
+    lo_current = positions[id(siblings[lo])] if lo >= 0 else -1
+    hi_current = positions[id(siblings[hi])] if hi < len(siblings) else len(current)
+    stars_before = any(node.is_star for node in siblings[lo + 1 : i])
+    stars_after = any(node.is_star for node in siblings[i + 1 : hi])
+    if not stars_before and (stars_after or hi - lo == hi_current - lo_current):
+        j = lo_current + i - lo
+    elif stars_before and not stars_after:
+        j = hi_current - (hi - i)
+    else:
+        return None
+
+    return current[j] if lo_current < j < hi_current else None
+
+
 class Parser:
     """
     Parser consumes a list of tokens produced by the Tokenizer and produces a parsed syntax tree.
@@ -2455,10 +2489,14 @@ class Parser:
                 # Types are inferred on a qualified copy and carried back to the matching nodes,
                 # so the schema only adds type information and the parsed SQL stays as written
                 copy = statement.copy()
-                nodes = [
-                    (node, twin, twin.args.get("this"), twin.parent, twin.arg_key)
-                    for node, twin in zip(statement.walk(), copy.walk())
-                ]
+                nodes = []
+                for node, twin in zip(statement.walk(), copy.walk()):
+                    parent, arg_key = twin.parent, twin.arg_key
+                    siblings = None
+                    if isinstance(twin, exp.Column) and not twin.is_star and parent and arg_key:
+                        value = parent.args.get(arg_key)
+                        siblings = list(value) if isinstance(value, list) else None
+                    nodes.append((node, twin, twin.this, parent, arg_key, siblings, twin.index))
                 qualified = qualify(
                     copy,
                     dialect=self.dialect,
@@ -2470,14 +2508,17 @@ class Parser:
                 )
                 annotate_types(qualified, schema=schema)
 
-                # Qualify edits nodes in place or replaces them, so a copied node only stands for
-                # its original if it kept its `this`. A column it replaced, e.g. an expanded alias
-                # or a struct field turned into a Dot, is represented by what took its place.
-                # Any other node is left untyped, since a missing type is safer than a wrong one.
+                # Qualify edits nodes in place or replaces them. A node still in the qualified
+                # tree keeps its meaning, except a column whose `this` changed: it was reused as
+                # the root of a struct field lookup. A column that was replaced, e.g. an expanded
+                # alias or a struct field turned into a Dot, is represented by what took its place.
+                # Anything else is left untyped, since a missing type is safer than a wrong one.
                 in_tree = {id(n) for n in qualified.walk()}
-                for node, twin, this, parent, arg_key in nodes:
+                for node, twin, this, parent, arg_key, siblings, index in nodes:
                     typed: exp.Expr | None = None
-                    if id(twin) in in_tree and twin.args.get("this") is this:
+                    if id(twin) in in_tree and (
+                        not isinstance(twin, exp.Column) or twin.this is this
+                    ):
                         typed = twin
                     elif (
                         isinstance(node, exp.Column)
@@ -2486,8 +2527,7 @@ class Parser:
                         and arg_key
                         and id(parent) in in_tree
                     ):
-                        slot = parent.args.get(arg_key)
-                        typed = slot if isinstance(slot, exp.Expr) else None
+                        typed = _replacement(parent, arg_key, siblings, index)
 
                     if typed is not None and typed._type is not None:
                         node._type = typed._type

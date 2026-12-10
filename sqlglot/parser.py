@@ -380,38 +380,32 @@ class IsPredicatePrecedence(Enum):
     LOW = auto()
 
 
-def _replacement(
-    parent: exp.Expr, arg_key: str, siblings: list[exp.Expr] | None, i: int | None
-) -> exp.Expr | None:
-    """Finds the node that took a column's place in its parent after qualification."""
-    current = parent.args.get(arg_key)
-    if siblings is None:
-        return current if isinstance(current, exp.Expr) else None
-    if not isinstance(current, list) or i is None:
-        return None
-
-    # Siblings that are still in the list anchor the alignment. Between two anchors, only a
-    # star can change the number of nodes, so the column is located from the side without one.
+def _list_replacements(
+    siblings: list[exp.Expr], stars: list[bool], current: list[t.Any]
+) -> dict[int, exp.Expr]:
+    """Maps positions in a list argument to the nodes that took their place after qualification."""
+    # Siblings that are still in the list anchor the alignment. Between two anchors, only a star
+    # can change the number of nodes, so a position is matched from a side without one.
     positions = {id(node): j for j, node in enumerate(current)}
-    lo = i - 1
-    while lo >= 0 and id(siblings[lo]) not in positions:
-        lo -= 1
-    hi = i + 1
-    while hi < len(siblings) and id(siblings[hi]) not in positions:
-        hi += 1
-
-    lo_current = positions[id(siblings[lo])] if lo >= 0 else -1
-    hi_current = positions[id(siblings[hi])] if hi < len(siblings) else len(current)
-    stars_before = any(node.is_star for node in siblings[lo + 1 : i])
-    stars_after = any(node.is_star for node in siblings[i + 1 : hi])
-    if not stars_before and (stars_after or hi - lo == hi_current - lo_current):
-        j = lo_current + i - lo
-    elif stars_before and not stars_after:
-        j = hi_current - (hi - i)
-    else:
-        return None
-
-    return current[j] if lo_current < j < hi_current else None
+    anchors = [(i, positions[id(node)]) for i, node in enumerate(siblings) if id(node) in positions]
+    replacements = {}
+    lo, lo_current = -1, -1
+    for hi, hi_current in (*anchors, (len(siblings), len(current))):
+        gap = range(lo + 1, hi)
+        star_positions = [i for i in gap if stars[i]]
+        for i in gap:
+            j = None
+            if not star_positions:
+                if hi - lo == hi_current - lo_current:
+                    j = lo_current + i - lo
+            elif i < star_positions[0]:
+                j = lo_current + i - lo
+            elif i > star_positions[-1]:
+                j = hi_current - (hi - i)
+            if j is not None and lo_current < j < hi_current:
+                replacements[i] = current[j]
+        lo, lo_current = hi, hi_current
+    return replacements
 
 
 class Parser:
@@ -2489,14 +2483,19 @@ class Parser:
                 # Types are inferred on a qualified copy and carried back to the matching nodes,
                 # so the schema only adds type information and the parsed SQL stays as written
                 copy = statement.copy()
+                # Columns in the same list argument share one snapshot of its original nodes
+                lists: dict[tuple[int, str], tuple[list[exp.Expr], list[bool]]] = {}
                 nodes = []
                 for node, twin in zip(statement.walk(), copy.walk()):
                     parent, arg_key = twin.parent, twin.arg_key
-                    siblings = None
-                    if isinstance(twin, exp.Column) and not twin.is_star and parent and arg_key:
+                    if isinstance(twin, exp.Column) and parent and arg_key:
                         value = parent.args.get(arg_key)
-                        siblings = list(value) if isinstance(value, list) else None
-                    nodes.append((node, twin, twin.this, parent, arg_key, siblings, twin.index))
+                        if isinstance(value, list) and (id(parent), arg_key) not in lists:
+                            lists[(id(parent), arg_key)] = (
+                                list(value),
+                                [sibling.is_star for sibling in value],
+                            )
+                    nodes.append((node, twin, twin.this, parent, arg_key, twin.index))
                 qualified = qualify(
                     copy,
                     dialect=self.dialect,
@@ -2514,7 +2513,8 @@ class Parser:
                 # alias or a struct field turned into a Dot, is represented by what took its place.
                 # Anything else is left untyped, since a missing type is safer than a wrong one.
                 in_tree = {id(n) for n in qualified.walk()}
-                for node, twin, this, parent, arg_key, siblings, index in nodes:
+                mappings: dict[tuple[int, str], dict[int, exp.Expr]] = {}
+                for node, twin, this, parent, arg_key, index in nodes:
                     typed: exp.Expr | None = None
                     if id(twin) in in_tree and (
                         not isinstance(twin, exp.Column) or twin.this is this
@@ -2527,7 +2527,14 @@ class Parser:
                         and arg_key
                         and id(parent) in in_tree
                     ):
-                        typed = _replacement(parent, arg_key, siblings, index)
+                        current = parent.args.get(arg_key)
+                        key = (id(parent), arg_key)
+                        if isinstance(current, exp.Expr):
+                            typed = current
+                        elif isinstance(current, list) and key in lists and index is not None:
+                            if key not in mappings:
+                                mappings[key] = _list_replacements(*lists[key], current)
+                            typed = mappings[key].get(index)
 
                     if typed is not None and typed._type is not None:
                         node._type = typed._type

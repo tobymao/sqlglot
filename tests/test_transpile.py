@@ -1,4 +1,5 @@
 import os
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -77,6 +78,24 @@ class TestTranspile(unittest.TestCase):
             "SELECT *, p.s FROM (SELECT NAMED_STRUCT('s', 'abc') AS p) t", read="spark", schema={}
         )
         self.assertTrue(star.selects[1].is_type(exp.DType.VARCHAR))
+
+        # Stars on both sides of a struct field leave its position ambiguous, so it stays untyped
+        stars = parse_one(
+            "SELECT p.*, p.s, t.* FROM (SELECT STRUCT('abc' AS s, 9 AS n) AS p, 1 AS u, 2 AS v) t",
+            read="bigquery",
+            schema={},
+        )
+        self.assertIsNone(stars.selects[1].type)
+
+        # Columns in the same list share one snapshot, so memory grows linearly with the list
+        sql = "SELECT " + ", ".join(["x"] * 2000) + " FROM t"
+        peaks = []
+        for schema in (None, {"t": {"x": "INT"}}):
+            tracemalloc.start()
+            parse_one(sql, schema=schema)
+            peaks.append(tracemalloc.get_traced_memory()[1])
+            tracemalloc.stop()
+        self.assertLess(peaks[1], 8 * peaks[0])
 
         # The schema only adds types, so unknown columns stay unqualified and untyped
         for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):

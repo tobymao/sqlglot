@@ -1180,6 +1180,14 @@ def _literal_type(expression: Expr) -> Expr:
     return annotate_types(expression.copy())
 
 
+def _is_shiftable_container(this: Expr) -> bool:
+    return (
+        this.is_type(DType.ARRAY)
+        or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
+        or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
+    )
+
+
 def unwrap_text_casts(expression: Expr) -> Expr:
     """
     Strips parentheses and casts to text types, e.g. so that `CAST('a' AS VARCHAR)` can be
@@ -1239,14 +1247,9 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    this = _literal_type(this)
     if not positional and not (
         (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
-        and (
-            this.is_type(DType.ARRAY)
-            or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
-            or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
-        )
+        and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
     ):
         return list(expressions)
 

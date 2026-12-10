@@ -405,6 +405,9 @@ class Generator:
     # Whether an unparameterized DECIMAL cast preserves a value's precision and scale
     SUPPORTS_UNCONSTRAINED_DECIMAL = False
 
+    # Whether a DECIMAL column can hold runtime integers that use integer division.
+    DECIMAL_USES_DYNAMIC_STORAGE = False
+
     # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
     INT_DIV_OPERATOR: str | None = None
 
@@ -4905,6 +4908,12 @@ class Generator:
                 continue
             value = arg.unnest()
             if not arg.is_type(exp.DType.DECIMAL) or isinstance(value, exp.Cast):
+                return
+            if (
+                not self.DECIMAL_USES_DYNAMIC_STORAGE
+                and arg.type
+                and arg.type.meta_get("declared_decimal")
+            ):
                 return
 
             # A Snowflake NUMBER literal can be emitted as a target integer, e.g. 1 / 2.

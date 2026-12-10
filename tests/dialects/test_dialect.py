@@ -15,6 +15,7 @@ from sqlglot import (
 from sqlglot.dialects import BigQuery, DuckDB, Hive, Snowflake, Spark2
 from sqlglot.dialects.duckdb import WS_CONTROL_CHARS_TO_DUCK
 from sqlglot.generator import logger as generator_logger
+from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.parser import logger as parser_logger
 from sqlglot.parsers.snowflake import SnowflakeParser
 from tests.helpers import is_compiled
@@ -118,6 +119,28 @@ class Validator(unittest.TestCase):
 
 class TestDialect(Validator):
     maxDiff = None
+
+    def test_division_with_wide_decimal_operands(self):
+        for wide_quotient in (
+            "t.n / 3 FROM t",
+            "t.n / ABS(3) FROM t",
+            "SUM(t.n) / 3 FROM t",
+            "d.n / 3 FROM (SELECT t.n AS n FROM t) AS d",
+        ):
+            query = annotate_types(
+                parse_one(f"SELECT 1 / 2, {wide_quotient}"), schema={"t": {"n": "DECIMAL(20, 0)"}}
+            )
+            for literal in query.selects[0].find_all(exp.Literal):
+                literal.type = exp.DataType.build("DECIMAL(1, 0)")
+            for dialect, float_type in (
+                ("redshift", "DOUBLE PRECISION"),
+                ("trino", "DOUBLE"),
+                ("tsql", "FLOAT"),
+            ):
+                with self.subTest(dialect=dialect, quotient=wide_quotient):
+                    self.assertEqual(
+                        query.sql(dialect), f"SELECT CAST(1 AS {float_type}) / 2, {wide_quotient}"
+                    )
 
     def test_date_delta_missing_arguments(self):
         for dialect, functions in {

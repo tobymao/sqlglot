@@ -165,6 +165,7 @@ def _has_aggregate_projection(select: exp.Select) -> bool:
 
 
 class SQLiteGenerator(generator.Generator):
+    DECIMAL_USES_DYNAMIC_STORAGE = True
     SELECT_KINDS = ()
     TRY_SUPPORTED = False
     SUPPORTS_UESCAPE = False
@@ -386,25 +387,27 @@ class SQLiteGenerator(generator.Generator):
         return super().attimezone_sql(expression)
 
     def _ensure_fractional_division(self, expression: exp.Div) -> None:
-        left, right = expression.left.unnest(), expression.right.unnest()
+        left, right = expression.left, expression.right
+        value = left.unnest()
+        dtype = left.type or value.type
         if (
-            left.type
-            and left.type.is_integral_decimal
-            and left.type.expressions[0].this.is_int
-            and left.type.expressions[0].this.to_py() >= 16
+            dtype
+            and dtype.is_integral_decimal
+            and dtype.expressions[0].this.is_int
+            and dtype.expressions[0].this.to_py() >= 16
             and (
-                isinstance(left, exp.Column)
+                not value.is_number
                 or (
-                    left.is_int
-                    and self.dialect.integer_type_for_value(left.to_py()) != exp.DType.DOUBLE
+                    value.is_int
+                    and self.dialect.integer_type_for_value(value.to_py()) != exp.DType.DOUBLE
                 )
             )
-            and (isinstance(right, exp.Column) or right.is_number)
             and exp.integer_literal_value(right) not in (1, -1)
+            and not expression.find(exp.Anonymous, *exp.NONDETERMINISTIC_FUNCTIONS)
         ):
             # NUMERIC affinity can store wide decimals as exact integers. Widen only
             # when integer division would discard a remainder.
-            exact = exp.Mod(this=left.copy(), expression=right.copy()).eq(0)
+            exact = (left % right).eq(0)
             left.replace(
                 exp.case().when(exact, left.copy()).else_(exp.cast(left, exp.DType.DOUBLE))
             )

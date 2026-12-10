@@ -701,17 +701,26 @@ class TestSQLite(Validator):
 
             db.execute("CREATE TABLE amounts(n NUMERIC)")
             db.executemany("INSERT INTO amounts VALUES (?)", [(2**53 + 1,), (2,)])
-            for quotient in ("amounts.n / 3", "(amounts.n) / 3", "amounts.n / (3)"):
-                with self.subTest(quotient=quotient):
+            for quotient, source in (
+                ("t.n / 3", "amounts AS t"),
+                ("(t.n) / 3", "amounts AS t"),
+                ("t.n / (3)", "amounts AS t"),
+                ("t.n / ABS(3)", "amounts AS t"),
+                ("t.n / (SELECT 3)", "amounts AS t"),
+                ("SUM(t.n) / 3", "amounts AS t"),
+                ("t.n / (1 + 2)", "(SELECT amounts.n FROM amounts) AS t"),
+            ):
+                with self.subTest(quotient=quotient, source=source):
                     query = annotate_types(
                         parse_one(
-                            f"SELECT amounts.n / 1, {quotient} FROM amounts ORDER BY amounts.n"
+                            f"SELECT 1 / 2, t.n / 1, {quotient} FROM {source} "
+                            "GROUP BY t.n ORDER BY t.n"
                         ),
                         schema={"amounts": {"n": "DECIMAL(20, 0)"}},
                     )
                     self.assertEqual(
                         db.execute(query.sql("sqlite")).fetchall(),
-                        [(2, 2 / 3), (2**53 + 1, (2**53 + 1) // 3)],
+                        [(0.5, 2, 2 / 3), (0.5, 2**53 + 1, (2**53 + 1) // 3)],
                     )
 
     def test_safe_div(self):

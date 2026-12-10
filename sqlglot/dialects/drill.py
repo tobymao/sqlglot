@@ -1,13 +1,24 @@
 from __future__ import annotations
 
-
 from sqlglot import exp, tokens
 from sqlglot.dialects.dialect import Dialect
 from sqlglot.generators.drill import DrillGenerator
 from sqlglot.parsers.drill import DrillParser
+from sqlglot.typing import annotate_signed_integer_literal
 
 
 class Drill(Dialect):
+    # Drill rejects integer literals outside the signed BIGINT range.
+    INT_LITERAL_TYPES = (
+        (-(2**31) - 1, exp.DType.BIGINT),
+        (2**31 - 1, exp.DType.INT),
+        (2**63 - 1, exp.DType.BIGINT),
+    )
+    EXPRESSION_METADATA = {
+        **Dialect.EXPRESSION_METADATA,
+        exp.Literal: {"annotator": annotate_signed_integer_literal},
+        exp.Neg: {"annotator": annotate_signed_integer_literal},
+    }
     DATE_INTERVAL_DATE_UNITS = set()
     DATE_INTERVAL_TYPE = exp.DType.TIMESTAMP
     NORMALIZE_FUNCTIONS: bool | str = False

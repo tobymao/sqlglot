@@ -41,9 +41,30 @@ class Spark2Parser(HiveParser):
     CHANGE_COLUMN_ALTER_SYNTAX = True
     PIVOT_COLUMN_NAMING = "agg_name_if_multiple"
 
+    VALUES_FOLLOWED_BY_PAREN = True
+
+    SUBQUERY_TOKENS = HiveParser.SUBQUERY_TOKENS | {TokenType.VALUES}
+
+    VALUES_CLAUSE_START_TOKENS = HiveParser.VALUES_CLAUSE_START_TOKENS | {
+        TokenType.NUMBER,
+        TokenType.STRING,
+        TokenType.NULL,
+        TokenType.TRUE,
+        TokenType.FALSE,
+    }
+
     FUNC_TOKENS = HiveParser.FUNC_TOKENS | {TokenType.AND, TokenType.OR, TokenType.DIV}
 
-    ID_VAR_TOKENS = HiveParser.ID_VAR_TOKENS | {TokenType.CROSS, TokenType.INNER, TokenType.OUTER}
+    ID_VAR_TOKENS = HiveParser.ID_VAR_TOKENS | {
+        TokenType.CROSS,
+        TokenType.INNER,
+        TokenType.INSERT,
+        TokenType.OUTER,
+    }
+
+    ALIAS_TOKENS = HiveParser.ALIAS_TOKENS | {TokenType.INSERT}
+
+    TABLE_ALIAS_TOKENS = HiveParser.TABLE_ALIAS_TOKENS | {TokenType.INSERT}
 
     UNARY_PARSERS = {
         **HiveParser.UNARY_PARSERS,
@@ -138,6 +159,12 @@ class Spark2Parser(HiveParser):
         if isinstance(this, exp.Binary) and isinstance(this, (exp.Predicate, exp.Escape)):
             return exp.Paren(this=this)
         return this
+
+    def _parse_statement(self) -> exp.Expr | None:
+        if self._is_values_identifier() and (query := self._try_parse(self._parse_select)):
+            return self._parse_query_modifiers(query)
+
+        return super()._parse_statement()
 
     def _parse_equality(self, parse_is: bool = True) -> exp.Expr | None:
         # Spark groups comparisons left to right before applying a range predicate.

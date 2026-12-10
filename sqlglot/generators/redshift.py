@@ -20,6 +20,7 @@ from sqlglot.helper import seq_get
 
 
 class RedshiftGenerator(PostgresGenerator):
+    SUPPORTS_UNCONSTRAINED_DECIMAL = False
     DATE_PART_WITH_EXPRESSION = "PGDATE_PART"
     LOCKING_READS_SUPPORTED = False
     QUERY_HINTS = False

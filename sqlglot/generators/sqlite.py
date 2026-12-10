@@ -385,6 +385,32 @@ class SQLiteGenerator(generator.Generator):
             return self.func("STRFTIME", "'%Y-%m-%d %H:%M:%f'", "'now'")
         return super().attimezone_sql(expression)
 
+    def _ensure_fractional_division(self, expression: exp.Div) -> None:
+        left, right = expression.left, expression.right
+        if (
+            left.type
+            and left.type.is_integral_decimal
+            and left.type.expressions[0].this.is_int
+            and left.type.expressions[0].this.to_py() >= 16
+            and (
+                isinstance(left, exp.Column)
+                or (
+                    left.is_int
+                    and self.dialect.integer_type_for_value(left.to_py()) != exp.DType.DOUBLE
+                )
+            )
+            and (isinstance(right, exp.Column) or right.is_number)
+            and exp.integer_literal_value(right) not in (1, -1)
+        ):
+            # NUMERIC affinity can store wide decimals as exact integers. Widen only
+            # when integer division would discard a remainder.
+            exact = exp.Mod(this=left.copy(), expression=right.copy()).eq(0)
+            left.replace(
+                exp.case().when(exact, left.copy()).else_(exp.cast(left, exp.DType.DOUBLE))
+            )
+            return
+        super()._ensure_fractional_division(expression)
+
     def extract_sql(self, expression: exp.Extract) -> str:
         part = expression.name.upper()
         fmt = DATE_PART_FORMATS.get(part)

@@ -11,6 +11,18 @@ class TestPostgres(Validator):
     maxDiff = None
     dialect = "postgres"
 
+    def test_fractional_division_with_decimal_annotations(self):
+        query = parse_one("SELECT 1 / 2")
+        for literal in query.find_all(exp.Literal):
+            literal.type = exp.DataType.build("DECIMAL(1, 0)")
+        self.assertEqual(query.sql("postgres"), "SELECT CAST(1 AS DOUBLE PRECISION) / 2")
+        self.assertEqual(query.sql("trino"), "SELECT CAST(1 AS DOUBLE) / 2")
+
+        query = parse_one("SELECT BITSHIFTLEFT(1, 9) / BITSHIFTLEFT(1, 4)", read="snowflake")
+        for shift in query.find_all(exp.BitwiseLeftShift):
+            shift.type = exp.DataType.build("DECIMAL(1, 0)")
+        self.assertEqual(query.sql("postgres"), "SELECT (1 << 9) / CAST(1 << 4 AS DECIMAL)")
+
     def test_every(self):
         self.validate_all(
             "SELECT EVERY(TRUE)",

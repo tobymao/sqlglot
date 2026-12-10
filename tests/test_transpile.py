@@ -1072,6 +1072,13 @@ WHERE
                 "INT",
             ),
             (
+                "duckdb",
+                "bigquery",
+                "SELECT ({'a.b': [10, 20]})[CAST('a.b' AS VARCHAR)][1] AS v",
+                "(STRUCT([10, 20] AS `a.b`)).`a.b`[0]",
+                "INT",
+            ),
+            (
                 "snowflake",
                 "duckdb",
                 """WITH t AS (SELECT PARSE_JSON('{"xs":[10,20]}')::VARIANT AS v) SELECT v['xs'][1] AS n FROM t""",

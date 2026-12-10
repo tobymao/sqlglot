@@ -29,11 +29,11 @@ class TestTranspile(unittest.TestCase):
 
     def test_transpile_with_schema(self):
         sql = "SELECT MD5(s) AS digest FROM t"
-        for dtype, arg in (("STRING", "CAST(t.s AS VARBINARY)"), ("BINARY", "t.s")):
+        for dtype, arg in (("STRING", "CAST(s AS VARBINARY)"), ("BINARY", "s")):
             with self.subTest(dtype=dtype):
                 self.assertEqual(
                     transpile(sql, read="spark", write="trino", schema={"t": {"s": dtype}}),
-                    [f"SELECT LOWER(TO_HEX(MD5({arg}))) AS digest FROM t AS t"],
+                    [f"SELECT LOWER(TO_HEX(MD5({arg}))) AS digest FROM t"],
                 )
         self.assertEqual(
             transpile(sql, read="spark", write="trino"),
@@ -41,8 +41,16 @@ class TestTranspile(unittest.TestCase):
         )
         self.assertEqual(
             Dialect.get_or_raise("athena").transpile("SELECT * FROM t", schema={"t": {"n": "INT"}}),
-            ["SELECT t.n AS n FROM t AS t"],
+            ["SELECT * FROM t"],
         )
+
+        # The schema only adds types, so unknown columns stay unqualified and untyped
+        for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    transpile(sql, read="spark", write="trino", schema={}),
+                    transpile(sql, read="spark", write="trino"),
+                )
 
     def test_weird_chars(self):
         self.assertEqual(transpile("0Êß")[0], "0 AS Êß")

@@ -4,7 +4,7 @@ from decimal import MAX_EMAX
 from unittest.mock import Mock, patch
 
 from sqlglot import MappingSchema, Parser, exp, parse, parse_one, transpile
-from sqlglot.errors import ErrorLevel, OptimizeError, ParseError
+from sqlglot.errors import ErrorLevel, ParseError
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import assert_logger_contains
 
@@ -88,14 +88,12 @@ class TestParser(unittest.TestCase):
         sql = "WITH src AS (SELECT value FROM items) SELECT value FROM src"
         schema = MappingSchema({"items": {"value": "FLOAT"}}, dialect="snowflake")
         query = parse_one(sql, dialect="snowflake", into=exp.Select, schema=schema)
-        self.assertEqual(
-            [(col.table, col.name) for col in query.find_all(exp.Column)],
-            [("SRC", "VALUE"), ("ITEMS", "VALUE")],
-        )
+        self.assertEqual(query.sql("snowflake"), sql)
         self.assertTrue(query.selects[0].is_type(exp.DType.DOUBLE))
 
-        with self.assertRaisesRegex(OptimizeError, "could not be resolved"):
-            parse_one("SELECT missing FROM items", read="snowflake", schema=schema)
+        query = parse_one("SELECT missing FROM items", read="snowflake", schema=schema)
+        self.assertEqual(query.sql("snowflake"), "SELECT missing FROM items")
+        self.assertTrue(query.selects[0].is_type(exp.DType.UNKNOWN))
 
         sql = "SELECT 1 AS n;; SELECT 2 AS n"
         first, empty, last = parse(sql, schema={})
@@ -1662,7 +1660,7 @@ class TestParser(unittest.TestCase):
         # Replacing a column by its definition is counted by its net growth
         self.assertEqual(
             parse_one("SELECT 1 AS a, a AS b", schema={}, max_nodes=8).sql(),
-            "SELECT 1 AS a, 1 AS b",
+            "SELECT 1 AS a, a AS b",
         )
         sql = "SELECT b AS a, 1 + 2 + 3 AS b"
         self.assertIsInstance(

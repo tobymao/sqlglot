@@ -296,10 +296,10 @@ sqlglot.transpile(
     write="trino",
     schema={"t": {"b": "BINARY"}},
 )
-# ['SELECT LOWER(TO_HEX(MD5(t.b))) AS digest FROM t AS t']
+# ['SELECT LOWER(TO_HEX(MD5(b))) AS digest FROM t']
 ```
 
-`parse` and `parse_one` accept the same keyword to return qualified, typed syntax trees. Use a table mapping or a `MappingSchema` configured for the source dialect. An empty mapping opts in for queries whose types can be inferred from the SQL alone.
+`parse` and `parse_one` accept the same keyword to return typed syntax trees. The schema only adds types: the SQL is kept as written, and columns it does not list stay untyped. Use a table mapping or a `MappingSchema` configured for the source dialect. An empty mapping opts in for queries whose types can be inferred from the SQL alone.
 
 For example, when transpiling DuckDB's `x[1]` to BigQuery, an SQL array needs `x[0]` and a JSON array needs `x[1]`. SQLGlot preserves the written index when the type of `x` is unknown.
 

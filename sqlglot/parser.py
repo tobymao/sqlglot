@@ -395,7 +395,7 @@ class Parser:
             Default: 3
         max_nodes: Maximum number of AST nodes to prevent memory exhaustion.
             Set to -1 (default) to disable the check.
-        schema: Optional source schema used to qualify columns and infer expression types
+        schema: Optional source schema used to infer expression types
             after parsing each statement.
     """
 
@@ -2448,17 +2448,27 @@ class Parser:
             from sqlglot.schema import ensure_schema
 
             schema = ensure_schema(self.schema, dialect=self.dialect)
-            for i, statement in enumerate(statements):
-                if statement is not None:
-                    qualified = qualify(
-                        statement,
-                        dialect=self.dialect,
-                        schema=schema,
-                        identify=False,
-                        sql=sql,
-                        max_nodes=self.max_nodes,
-                    )
-                    statements[i] = annotate_types(qualified, schema=schema)
+            for statement in statements:
+                if statement is None:
+                    continue
+
+                # Types are inferred on a qualified copy and carried back to the matching nodes,
+                # so the schema only adds type information and the parsed SQL stays as written
+                copy = statement.copy()
+                nodes = list(zip(statement.walk(), copy.walk()))
+                qualified = qualify(
+                    copy,
+                    dialect=self.dialect,
+                    schema=schema,
+                    identify=False,
+                    validate_qualify_columns=False,
+                    sql=sql,
+                    max_nodes=self.max_nodes,
+                )
+                annotate_types(qualified, schema=schema)
+                for node, typed in nodes:
+                    if typed._type is not None:
+                        node._type = typed._type
 
         return statements
 

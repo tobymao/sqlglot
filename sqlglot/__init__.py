@@ -104,7 +104,7 @@ def parse(
         read: the SQL dialect to apply during parsing (eg. "spark", "hive", "presto", "mysql").
             See `sqlglot.dialects.Dialects` for options.
         dialect: the SQL dialect (alias for read).
-        schema: optional source schema used to qualify columns and infer expression types.
+        schema: optional source schema used to infer expression types.
         **opts: other `sqlglot.parser.Parser` options.
 
     Returns:
@@ -150,7 +150,7 @@ def parse_one(
             See `sqlglot.dialects.Dialects` for options.
         dialect: the SQL dialect (alias for read)
         into: the SQLGlot Expr to parse into.
-        schema: optional source schema used to qualify columns and infer expression types.
+        schema: optional source schema used to infer expression types.
         **opts: other `sqlglot.parser.Parser` options.
 
     Returns:
@@ -193,7 +193,7 @@ def transpile(
         identity: if set to `True` and if the target dialect is not specified the source dialect will be used as both:
             the source and the target dialect.
         error_level: the desired error level of the parser.
-        schema: optional source schema used to qualify columns and infer expression types before generation.
+        schema: optional source schema used to infer expression types before generation.
         **opts: other `sqlglot.generator.Generator` options.
 
     Returns:

@@ -2536,6 +2536,10 @@ class Parser:
                                 mappings[key] = _list_replacements(*lists[key], current)
                             typed = mappings[key].get(index)
 
+                        # A literal can be a generated ordinal, e.g. in GROUP BY, not the value
+                        if isinstance(typed, exp.Literal):
+                            typed = None
+
                     if typed is not None and typed._type is not None:
                         node._type = typed._type
 

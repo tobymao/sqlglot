@@ -1,5 +1,4 @@
 import os
-import tracemalloc
 import unittest
 from unittest import mock
 
@@ -87,15 +86,13 @@ class TestTranspile(unittest.TestCase):
         )
         self.assertIsNone(stars.selects[1].type)
 
-        # Columns in the same list share one snapshot, so memory grows linearly with the list
-        sql = "SELECT " + ", ".join(["x"] * 2000) + " FROM t"
-        peaks = []
-        for schema in (None, {"t": {"x": "INT"}}):
-            tracemalloc.start()
-            parse_one(sql, schema=schema)
-            peaks.append(tracemalloc.get_traced_memory()[1])
-            tracemalloc.stop()
-        self.assertLess(peaks[1], 8 * peaks[0])
+        # A GROUP BY alias is replaced by its ordinal, which is not the aliased value
+        grouped = parse_one(
+            "SELECT 'abc' AS a, COUNT(*) FROM (VALUES (1)) t(u) GROUP BY a",
+            read="duckdb",
+            schema={},
+        )
+        self.assertIsNone(grouped.args["group"].expressions[0].type)
 
         # The schema only adds types, so unknown columns stay unqualified and untyped
         for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):

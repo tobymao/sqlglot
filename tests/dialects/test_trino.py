@@ -83,6 +83,11 @@ class TestTrino(Validator):
             char_cast.sql("snowflake"),
             "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INT)",
         )
+
+        untyped_cast = annotate_types(
+            self.parse_one("TRY_CAST(CONCAT(s, 'y', 'z') AS INTEGER)"), dialect="trino"
+        )
+        self.assertEqual(untyped_cast.sql("snowflake"), "TRY_CAST(CONCAT(s, 'y', 'z') AS INT)")
         self.validate_all(
             "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
             read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},

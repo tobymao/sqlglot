@@ -48,32 +48,33 @@ def _array_depth(dtype: exp.DataType | exp.DType | None) -> int:
 
 def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
     args = expression.expressions
-    if len(args) == 2 and any(arg.is_type(exp.DType.ARRAY) for arg in args):
-        # The two-argument overloads append or prepend an element, which may be a shallower array
-        left, right = args
-        depth = _array_depth(left.type) - _array_depth(right.type)
-        if depth == 1:
-            return annotate_array_of(
-                self,
-                expression,
-                coerce_element_types(self, element_type(left), right.type or exp.DType.UNKNOWN),
-            )
-        if depth == -1:
-            return annotate_array_of(
-                self,
-                expression,
-                coerce_element_types(self, left.type or exp.DType.UNKNOWN, element_type(right)),
-            )
-    if args and all(arg.is_type(exp.DType.ARRAY) for arg in args):
-        return annotate_array_args(self, expression, args)
+    if any(arg.is_type(exp.DType.ARRAY) for arg in args):
+        if len(args) == 2:
+            # The two-argument overloads append or prepend an element, which may be a shallower
+            # array
+            left, right = args
+            depth = _array_depth(left.type) - _array_depth(right.type)
+            if depth == 1:
+                return annotate_array_of(
+                    self,
+                    expression,
+                    coerce_element_types(self, element_type(left), right.type or exp.DType.UNKNOWN),
+                )
+            if depth == -1:
+                return annotate_array_of(
+                    self,
+                    expression,
+                    coerce_element_types(self, left.type or exp.DType.UNKNOWN, element_type(right)),
+                )
+        if all(arg.is_type(exp.DType.ARRAY) for arg in args):
+            return annotate_array_args(self, expression, args)
+        return self._set_type(expression, exp.DType.UNKNOWN)
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
         return self._set_type(expression, exp.DType.VARBINARY)
-    if args and all(arg.is_type(*exp.DataType.TEXT_TYPES) for arg in args):
-        # Only the two-argument CHAR overload returns CHAR, the variadic one returns VARCHAR
-        if len(args) == 2 and all(arg.is_type(exp.DType.CHAR) for arg in args):
-            return self._set_type(expression, exp.DType.CHAR)
-        return self._set_type(expression, exp.DType.VARCHAR)
-    return self._set_type(expression, exp.DType.UNKNOWN)
+    # Only the two-argument CHAR overload returns CHAR, the variadic one returns VARCHAR
+    if len(args) == 2 and all(arg.is_type(exp.DType.CHAR) for arg in args):
+        return self._set_type(expression, exp.DType.CHAR)
+    return self._set_type(expression, exp.DType.VARCHAR)
 
 
 EXPRESSION_METADATA = {

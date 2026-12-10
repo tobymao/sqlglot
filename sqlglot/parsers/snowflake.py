@@ -877,6 +877,10 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS": _show_parser("OBJECTS"),
         "TABLES": _show_parser("TABLES"),
         "VIEWS": _show_parser("VIEWS"),
+        "SEMANTIC VIEWS": _show_parser("SEMANTIC VIEWS"),
+        "SEMANTIC DIMENSIONS": _show_parser("SEMANTIC DIMENSIONS"),
+        "SEMANTIC METRICS": _show_parser("SEMANTIC METRICS"),
+        "SEMANTIC FACTS": _show_parser("SEMANTIC FACTS"),
         "INDEXES": _show_parser("INDEXES"),
         "PRIMARY KEYS": _show_parser("PRIMARY KEYS"),
         "IMPORTED KEYS": _show_parser("IMPORTED KEYS"),
@@ -896,6 +900,7 @@ class SnowflakeParser(parser.Parser):
         "TERSE OBJECTS": _show_parser("OBJECTS", terse=True),
         "TERSE TABLES": _show_parser("TABLES", terse=True),
         "TERSE VIEWS": _show_parser("VIEWS", terse=True),
+        "TERSE SEMANTIC VIEWS": _show_parser("SEMANTIC VIEWS", terse=True),
         "TERSE INDEXES": _show_parser("INDEXES", terse=True),
         "TERSE SEQUENCES": _show_parser("SEQUENCES", terse=True),
         "TERSE USERS": _show_parser("USERS", terse=True),
@@ -1284,6 +1289,7 @@ class SnowflakeParser(parser.Parser):
     ) -> exp.Show:
         scope = None
         scope_kind = None
+        for_metric = None
 
         history = self._match_text_seq("HISTORY")
 
@@ -1292,6 +1298,17 @@ class SnowflakeParser(parser.Parser):
         if self._match(TokenType.IN):
             if self._match_text_seq("ACCOUNT"):
                 scope_kind = "ACCOUNT"
+            elif this.startswith("SEMANTIC ") and self._curr.token_type not in (
+                TokenType.DATABASE,
+                TokenType.SCHEMA,
+            ):
+                scope = self._parse_table_parts()
+                if this == "SEMANTIC VIEWS":
+                    scope_kind = "SCHEMA"
+                elif this == "SEMANTIC DIMENSIONS" and self._match_text_seq("FOR", "METRIC"):
+                    for_metric = self._parse_column()
+                    if not for_metric:
+                        self.raise_error("Expected metric name")
             elif self._match_text_seq("CLASS"):
                 scope_kind = "CLASS"
                 scope = self._parse_table_parts()
@@ -1321,6 +1338,7 @@ class SnowflakeParser(parser.Parser):
                 like=like,
                 scope=scope,
                 scope_kind=scope_kind,
+                for_metric=for_metric,
                 starts_with=self._match_text_seq("STARTS", "WITH") and self._parse_string(),
                 limit=self._parse_limit(),
                 from_=self._parse_string() if self._match(TokenType.FROM) else None,

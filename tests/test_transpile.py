@@ -1165,6 +1165,13 @@ WHERE
     def test_typed_subscript_inputs(self):
         for source, target, sql, expected, dtype in (
             (
+                "spark",
+                "postgres",
+                "SELECT ARRAY(10, 20)[0] AS v",
+                "(ARRAY[10, 20])[1]",
+                "INT",
+            ),
+            (
                 "duckdb",
                 "bigquery",
                 "SELECT (SELECT [10,20])[1] AS v",
@@ -1253,6 +1260,15 @@ WHERE
                 result = _typed(sql, source).selects[0].this
                 self.assertEqual(result.type, exp.DataType.build(dtype))
                 self.assertEqual(result.sql(target), expected)
+
+    def test_typed_struct_key_with_nested_casts(self):
+        sql = (
+            "SELECT s[CAST(CAST('field' AS VARCHAR) AS VARCHAR)] AS v "
+            "FROM (SELECT {'field': 42} AS s) AS t"
+        )
+        query = qualify(parse_one(sql, read="duckdb"), dialect="duckdb", identify=False)
+        typed = annotate_types(query, dialect="duckdb")
+        self.assertEqual(typed.selects[0].this.sql("bigquery"), "t.s.field")
 
     def test_nested_subscript_types(self):
         for source, target, sql, expected in (

@@ -1090,9 +1090,12 @@ class BigQueryGenerator(generator.Generator):
                 # BQ doesn't support bracket syntax with string values for structs
                 return f"{self.sql(this)}.{arg.name}"
 
+        # A raw subscript may resolve to an array index or a JSON key.
+        if expression.args.get("source_offset"):
+            return super().bracket_sql(expression)
+
         expressions_sql = self.expressions(expression, flat=True)
         offset = expression.args.get("offset")
-
         if offset == 0:
             expressions_sql = f"OFFSET({expressions_sql})"
         elif offset == 1:

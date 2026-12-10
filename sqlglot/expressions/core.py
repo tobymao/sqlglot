@@ -1988,7 +1988,14 @@ class Bracket(Expression, Condition):
         "safe": False,
         "returns_list_for_maps": False,
         "json_access": False,
+        "source_offset": False,
     }
+
+    @property
+    def index_offset(self) -> int:
+        """Index base given explicitly or retained when parsing could not normalize it."""
+        offset = self.args.get("offset")
+        return offset if offset is not None else self.args.get("source_offset") or 0
 
     @property
     def output_name(self) -> str:
@@ -2317,6 +2324,19 @@ class Neg(Unary):
         if self.is_number:
             return self.this.to_py() * -1
         return super().to_py()
+
+
+def integer_literal_value(expression: Expr | None) -> int | None:
+    """Return the value of a possibly parenthesized, signed integer literal."""
+    negative = False
+    while isinstance(expression, (Paren, Pos, Neg)):
+        if isinstance(expression, Neg):
+            negative = not negative
+        expression = expression.this
+    if isinstance(expression, Literal) and expression.is_int:
+        value = int(expression.to_py())
+        return -value if negative else value
+    return None
 
 
 class AtIndex(Expression):

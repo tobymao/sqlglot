@@ -2510,6 +2510,24 @@ class TestDuckDB(Validator):
             with self.subTest(sql):
                 self.validate_all(sql, write={"postgres": UnsupportedError})
 
+    def test_integral_decimal_subscripts(self):
+        decimal = exp.DataType.build("DECIMAL(4, 0)")
+        # The container may be unresolved when a query is annotated without a schema.
+        subscript = exp.column("items")[0]
+        subscript.expressions[0].type = decimal
+        self.assertEqual(subscript.sql("duckdb"), "items[1]")
+
+        index = exp.column("i")
+        index.type = decimal
+        array = exp.array(10, 20)
+        self.assertEqual(array[index].sql("duckdb"), "[10, 20][CAST(i + 1 AS BIGINT)]")
+
+        # An explicit decimal key on an unresolved map must retain its value.
+        self.assertEqual(
+            exp.column("m")[exp.cast(2, decimal)].sql("duckdb"),
+            "m[CAST(2 AS DECIMAL(4, 0))]",
+        )
+
     def test_array_index(self):
         with self.assertLogs(helper_logger) as cm:
             self.validate_all(

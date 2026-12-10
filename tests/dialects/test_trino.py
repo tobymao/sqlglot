@@ -17,8 +17,14 @@ class TestTrino(Validator):
             (
                 "CONCAT(a, a)",
                 "INT",
-                {"bigquery": "ARRAY_CONCAT(t.a, t.a)[0]", "duckdb": "(t.a || t.a)[1]"},
+                {
+                    "bigquery": "ARRAY_CONCAT(t.a, t.a)[0]",
+                    "duckdb": "(t.a || t.a)[1]",
+                    "spark": "CONCAT(t.a, t.a)[0]",
+                },
             ),
+            ("CONCAT(a, 2)", "INT", {"trino": "CONCAT(t.a, 2)[1]"}),
+            ("CONCAT(2, a)", "INT", {"trino": "CONCAT(2, t.a)[1]"}),
             ("REVERSE(a)", "INT", {"duckdb": "LIST_REVERSE(t.a)[1]"}),
         ):
             with self.subTest(source=source):
@@ -52,10 +58,11 @@ class TestTrino(Validator):
         )
 
         binary_hash = self.validate_identity("MD5(CONCAT(x'00', x'FF'))")
-        self.assertEqual(
-            annotate_types(binary_hash, dialect="trino").sql("trino"),
-            "MD5(CAST(CONCAT(x'00', x'FF') AS VARBINARY))",
-        )
+        annotate_types(binary_hash, dialect="trino")
+        self.assertEqual(binary_hash.this.type, exp.DataType.build("VARBINARY"))
+        self.assertEqual(binary_hash.sql("trino"), "MD5(CONCAT(x'00', x'FF'))")
+        self.assertEqual(binary_hash.sql("duckdb"), "UNHEX(MD5(UNHEX('00') || UNHEX('FF')))")
+        self.assertEqual(binary_hash.sql("spark"), "UNHEX(MD5(CONCAT(X'00', X'FF')))")
         self.validate_all(
             "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
             read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},

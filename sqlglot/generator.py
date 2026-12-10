@@ -3909,11 +3909,11 @@ class Generator:
         if expression.args.get("json_access"):
             return expression.expressions
 
-        target_offset = self.dialect.INDEX_OFFSET if index_offset is None else index_offset
         return apply_index_offset(
             expression.this,
             expression.expressions,
-            target_offset - expression.index_offset,
+            (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
+            dialect=self.dialect,
             positional=expression.args.get("offset") is not None,
         )
 

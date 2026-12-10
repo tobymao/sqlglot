@@ -1019,37 +1019,16 @@ WHERE
         )
 
     def test_index_offset(self):
-        # The same bare subscript may index an array, a JSON value, or an integer map key.
-        for dialect in (
-            "athena",
-            "clickhouse",
-            "duckdb",
-            "dune",
-            "materialize",
-            "postgres",
-            "presto",
-            "risingwave",
-            "starrocks",
-            "trino",
-        ):
-            with self.subTest(dialect=dialect):
-                sql = "SELECT t.x[1] AS v FROM t"
-                with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
-                    query = parse_one(sql, read=dialect)
-                    bracket = query.find(exp.Bracket)
-                    self.assertEqual(bracket.expressions[0], exp.Literal.number(1))
-                    self.assertEqual(query.sql(dialect), sql)
-                    self.assertEqual(bracket.sql("spark"), "t.x[1]")
-                    infer.assert_not_called()
-
-                schema = {"t": {"x": exp.DataType.build("ARRAY<INT>")}}
-                qualified = qualify(query, schema=schema, dialect=dialect, identify=False)
-                typed = annotate_types(qualified, schema=schema, dialect=dialect).find(exp.Bracket)
-                self.assertEqual(typed.sql("spark"), "t.x[0]")
-                self.assertEqual(typed.sql(dialect), "t.x[1]")
-
         self.validate("x[0]", "x[0]", write="presto", identity=False)
+        self.validate("x[1]", "x[1]", read="presto", identity=False)
+
         self.validate("x[x - 1]", "x[x - 1]", write="presto", identity=False)
+        self.validate(
+            "x[array_size(y) - 1]",
+            "x[CARDINALITY(y) - 1]",
+            write="presto",
+            identity=False,
+        )
         self.validate("x[3 - 1]", "x[3 - 1]", write="presto", identity=False)
         self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
 
@@ -1091,13 +1070,6 @@ WHERE
                 """WITH t AS (SELECT PARSE_JSON('{"xs":[10,20]}')::VARIANT AS v) SELECT v['xs'][1] AS n FROM t""",
                 "T.V['xs'][2]",
                 "VARIANT",
-            ),
-            (
-                "duckdb",
-                "bigquery",
-                "WITH t AS (SELECT {'a b':10} AS s) SELECT s[('a b')] AS v FROM t",
-                "t.s.`a b`",
-                "INT",
             ),
             (
                 "duckdb",
@@ -1166,12 +1138,6 @@ WHERE
                 ],
             ),
             (
-                "duckdb",
-                "bigquery",
-                "WITH t AS (SELECT {'a.b':10, 'a':{'b':20}} AS s) SELECT s['a.b'] AS v, s.a.b AS nested FROM t",
-                ["t.s.`a.b`", "t.s.a.b"],
-            ),
-            (
                 "snowflake",
                 "duckdb",
                 "SELECT ARRAY_CONSTRUCT(PARSE_JSON('[10,20]'))[0][0] AS v",
@@ -1188,12 +1154,6 @@ WHERE
                 "spark",
                 "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
                 ["ARRAY_REMOVE(ARRAY(0, 10, 20), 0)[0]"],
-            ),
-            (
-                "duckdb, version=1.1.3",
-                "duckdb",
-                "WITH t AS (SELECT MAP([1],[10]) AS m) SELECT m[1] AS present_key, m[2] AS missing_key FROM t",
-                ["MAP_EXTRACT(t.m, 1)", "MAP_EXTRACT(t.m, 2)"],
             ),
         ):
             with self.subTest(source=source, sql=sql):

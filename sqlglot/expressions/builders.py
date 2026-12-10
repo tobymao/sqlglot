@@ -1177,7 +1177,6 @@ def apply_index_offset(
     *,
     positional: bool = False,
 ) -> list[Expr]:
-    """Adjust a positional subscript using syntax or types supplied by the caller."""
     if not offset or len(expressions) != 1:
         return expressions
 

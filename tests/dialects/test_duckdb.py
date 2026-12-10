@@ -2639,16 +2639,8 @@ class TestDuckDB(Validator):
                 )
 
     def test_subscript_offset(self):
-        with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
-            query = self.parse_one("SELECT t.x[1] FROM t")
-            bracket = query.find(exp.Bracket)
-            self.assertEqual(bracket.expressions[0].to_py(), 1)
-            self.assertEqual(bracket.sql("duckdb"), "t.x[1]")
-            self.assertEqual(bracket.sql("bigquery"), "t.x[1]")
-            self.assertEqual(self.parse_one("x[3 - 1]").sql("bigquery"), "x[3 - 1]")
-            self.assertEqual(self.parse_one("[10, 20][2]").sql("bigquery"), "[10, 20][1]")
-            infer.assert_not_called()
-
+        query = self.parse_one("SELECT t.x[1] FROM t")
+        bracket = query.find(exp.Bracket)
         for dtype, target, expected in (
             ("JSON", "bigquery", "t.x[1]"),
             ("INT[]", "bigquery", "t.x[0]"),

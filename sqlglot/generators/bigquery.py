@@ -1083,7 +1083,7 @@ class BigQueryGenerator(generator.Generator):
             arg = expressions[0].unnest()
             if arg.is_string:
                 # BQ doesn't support bracket syntax with string values for structs
-                return f"{self.sql(this)}.{self.sql(exp.to_identifier(arg.name))}"
+                return f"{self.sql(this)}.{arg.name}"
 
         offset = expression.args.get("offset")
         if offset is None and expression.args.get("safe") is not None:

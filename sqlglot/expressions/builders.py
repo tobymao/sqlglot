@@ -61,7 +61,8 @@ from sqlglot.expressions.query import (
 from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
 from sqlglot.expressions.functions import Case, Cast
-from sqlglot.expressions.array import Array
+from sqlglot.expressions.array import Array, ArraySort
+from sqlglot.expressions.string import RegexpExtractAll, RegexpSplit, Split
 from sqlglot.expressions.json import ParseJSON
 
 
@@ -1187,13 +1188,17 @@ def apply_index_offset(
     if isinstance(this, Paren) and this.type is None:
         this = this.unnest()
 
+    if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
+        if len(this.this.selects) == 1:
+            this = this.this.selects[0].unalias().unnest()
+
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return expressions
 
     if not (
         positional
         or this.is_type(DType.ARRAY)
-        or isinstance(this, Array)
+        or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
         or (
             this.is_type(DType.VARIANT, DType.STRUCT)
             and (index.is_int or index.is_type(*DataType.INTEGER_TYPES))

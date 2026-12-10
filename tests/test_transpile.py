@@ -1310,6 +1310,46 @@ WHERE
                 typed = annotate_types(query, schema=schema, dialect="trino")
                 self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
 
+    def test_schemaless_array_calls_keep_positions(self):
+        for read, write, sql, expected in (
+            (
+                "spark",
+                "duckdb",
+                "SELECT SPLIT('ab,cd', ',')[0]",
+                "STR_SPLIT_REGEX('ab,cd', ',')[1]",
+            ),
+            ("spark", "duckdb", "SELECT ARRAY_SORT(ARRAY(10, 20))[0]", "LIST_SORT([10, 20])[1]"),
+            ("spark", "duckdb", "SELECT (SELECT ARRAY(10, 20))[0]", "(SELECT [10, 20])[1]"),
+            ("trino", "bigquery", "SELECT SPLIT('a,b', ',')[1]", "SPLIT('a,b', ',')[0]"),
+            (
+                "trino",
+                "bigquery",
+                "SELECT REGEXP_SPLIT('a,b', ',')[1]",
+                "REGEXP_SPLIT('a,b', ',')[0]",
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT REGEXP_EXTRACT_ALL('ab', '[a-z]')[1]",
+                "REGEXP_EXTRACT_ALL('ab', '[a-z]', 0)[0]",
+            ),
+        ):
+            with self.subTest(sql=sql, write=write):
+                self.assertEqual(transpile(sql, read=read, write=write)[0], f"SELECT {expected}")
+
+    def test_bigquery_struct_and_safe_subscripts(self):
+        bracket = parse_one("s[('a')]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<a INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s.a")
+
+        bracket = parse_one("s[CONCAT('a', 'b')]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<ab INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s[CONCAT('a', 'b')]")
+
+        bracket = parse_one("a[0]", read="spark")
+        bracket.set("safe", True)
+        self.assertEqual(bracket.sql("bigquery"), "a[SAFE_OFFSET(0)]")
+
     def test_schema_typed_array_set_operations(self):
         schema = {"t": {"a": "ARRAY(INTEGER)", "ad": "ARRAY(DECIMAL(12, 2))", "s": "VARCHAR"}}
         for func in ("ARRAY_INTERSECT", "ARRAY_EXCEPT"):

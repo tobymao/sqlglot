@@ -13,10 +13,8 @@ if t.TYPE_CHECKING:
 def _annotate_array_set_op(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     # The result's element type is the common type of both input arrays' elements
     element_type: exp.DataType | exp.DType | None = None
-    for arg in (expression.this, *expression.expressions, expression.args.get("expression")):
-        if arg is None:
-            continue
-        if not arg.is_type(exp.DType.ARRAY) or not arg.type.expressions:
+    for arg in expression.iter_expressions():
+        if not arg.type or not arg.is_type(exp.DType.ARRAY) or not arg.type.expressions:
             return self._set_type(expression, exp.DType.UNKNOWN)
         arg_type = arg.type.expressions[0]
         element_type = self._maybe_coerce(element_type or arg_type, arg_type)

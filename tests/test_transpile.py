@@ -39,9 +39,24 @@ class TestTranspile(unittest.TestCase):
             transpile(sql, read="spark", write="trino"),
             ["SELECT LOWER(TO_HEX(MD5(CAST(s AS VARBINARY)))) AS digest FROM t"],
         )
+        athena = Dialect.get_or_raise("athena").parse("SELECT n FROM t", schema={"t": {"n": "INT"}})
+        self.assertTrue(athena[0].selects[0].is_type(exp.DType.INT))
+
+        # Types reach columns that qualify rewrites, e.g. struct fields and lateral aliases
         self.assertEqual(
-            Dialect.get_or_raise("athena").transpile("SELECT * FROM t", schema={"t": {"n": "INT"}}),
-            ["SELECT * FROM t"],
+            transpile(
+                "SELECT MD5(p.s) FROM (SELECT NAMED_STRUCT('s', 'abc') AS p) t",
+                read="spark",
+                write="trino",
+                schema={},
+            ),
+            [
+                "SELECT LOWER(TO_HEX(MD5(CAST(p.s AS VARBINARY)))) FROM (SELECT CAST(ROW('abc') AS ROW(s VARCHAR)) AS p) AS t"
+            ],
+        )
+        self.assertEqual(
+            transpile("SELECT [42, 17] AS a, a[1]", read="duckdb", write="spark", schema={}),
+            ["SELECT ARRAY(42, 17) AS a, a[0]"],
         )
 
         # The schema only adds types, so unknown columns stay unqualified and untyped

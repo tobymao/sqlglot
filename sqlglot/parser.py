@@ -2455,7 +2455,10 @@ class Parser:
                 # Types are inferred on a qualified copy and carried back to the matching nodes,
                 # so the schema only adds type information and the parsed SQL stays as written
                 copy = statement.copy()
-                nodes = list(zip(statement.walk(), copy.walk()))
+                nodes = [
+                    (node, twin, twin.args.get("this"), twin.parent, twin.arg_key)
+                    for node, twin in zip(statement.walk(), copy.walk())
+                ]
                 qualified = qualify(
                     copy,
                     dialect=self.dialect,
@@ -2466,8 +2469,27 @@ class Parser:
                     max_nodes=self.max_nodes,
                 )
                 annotate_types(qualified, schema=schema)
-                for node, typed in nodes:
-                    if typed._type is not None:
+
+                # Qualify edits nodes in place or replaces them, so a copied node only stands for
+                # its original if it kept its `this`. A column it replaced, e.g. an expanded alias
+                # or a struct field turned into a Dot, is represented by what took its place.
+                # Any other node is left untyped, since a missing type is safer than a wrong one.
+                in_tree = {id(n) for n in qualified.walk()}
+                for node, twin, this, parent, arg_key in nodes:
+                    typed: exp.Expr | None = None
+                    if id(twin) in in_tree and twin.args.get("this") is this:
+                        typed = twin
+                    elif (
+                        isinstance(node, exp.Column)
+                        and not node.is_star
+                        and parent is not None
+                        and arg_key
+                        and id(parent) in in_tree
+                    ):
+                        slot = parent.args.get(arg_key)
+                        typed = slot if isinstance(slot, exp.Expr) else None
+
+                    if typed is not None and typed._type is not None:
                         node._type = typed._type
 
         return statements

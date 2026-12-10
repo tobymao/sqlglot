@@ -6,6 +6,7 @@ from sqlglot import exp
 from sqlglot.helper import seq_get
 from sqlglot.typing import (
     EXPRESSION_METADATA,
+    annotate_array_transform,
     annotate_int_as_double,
     annotate_signed_integer_literal,
 )
@@ -215,6 +216,7 @@ EXPRESSION_METADATA = {
     exp.Add: {"annotator": _annotate_add_sub},
     exp.Bracket: {"annotator": _annotate_bracket},
     exp.Split: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
+    exp.Transform: {"annotator": annotate_array_transform},
     exp.Dot: {"annotator": _annotate_dot},
     exp.Sub: {"annotator": _annotate_add_sub},
     exp.Literal: {"annotator": annotate_signed_integer_literal},

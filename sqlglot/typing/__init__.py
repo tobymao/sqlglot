@@ -106,7 +106,6 @@ TIMESTAMP_EXPRESSIONS = {
 }
 
 EXPRESSION_METADATA: ExprMetadataType = {
-    exp.Transform: {"annotator": annotate_array_transform},
     **{
         expr_type: {"annotator": lambda self, e: self._annotate_binary(e)}
         for expr_type in subclasses(exp.__name__, exp.Binary)

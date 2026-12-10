@@ -141,6 +141,8 @@ def _unix_to_time_sql(self: PrestoGenerator, expression: exp.UnixToTime) -> str:
 
 
 def _to_int(self: PrestoGenerator, expression: exp.Expr) -> exp.Expr:
+    if expression.is_int:
+        return expression
     if not expression.type:
         from sqlglot.optimizer.annotate_types import annotate_types
 

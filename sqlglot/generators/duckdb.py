@@ -350,7 +350,7 @@ def _date_delta_to_binary_interval_op(
     """
     DuckDB override to handle:
     1. NANOSECOND operations (DuckDB doesn't support INTERVAL ... NANOSECOND)
-    2. Float/decimal interval values (DuckDB INTERVAL requires integers)
+    2. Rounding floating-point and fractional decimal amounts to whole units
     """
     base_impl = date_delta_to_binary_interval_op(cast=cast)
 
@@ -372,11 +372,15 @@ def _date_delta_to_binary_interval_op(
                 )
             )
 
-        # Handle float/decimal interval values as duckDB INTERVAL requires integer expressions
         if not interval_value or isinstance(interval_value, exp.Interval):
             return base_impl(self, expression)
 
-        if interval_value.is_type(*exp.DataType.REAL_TYPES):
+        amount_type = interval_value.type
+        if (
+            amount_type
+            and amount_type.is_type(*exp.DataType.REAL_TYPES)
+            and not amount_type.is_integral_decimal
+        ):
             expression.set("expression", exp.cast(exp.func("ROUND", interval_value), "INT"))
 
         return base_impl(self, expression)
@@ -1200,19 +1204,24 @@ def _bitwise_agg_sql(
     self: DuckDBGenerator,
     expression: exp.BitwiseOrAgg | exp.BitwiseAndAgg | exp.BitwiseXorAgg,
 ) -> str:
-    """
-    DuckDB's bitwise aggregate functions only accept integer types. For other types:
-    - DECIMAL/STRING: Use CAST(arg AS INT) to convert directly, will round to nearest int
-    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss
-    """
     if isinstance(expression, exp.BitwiseOrAgg):
         func_name = "BIT_OR"
     elif isinstance(expression, exp.BitwiseAndAgg):
         func_name = "BIT_AND"
-    else:  # exp.BitwiseXorAgg
+    else:
         func_name = "BIT_XOR"
 
     arg = expression.this
+    if isinstance(arg, exp.Order):
+        arg = arg.this
+    if isinstance(arg, exp.Distinct) and len(arg.expressions) == 1:
+        arg = arg.expressions[0]
+
+    literal = arg.unnest()
+    while isinstance(literal, (exp.Pos, exp.Neg)):
+        literal = literal.this.unnest()
+    if literal.is_int:
+        return self.func(func_name, expression.this)
 
     if not arg.type:
         from sqlglot.optimizer.annotate_types import annotate_types
@@ -1220,13 +1229,11 @@ def _bitwise_agg_sql(
         arg = annotate_types(arg, dialect=self.dialect)
 
     if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
-        if arg.is_type(*exp.DataType.FLOAT_TYPES):
-            # float types need to be rounded first due to precision loss
-            arg = exp.func("ROUND", arg)
+        value = exp.Round(this=arg.copy()) if arg.is_type(*exp.DataType.FLOAT_TYPES) else arg
+        # HUGEINT covers the full range of Snowflake's 38-digit fixed-point operands.
+        arg.replace(exp.cast(value, exp.DType.INT128))
 
-        arg = exp.cast(arg, exp.DType.INT)
-
-    return self.func(func_name, arg)
+    return self.func(func_name, expression.this)
 
 
 def _literal_sql_with_ws_chr(self: DuckDBGenerator, literal: str) -> str:
@@ -3070,6 +3077,10 @@ class DuckDBGenerator(generator.Generator):
             expression.args.get("fractions_supported")
             and decimals
             and not decimals.is_type(exp.DType.INT)
+            and not (
+                decimals.is_int
+                and self.dialect.integer_type_for_value(decimals.to_py()) == exp.DType.INT
+            )
         ):
             decimals = exp.cast(decimals, exp.DType.INT, dialect="duckdb")
 

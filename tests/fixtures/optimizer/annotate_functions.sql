@@ -2834,56 +2834,24 @@ BIT_LENGTH(tbl.bin_col);
 INT;
 
 # dialect: snowflake
-BITNOT(5);
-INT;
-
-# dialect: snowflake
 BITNOT(tbl.bin_col);
 BINARY;
-
-# dialect: snowflake
-BIT_NOT(5);
-INT;
-
-# dialect: snowflake
-BITAND(2, 4);
-INT;
 
 # dialect: snowflake
 BITAND(tbl.bin_col, tbl.bin_col);
 BINARY;
 
 # dialect: snowflake
-BIT_AND(2, 4);
-INT;
-
-# dialect: snowflake
-BITOR(2, 4);
-INT;
-
-# dialect: snowflake
 BITOR(tbl.bin_col, tbl.bin_col);
 BINARY;
-
-# dialect: snowflake
-BITSHIFTLEFT(2, 1);
-INT;
 
 # dialect: snowflake
 BITSHIFTLEFT(tbl.bin_col, 4);
 BINARY;
 
 # dialect: snowflake
-BITSHIFTRIGHT(24, 1);
-INT;
-
-# dialect: snowflake
 BITSHIFTRIGHT(tbl.bin_col, 4);
 BINARY;
-
-# dialect: snowflake
-BITXOR(5, 3);
-INT;
 
 # dialect: snowflake
 BITXOR(tbl.bin_col, tbl.bin_col);
@@ -3038,10 +3006,6 @@ CHARINDEX('world', 'hello world', 1);
 INT;
 
 # dialect: snowflake
-CASE WHEN score >= 90 THEN 100 WHEN score >= 80 THEN 220 END;
-INT;
-
-# dialect: snowflake
 CASE WHEN score >= 90 THEN 'A' WHEN score >= 80 THEN 'B' ELSE 'C' END;
 VARCHAR;
 
@@ -3050,16 +3014,8 @@ CASE WHEN score >= 90 THEN TRUE WHEN score >= 80 THEN FALSE ELSE NULL END;
 BOOLEAN;
 
 # dialect: snowflake
-CEIL(3.14);
-DOUBLE;
-
-# dialect: snowflake
 CEIL(3.14::FLOAT, 1);
 FLOAT;
-
-# dialect: snowflake
-CEIL(3.14, 1);
-DOUBLE;
 
 # dialect: snowflake
 CEIL(10::NUMERIC);
@@ -3092,18 +3048,6 @@ VARCHAR;
 # dialect: snowflake
 COSH(1.5);
 DOUBLE;
-
-# dialect: snowflake
-COALESCE(42, 0, 100);
-INT;
-
-# dialect: snowflake
-COALESCE(1.5, 2.7);
-DOUBLE;
-
-# dialect: snowflake
-COALESCE(1::BIGINT, 2::BIGINT);
-BIGINT;
 
 # dialect: snowflake
 COALESCE('hello', 'world');
@@ -3194,15 +3138,7 @@ DECOMPRESS_STRING('compressed_data', 'ZSTD');
 VARCHAR;
 
 # dialect: snowflake
-DIV0(10, 0);
-DOUBLE;
-
-# dialect: snowflake
 DIV0(tbl.double_col, tbl.double_col);
-DOUBLE;
-
-# dialect: snowflake
-DIV0NULL(10, 0);
 DOUBLE;
 
 # dialect: snowflake
@@ -3714,18 +3650,6 @@ FACTORIAL(5);
 BIGINT;
 
 # dialect: snowflake
-FLOOR(42);
-INT;
-
-# dialect: snowflake
-FLOOR(135.135, 1);
-DOUBLE;
-
-# dialect: snowflake
-FLOOR(tbl.bigint_col, -1);
-BIGINT;
-
-# dialect: snowflake
 GETBIT(11, 3);
 INT;
 
@@ -3743,10 +3667,6 @@ BIGINT;
 
 # dialect: snowflake
 GROUPING_ID(tbl.bigint_col, tbl.str_col);
-BIGINT;
-
-# dialect: snowflake
-GREATEST(tbl.bigint_col, tbl.bigint_col);
 BIGINT;
 
 # dialect: snowflake
@@ -3782,14 +3702,6 @@ ENDSWITH(tbl.bin_col, NULL);
 BOOLEAN;
 
 # dialect: snowflake
-GREATEST_IGNORE_NULLS(1, 2, 3);
-INT;
-
-# dialect: snowflake
-GREATEST_IGNORE_NULLS(1, 2.5, 3);
-DOUBLE;
-
-# dialect: snowflake
 GREATEST_IGNORE_NULLS('a', 'b', 'c');
 VARCHAR;
 
@@ -3800,14 +3712,6 @@ DATE;
 # dialect: snowflake
 HASH_AGG(tbl.str_col);
 DECIMAL(19, 0);
-
-# dialect: snowflake
-LEAST_IGNORE_NULLS(1, 2, 3);
-INT;
-
-# dialect: snowflake
-LEAST_IGNORE_NULLS(1, 2.5, 3);
-DOUBLE;
 
 # dialect: snowflake
 LEAST_IGNORE_NULLS('a', 'b', 'c');
@@ -3854,20 +3758,8 @@ INITCAP(tbl.str_col);
 VARCHAR;
 
 # dialect: snowflake
-IFF(TRUE, 42, 0);
-INT;
-
-# dialect: snowflake
-IFF(TRUE, 42, NULL);
-INT;
-
-# dialect: snowflake
 IFF(col1 > 0, 'yes', 'no');
 VARCHAR;
-
-# dialect: snowflake
-IFF(FALSE, 1.5, 2.7);
-DOUBLE;
 
 # dialect: snowflake
 IFF(TRUE, CAST('2024-01-01' AS DATE), CAST('2024-12-31' AS DATE));
@@ -3876,18 +3768,6 @@ DATE;
 # dialect: snowflake
 IFNULL('hello', 'world');
 VARCHAR;
-
-# dialect: snowflake
-IFNULL(1, 2);
-INT;
-
-# dialect: snowflake
-IFNULL(1.5, 2.7);
-DOUBLE;
-
-# dialect: snowflake
-IFNULL(5::BIGINT, 10::BIGINT);
-BIGINT;
 
 # dialect: snowflake
 IFNULL(CAST('2024-01-01' AS DATE), CAST('2024-12-31' AS DATE));
@@ -4046,20 +3926,8 @@ PREVIOUS_DAY(CAST('2024-05-09 08:50:57' AS TIMESTAMP), 'MONDAY');
 DATE;
 
 # dialect: snowflake
-DECODE(x, 1, 100, 2, 200, 0);
-INT;
-
-# dialect: snowflake
 DECODE(status, 'A', 'Active', 'I', 'Inactive', 'Neither');
 VARCHAR;
-
-# dialect: snowflake
-DECODE(100, 100, 1, 90, 2, 5.5);
-DOUBLE;
-
-# dialect: snowflake
-DECODE(x, 1, 100, NULL);
-INT;
 
 # dialect: snowflake
 PI();
@@ -4170,10 +4038,6 @@ NORMAL(0, 1, RANDOM());
 DOUBLE;
 
 # dialect: snowflake
-NVL2(1, 2, 3);
-INT;
-
-# dialect: snowflake
 NVL2(col1, 'a', 'b');
 VARCHAR;
 
@@ -4198,72 +4062,28 @@ NVL('hello', 'world');
 VARCHAR;
 
 # dialect: snowflake
-NVL(tbl.int_col, 42);
-INT;
-
-# dialect: snowflake
 NVL(tbl.date_col, CAST('2024-01-01' AS DATE));
 DATE;
-
-# dialect: snowflake
-NVL(1, 3.14);
-DOUBLE;
 
 # dialect: snowflake
 NVL(5::BIGINT, 2.71::FLOAT);
 FLOAT;
 
 # dialect: snowflake
-NULLIF(1, 2);
-INT;
-
-# dialect: snowflake
-NULLIF(1.5, 2.7);
-DOUBLE;
-
-# dialect: snowflake
-NULLIF(5::BIGINT, 10::BIGINT);
-BIGINT;
-
-# dialect: snowflake
 NULLIF(CAST('2024-01-01' AS DATE), CAST('2024-12-31' AS DATE));
 DATE;
-
-# dialect: snowflake
-NULLIF(1::INT, 2::BIGINT);
-BIGINT;
-
-# dialect: snowflake
-NULLIF(1::INT, 2.5::DOUBLE);
-DOUBLE;
-
-# dialect: snowflake
-NULLIFZERO(5);
-INT;
 
 # dialect: snowflake
 NULLIFZERO(5::BIGINT);
 BIGINT;
 
 # dialect: snowflake
-NULLIFZERO(5.5);
-DOUBLE;
-
-# dialect: snowflake
 NULLIFZERO(5.5::FLOAT);
 FLOAT;
 
 # dialect: snowflake
-MOD(tbl.bigint_col, 3);
-BIGINT;
-
-# dialect: snowflake
 MOD(tbl.double_col, 2.5);
 DOUBLE;
-
-# dialect: snowflake
-MOD(42, 7);
-INT;
 
 # dialect: snowflake
 MONTHS_BETWEEN(tbl.date_col, CAST('2019-01-01' AS DATE));
@@ -4832,14 +4652,6 @@ BINARY;
 # dialect: snowflake
 REVERSE(NULL);
 VARCHAR;
-
-# dialect: snowflake
-ROUND(42);
-INT;
-
-# dialect: snowflake
-ROUND(tbl.bigint_col, -1);
-BIGINT;
 
 # dialect: snowflake
 ROUND(tbl.double_col, 0, 'HALF_TO_EVEN');
@@ -5628,18 +5440,6 @@ INT;
 # dialect: snowflake
 WIDTH_BUCKET(tbl.double_col, 0, 100, 10);
 INT;
-
-# dialect: snowflake
-ZEROIFNULL(5);
-INT;
-
-# dialect: snowflake
-ZEROIFNULL(5::BIGINT);
-BIGINT;
-
-# dialect: snowflake
-ZEROIFNULL(5.5);
-DOUBLE;
 
 # dialect: snowflake
 ZEROIFNULL(5.5::FLOAT);

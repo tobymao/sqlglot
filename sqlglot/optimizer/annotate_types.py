@@ -200,6 +200,7 @@ def _build_coerces_to() -> dict[exp.DType, set[exp.DType]]:
 _COERCES_TO = _build_coerces_to()
 
 
+# Functions whose lambda parameters take their types from the function's other arguments
 LAMBDA_FUNCS = (
     exp.ArrayAll,
     exp.ArrayAny,
@@ -210,6 +211,18 @@ LAMBDA_FUNCS = (
     exp.Transform,
     exp.ZipWith,
 )
+
+
+def _parameter_uses(expression: exp.Lambda, name: str) -> t.Iterator[exp.Identifier]:
+    # Uses are identifiers, also inside nested lambdas that don't shadow the parameter
+    for node in expression.this.walk(
+        prune=lambda n: (
+            isinstance(n, (exp.Column, exp.Query, exp.DataType))
+            or (isinstance(n, exp.Lambda) and any(p.name == name for p in n.expressions))
+        )
+    ):
+        if isinstance(node, exp.Identifier) and node.name == name:
+            yield node
 
 
 class TypeAnnotator:
@@ -651,7 +664,7 @@ class TypeAnnotator:
                 continue
 
             self._set_type(param, dtype)
-            for ref in expression.parameter_references(param):
+            for ref in _parameter_uses(expression, param.name):
                 if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
                     self._set_type(ref, dtype)
 

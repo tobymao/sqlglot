@@ -8,7 +8,6 @@ from sqlglot.errors import ParseError
 from sqlglot.helper import trait, ensure_list
 from sqlglot.expressions.datatypes import DType
 from sqlglot.expressions.core import (
-    Alias,
     Aliases,
     Column,
     Condition,
@@ -21,8 +20,6 @@ from sqlglot.expressions.core import (
     Hint,
     Identifier,
     In,
-    Kwarg,
-    PropertyEQ,
     Var,
     _apply_builder,
     _apply_child_list_builder,
@@ -39,10 +36,10 @@ from sqlglot.expressions.core import (
     alias_,
     column,
 )
-from sqlglot.expressions.datatypes import DataType
 
 if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import DialectType
+    from sqlglot.expressions.datatypes import DataType
     from sqlglot.expressions.constraints import ColumnConstraint
     from sqlglot.expressions.ddl import Create
     from sqlglot.expressions.array import Unnest
@@ -680,27 +677,6 @@ class GroupingSets(Expression):
 
 class Lambda(Expression):
     arg_types = {"this": True, "expressions": True}
-
-    def parameter_references(self, parameter: Identifier) -> t.Iterator[Identifier]:
-        """Yield uses of a parameter in the body, including captures by nested lambdas."""
-        name = parameter.name
-        stack = [self.this]
-        while stack:
-            node = stack.pop()
-            if isinstance(node, Identifier):
-                if node.name == name:
-                    yield node
-            elif isinstance(node, Lambda):
-                if all(p.name != name for p in node.expressions):
-                    stack.append(node.this)
-            elif isinstance(node, Alias) or (
-                isinstance(node, Dot) and isinstance(node.expression, Identifier)
-            ):
-                stack.append(node.this)
-            elif isinstance(node, (PropertyEQ, Kwarg)):
-                stack.append(node.expression)
-            elif not isinstance(node, (Column, Query, DataType)):
-                stack.extend(node.iter_expressions())
 
 
 class Limit(Expression):

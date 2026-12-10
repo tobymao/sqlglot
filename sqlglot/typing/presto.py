@@ -59,11 +59,9 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
-    exp.ArrayExcept: {
-        "annotator": lambda self, e: annotate_array_args(self, e, e.iter_expressions())
-    },
-    exp.ArrayIntersect: {
-        "annotator": lambda self, e: annotate_array_args(self, e, e.iter_expressions())
+    **{
+        expr_type: {"annotator": lambda self, e: annotate_array_args(self, e, e.iter_expressions())}
+        for expr_type in (exp.ArrayExcept, exp.ArrayIntersect)
     },
     exp.RegexpExtractAll: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},

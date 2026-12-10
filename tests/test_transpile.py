@@ -1176,6 +1176,7 @@ WHERE
                 "a": "ARRAY(INTEGER)",
                 "aa": "ARRAY(ARRAY(INTEGER))",
                 "am": "ARRAY(MAP(INTEGER, INTEGER))",
+                "r": "ROW(a ARRAY(INTEGER))",
                 "k": "VARCHAR",
                 "i": "INTEGER",
             }
@@ -1190,6 +1191,7 @@ WHERE
             ("a[i + 1]", "t.a[(t.i + 1) - 1]"),
             ("aa[1][2]", "t.aa[0][1]"),
             ("am[1][3]", "t.am[0][3]"),
+            ("r[1][1]", "t.r[0][0]"),
             ("SPLIT(k, ',')[1]", "SPLIT(t.k, ',')[0]"),
             (
                 "ARRAY_REMOVE(a, 0)[1]",
@@ -1227,6 +1229,30 @@ WHERE
                 "ARRAY_APPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
             ),
             ("duckdb", "spark", "LIST_DISTINCT([10])[1]", "ARRAY_DISTINCT(ARRAY(10))[0]"),
+            (
+                "duckdb",
+                "spark",
+                "LIST_PREPEND(20, [10])[1]",
+                "ARRAY_PREPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_TRANSFORM([10, 20], x -> x + 1)[1]",
+                "TRANSFORM(ARRAY(10, 20), x -> x + 1)[0]",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "ARRAY_ALL(CAST(a AS ARRAY(ARRAY(INT))), x -> x[0] = 10)",
+                "LIST_REDUCE(LIST_TRANSFORM(CAST(a AS INT[][]), LAMBDA x : x[1] = 10), LAMBDA _a, _b : _a AND _b, TRUE)",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "ARRAY_ANY(CAST(a AS ARRAY(ARRAY(INT))), x -> x[0] = 10)",
+                "(ARRAY_LENGTH(CAST(a AS INT[][])) = 0 OR ARRAY_LENGTH(LIST_FILTER(CAST(a AS INT[][]), LAMBDA x : x[1] = 10)) <> 0)",
+            ),
             (
                 "spark",
                 "duckdb",
@@ -1354,14 +1380,6 @@ WHERE
         )
         division = annotate_types(query, schema=schema, dialect="trino").selects[0].this
         self.assertTrue(division.this.is_type(exp.DType.INT))
-
-    def test_row_index_offset(self):
-        schema = {"t": {"r": "ROW(a ARRAY(INTEGER))"}}
-        query = parse_one("SELECT r[1][1] FROM t", read="trino")
-        qualified = qualify(query, schema=schema, dialect="trino", identify=False)
-        projection = annotate_types(qualified, schema=schema, dialect="trino").selects[0].this
-        self.assertTrue(projection.is_type(exp.DType.INT))
-        self.assertEqual(projection.sql("bigquery"), "t.r[0][0]")
 
     def test_identify_lambda(self):
         self.validate("x(y -> y)", 'X("y" -> "y")', identify=True)

@@ -3913,7 +3913,6 @@ class Generator:
             expression.this,
             expression.expressions,
             (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
-            dialect=self.dialect,
             positional=expression.args.get("offset") is not None,
         )
 

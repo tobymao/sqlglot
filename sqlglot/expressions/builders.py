@@ -1169,20 +1169,54 @@ def _is_parsed_json(this: Expr) -> bool:
     return isinstance(this, ParseJSON)
 
 
+def unwrap_text_casts(expression: Expr) -> Expr:
+    """
+    Strips parentheses and casts to text types, e.g. so that `CAST('a' AS VARCHAR)` can be
+    recognized as the struct key 'a'.
+    """
+    expression = expression.unnest()
+    while isinstance(expression, Cast) and expression.is_type(*DataType.TEXT_TYPES):
+        expression = expression.this.unnest()
+    return expression
+
+
+@t.overload
 def apply_index_offset(
     this: Expr,
-    expressions: list[Expr],
+    expressions: list[E],
+    offset: t.Literal[0],
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+) -> list[E]: ...
+
+
+@t.overload
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[Expr],
     offset: int,
     dialect: DialectType = None,
     *,
     positional: bool = False,
-) -> list[Expr]:
+) -> list[Expr]: ...
+
+
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[E],
+    offset: int,
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+) -> list[E] | list[Expr]:
+    # `dialect` is unused and kept for backwards compatibility
     if not offset or len(expressions) != 1:
-        return expressions
+        return list(expressions)
 
     index = expressions[0].unnest()
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
-        return expressions
+        return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
         this = this.unnest()
@@ -1192,7 +1226,7 @@ def apply_index_offset(
             this = this.this.selects[0].unalias().unnest()
 
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
-        return expressions
+        return list(expressions)
 
     if not positional and not (
         (index.is_int or index.is_type(*DataType.INTEGER_TYPES))
@@ -1202,12 +1236,17 @@ def apply_index_offset(
             or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
         )
     ):
-        return expressions
+        return list(expressions)
 
     logger.info("Applying array index offset (%s)", offset)
-    if index.is_int:
-        return [Literal.number(index.to_py() + offset)]
-    return [index + offset if offset > 0 else index - abs(offset)]
+    adjusted: list[Expr] = [
+        Literal.number(index.to_py() + offset)
+        if index.is_int
+        else index + offset
+        if offset > 0
+        else index - abs(offset)
+    ]
+    return adjusted
 
 
 NONNULL_CONSTANTS = (

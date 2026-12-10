@@ -1065,6 +1065,13 @@ WHERE
                 "INT",
             ),
             (
+                "duckdb",
+                "bigquery",
+                "SELECT ({'xs': [10, 20]})[CAST('xs' AS VARCHAR)][1] AS v",
+                "(STRUCT([10, 20] AS xs)).xs[0]",
+                "INT",
+            ),
+            (
                 "snowflake",
                 "duckdb",
                 """WITH t AS (SELECT PARSE_JSON('{"xs":[10,20]}')::VARIANT AS v) SELECT v['xs'][1] AS n FROM t""",
@@ -1084,6 +1091,20 @@ WHERE
                 "SELECT LIST_FILTER([10,20], LAMBDA x: x > 0)[1] AS v",
                 "ARRAY(SELECT x FROM UNNEST([10, 20]) AS x WHERE x > 0)[0]",
                 "INT",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT LIST_TRANSFORM([10], LAMBDA x, i: i) AS v",
+                "TRANSFORM(ARRAY(10), (x, i) -> i)",
+                "ARRAY<BIGINT>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(10), (x, i) -> i) AS v",
+                "LIST_TRANSFORM([10], LAMBDA x, i : i)",
+                "ARRAY<INT>",
             ),
             (
                 "spark",
@@ -1229,6 +1250,7 @@ WHERE
                 "ARRAY_APPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
             ),
             ("duckdb", "spark", "LIST_DISTINCT([10])[1]", "ARRAY_DISTINCT(ARRAY(10))[0]"),
+            ("trino", "spark", "SHUFFLE(ARRAY[10])[1]", "SHUFFLE(ARRAY(10))[0]"),
             (
                 "duckdb",
                 "spark",
@@ -1309,7 +1331,9 @@ WHERE
         # Other arities stay anonymous, e.g. for a UDF of the same name
         for sql in ("MAP_VALUES(1, 2)", "ARRAY_UNION(a, b, c)", "ZIP_WITH(a, b)"):
             with self.subTest(sql=sql):
-                self.assertIsInstance(parse_one(sql), exp.Anonymous)
+                udf = parse_one(sql)
+                self.assertIsInstance(udf, exp.Anonymous)
+                self.assertEqual(udf.sql(), sql)
 
     def test_schemaless_array_calls_keep_positions(self):
         for read, write, sql, expected in (

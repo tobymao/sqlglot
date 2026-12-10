@@ -963,6 +963,12 @@ class Dialect(metaclass=_Dialect):
     For example, in BigQuery the default type of the NULL value is INT64.
     """
 
+    LAMBDA_INDEX_TYPE: exp.DType | None = None
+    """
+    The type of the element position that array functions such as TRANSFORM pass as a
+    lambda's second parameter, or None if the dialect doesn't specify it.
+    """
+
     LEAST_GREATEST_IGNORES_NULLS = True
     """
     Whether LEAST/GREATEST functions ignore NULL values, e.g:

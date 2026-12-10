@@ -653,7 +653,7 @@ class TypeAnnotator:
             param_types = [element_type(func.this)] * 2
         else:
             # Some dialects pass the element's position as a second parameter
-            param_types = [element_type(func.this), exp.DType.INT]
+            param_types = [element_type(func.this), self.dialect.LAMBDA_INDEX_TYPE]
 
         for param, dtype in zip(expression.expressions, param_types):
             if not isinstance(param, exp.Identifier):
@@ -1125,12 +1125,14 @@ class TypeAnnotator:
             self._set_type(expression, value.type if value else None)
         elif this.is_type(exp.DType.MAP):
             self._set_type(expression, seq_get(this.type.expressions, 1))
-        elif this.is_type(exp.DType.STRUCT) and bracket_arg.is_string:
+        elif (
+            this.is_type(exp.DType.STRUCT) and (key := exp.unwrap_text_casts(bracket_arg)).is_string
+        ):
 
             def field_name(name: str) -> str:
                 return self.dialect.normalize_identifier(exp.to_identifier(name, quoted=True)).name
 
-            name = field_name(bracket_arg.name)
+            name = field_name(key.name)
             field = next(
                 (
                     f

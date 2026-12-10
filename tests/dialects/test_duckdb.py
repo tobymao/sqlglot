@@ -2648,6 +2648,8 @@ class TestDuckDB(Validator):
                 self.assertEqual(
                     [v.type for v in values], [exp.DataType.build(t) for t in expected]
                 )
+                if len(values) == 2:
+                    self.assertEqual(values[1].this.sql("spark"), "`t`.`m`[1][0]")
 
     def test_subscript_offset(self):
         query = self.parse_one("SELECT t.x[1] FROM t")

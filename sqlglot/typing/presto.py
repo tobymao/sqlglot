@@ -53,6 +53,7 @@ EXPRESSION_METADATA = {
             exp.DateTrunc,
             exp.Reverse,
             exp.Round,
+            exp.Shuffle,
             exp.Sign,
             exp.TimestampTrunc,
         }

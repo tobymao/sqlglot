@@ -4907,16 +4907,16 @@ class Generator:
             if not arg.is_type(exp.DType.DECIMAL) or isinstance(value, exp.Cast):
                 return
 
-            if value.is_number:
-                # A Snowflake NUMBER literal can be emitted as a target integer, e.g. 1 / 2.
-                if (
-                    not value.is_int
-                    or self.dialect.integer_type_for_value(value.to_py()) in exp.DataType.REAL_TYPES
-                ):
-                    return
-            elif self.SUPPORTS_UNCONSTRAINED_DECIMAL:
-                # An inferred precision is not a safe bound on the computed value in the target.
-                operand, cast_type = arg, exp.DType.DECIMAL
+            # A Snowflake NUMBER literal can be emitted as a target integer, e.g. 1 / 2.
+            if value.is_number and (
+                not value.is_int
+                or self.dialect.integer_type_for_value(value.to_py()) in exp.DataType.REAL_TYPES
+            ):
+                return
+            if self.SUPPORTS_UNCONSTRAINED_DECIMAL:
+                cast_type = exp.DType.DECIMAL
+                if not value.is_number:
+                    operand = arg
 
         other = expression.right if operand is expression.left else expression.left
         operand.replace(exp.cast(operand, to=cast_type))

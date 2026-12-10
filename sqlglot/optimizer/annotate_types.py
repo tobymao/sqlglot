@@ -517,6 +517,8 @@ class TypeAnnotator:
                 continue
 
             if scope and isinstance(expr, exp.Column) and expr.table and not expr.is_star:
+                if expr.meta_get("declared_decimal"):
+                    expr.meta.pop("declared_decimal")
                 source = None
                 source_scope: Scope | None = scope
                 while source_scope and not source:
@@ -543,7 +545,11 @@ class TypeAnnotator:
                     table_col_type: exp.DataType | exp.DType | None = self.schema.get_column_type(
                         source, column_expr
                     )
-                    if (
+                    if isinstance(table_col_type, exp.DataType) and table_col_type.is_type(
+                        exp.DType.DECIMAL
+                    ):
+                        expr.meta["declared_decimal"] = True
+                    elif (
                         isinstance(table_col_type, exp.DataType)
                         and table_col_type.is_type(exp.DType.UNKNOWN)
                         and source.args.get("pivots")

@@ -386,7 +386,7 @@ class SQLiteGenerator(generator.Generator):
         return super().attimezone_sql(expression)
 
     def _ensure_fractional_division(self, expression: exp.Div) -> None:
-        left, right = expression.left, expression.right
+        left, right = expression.left.unnest(), expression.right.unnest()
         if (
             left.type
             and left.type.is_integral_decimal

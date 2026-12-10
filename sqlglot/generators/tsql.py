@@ -291,6 +291,14 @@ class TSQLGenerator(generator.Generator):
     def scope_resolution(self, rhs: str, scope_name: str) -> str:
         return f"{scope_name}::{rhs}"
 
+    def _ensure_fractional_division(self, expression: exp.Div) -> None:
+        # A declared NUMERIC column already selects fixed-point division in T-SQL.
+        if any(
+            arg.unnest().meta_get("declared_decimal") for arg in (expression.left, expression.right)
+        ):
+            return
+        super()._ensure_fractional_division(expression)
+
     # Inline unsupported check: mypyc cannot compile @unsupported_args on an
     # override of an undecorated base-class method.
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:

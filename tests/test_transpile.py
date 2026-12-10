@@ -1210,6 +1210,81 @@ WHERE
                 typed = annotate_types(query, schema=schema, dialect="trino")
                 self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
 
+    def test_annotated_array_calls_keep_positions(self):
+        for read, write, sql, expected in (
+            ("spark", "duckdb", "FLATTEN(ARRAY(ARRAY(10, 20)))[0]", "FLATTEN([[10, 20]])[1]"),
+            ("spark", "duckdb", "MAP_VALUES(MAP(1, 10))[0]", "MAP_VALUES(MAP([1], [10]))[1]"),
+            (
+                "trino",
+                "spark",
+                "MAP_KEYS(MAP_FROM_ENTRIES(ARRAY[ROW(10, 20)]))[1]",
+                "MAP_KEYS(MAP_FROM_ENTRIES(ARRAY(STRUCT(10, 20))))[0]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_APPEND([10], 20)[1]",
+                "ARRAY_APPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
+            ),
+            ("duckdb", "spark", "LIST_DISTINCT([10])[1]", "ARRAY_DISTINCT(ARRAY(10))[0]"),
+            (
+                "spark",
+                "duckdb",
+                "COLLECT_SET(BIT_COUNT(3))[0]",
+                "LIST(DISTINCT BIT_COUNT(3)) FILTER(WHERE NOT BIT_COUNT(3) IS NULL)[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "ARRAY_UNION(ARRAY[10], ARRAY[20])[1]",
+                "ARRAY_UNION(ARRAY(10), ARRAY(20))[0]",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(10, 20), (x, i) -> x + i * 0)[0]",
+                "LIST_TRANSFORM([10, 20], LAMBDA x, i : x + i * 0)[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "ZIP_WITH(ARRAY[ARRAY[10]], ARRAY[ARRAY[1]], (a, b) -> a[1] + b[1])[1]",
+                "ZIP_WITH(ARRAY(ARRAY(10)), ARRAY(ARRAY(1)), (a, b) -> a[0] + b[0])[0]",
+            ),
+            (
+                "spark",
+                "trino",
+                "EXISTS(ARRAY(ARRAY(10, 20)), x -> x[0] = 10)",
+                "ANY_MATCH(ARRAY[ARRAY[10, 20]], x -> x[1] = 10)",
+            ),
+            (
+                "trino",
+                "spark",
+                "REDUCE(ARRAY[ARRAY[10]], ARRAY[0], (s, x) -> ARRAY[s[1] + x[1]], s -> s[1])",
+                "AGGREGATE(ARRAY(ARRAY(10)), ARRAY(0), (s, x) -> ARRAY(s[0] + x[0]), s -> s[0])",
+            ),
+            (
+                "trino",
+                "spark",
+                "ARRAY_SORT(ARRAY[ARRAY[2], ARRAY[1]], (a, b) -> a[1] - b[1])[1][1]",
+                "ARRAY_SORT(ARRAY(ARRAY(2), ARRAY(1)), (a, b) -> a[0] - b[0])[0][0]",
+            ),
+        ):
+            with self.subTest(sql=sql, write=write):
+                typed = annotate_types(parse_one(sql, read=read), dialect=read)
+                self.assertEqual(typed.sql(write), expected)
+
+        typed = annotate_types(
+            parse_one("CONCAT(ARRAY(10), ARRAY(20))[0]", read="spark"), dialect="spark"
+        )
+        self.assertEqual(typed.this.type.sql(), "ARRAY<INT>")
+        self.assertTrue(typed.sql("duckdb").endswith("[1]"))
+
+        # Other arities stay anonymous, e.g. for a UDF of the same name
+        for sql in ("MAP_VALUES(1, 2)", "ARRAY_UNION(a, b, c)", "ZIP_WITH(a, b)"):
+            with self.subTest(sql=sql):
+                self.assertIsInstance(parse_one(sql), exp.Anonymous)
+
     def test_schemaless_array_calls_keep_positions(self):
         for read, write, sql, expected in (
             (
@@ -1267,11 +1342,8 @@ WHERE
                     )
                     typed = annotate_types(query, schema=schema, dialect="trino")
                     division = typed.selects[0].this
-                    self.assertEqual(
-                        division.this.this.type, exp.DataType.build("ARRAY<DECIMAL(12, 2)>")
-                    )
-                    self.assertTrue(division.this.is_type(exp.DType.DECIMAL))
-                    self.assertTrue(division.is_type(exp.DType.DECIMAL))
+                    # The common DECIMAL's precision isn't inferred
+                    self.assertEqual(division.this.this.type.sql(), "ARRAY<UNKNOWN>")
                     self.assertEqual(division.sql("trino"), f"{func}(t.{left}, t.{right})[1] / 2")
 
         query = qualify(

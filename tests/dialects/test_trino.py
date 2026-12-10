@@ -278,6 +278,43 @@ class TestTrino(Validator):
             write={"clickhouse": UnsupportedError},
         )
 
+        # Trino coerces the elements and the removed value to a common type
+        for target, expected in (
+            (
+                "CAST(1.5 AS DOUBLE)",
+                "CASE WHEN CAST(1.5 AS DOUBLE) IS NULL THEN NULL ELSE LIST_FILTER([3, 4], LAMBDA _u : _u IS DISTINCT FROM CAST(1.5 AS DOUBLE)) END[1] / 2",
+            ),
+            (
+                "4",
+                "CAST(TRUNC(LIST_FILTER([3, 4], LAMBDA _u : _u IS DISTINCT FROM 4)[1] / 2) AS BIGINT)",
+            ),
+        ):
+            with self.subTest(target=target):
+                expr = self.parse_one(f"ARRAY_REMOVE(ARRAY[3, 4], {target})[1] / 2")
+                self.assertEqual(annotate_types(expr, dialect="trino").sql("duckdb"), expected)
+
+        # Element types that can't be coerced with certainty stay unknown
+        for sql, expected in (
+            (
+                "ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], CAST(1.5 AS DOUBLE))",
+                "ARRAY<UNKNOWN>",
+            ),
+            ("ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], x)", "ARRAY<UNKNOWN>"),
+            ("ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], 1)", "ARRAY<UNKNOWN>"),
+            (
+                "ARRAY_EXCEPT(ARRAY[ARRAY[3, 4]], ARRAY[ARRAY[CAST(1.5 AS DOUBLE)]])",
+                "ARRAY<ARRAY<DOUBLE>>",
+            ),
+            (
+                "ARRAY_EXCEPT(ARRAY[MAP(ARRAY[1], ARRAY[3])], ARRAY[MAP(ARRAY[1], ARRAY[CAST(1.5 AS DOUBLE)])])",
+                "ARRAY<UNKNOWN>",
+            ),
+            ("FLATTEN(ARRAY[ARRAY[3, 4], ARRAY[CAST(1.5 AS DOUBLE)]])", "ARRAY<DOUBLE>"),
+        ):
+            with self.subTest(sql=sql):
+                expr = annotate_types(self.parse_one(sql), dialect="trino")
+                self.assertEqual(expr.type.sql("trino"), exp.DataType.build(expected).sql("trino"))
+
     def test_table_query_function(self):
         self.validate_identity(
             "SELECT * FROM TABLE(sequence(start => 1, stop => 2))",

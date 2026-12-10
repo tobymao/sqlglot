@@ -4,7 +4,11 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.helper import ensure_list
-from sqlglot.typing import annotate_array_transform, annotate_negated_literal
+from sqlglot.typing import (
+    annotate_array_args,
+    annotate_array_transform,
+    annotate_negated_literal,
+)
 from sqlglot.typing.hive import EXPRESSION_METADATA as HIVE_EXPRESSION_METADATA
 
 if t.TYPE_CHECKING:
@@ -82,7 +86,13 @@ EXPRESSION_METADATA: ExprMetadataType = {
         )
     },
     exp.AtTimeZone: {"returns": exp.DType.TIMESTAMP},
-    exp.Concat: {"annotator": lambda self, e: _annotate_by_similar_args(self, e, "expressions")},
+    exp.Concat: {
+        "annotator": lambda self, e: (
+            annotate_array_args(self, e, e.expressions)
+            if e.expressions and all(arg.is_type(exp.DType.ARRAY) for arg in e.expressions)
+            else _annotate_by_similar_args(self, e, "expressions")
+        )
+    },
     exp.Transform: {"annotator": annotate_array_transform},
     exp.NextDay: {"returns": exp.DType.DATE},
     exp.Pad: {

@@ -16,6 +16,7 @@ from sqlglot.helper import (
 from sqlglot.errors import OptimizeError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 from sqlglot.schema import MappingSchema, Schema, ensure_schema
+from sqlglot.typing import element_type
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import B, E
@@ -197,6 +198,18 @@ def _build_coerces_to() -> dict[exp.DType, set[exp.DType]]:
 
 
 _COERCES_TO = _build_coerces_to()
+
+
+LAMBDA_FUNCS = (
+    exp.ArrayAll,
+    exp.ArrayAny,
+    exp.ArrayFilter,
+    exp.ArraySort,
+    exp.Exists,
+    exp.Reduce,
+    exp.Transform,
+    exp.ZipWith,
+)
 
 
 class TypeAnnotator:
@@ -504,12 +517,13 @@ class TypeAnnotator:
 
             if not children_annotated:
                 stack.append((expr, True))
-                if isinstance(expr, (exp.Transform, exp.ArrayFilter)) and isinstance(
-                    expr.expression, exp.Lambda
-                ):
-                    # The lambda parameter depends on the array's element type.
-                    stack.append((expr.expression, False))
-                    stack.append((expr.this, False))
+                if isinstance(expr, LAMBDA_FUNCS):
+                    # Lambda parameters depend on the types of the function's other arguments
+                    args: list[exp.Expr] = sorted(
+                        expr.iter_expressions(), key=lambda arg: not isinstance(arg, exp.Lambda)
+                    )
+                    for arg in args:
+                        stack.append((arg, False))
                 else:
                     if isinstance(expr, exp.Lambda):
                         self._bind_lambda_parameters(expr)
@@ -613,24 +627,33 @@ class TypeAnnotator:
 
     def _bind_lambda_parameters(self, expression: exp.Lambda) -> None:
         func = expression.parent
-        param = seq_get(expression.expressions, 0)
-        if not (
-            isinstance(func, (exp.Transform, exp.ArrayFilter))
-            and func.this.is_type(exp.DType.ARRAY)
-            and isinstance(param, exp.Identifier)
-        ):
+        if not isinstance(func, LAMBDA_FUNCS):
             return
 
-        dtype = seq_get(func.this.type.expressions, 0)
-        if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
-            dtype = param.type
-        if not dtype:
-            return
+        param_types: list[exp.DataType | exp.DType | None]
+        if isinstance(func, exp.Reduce):
+            # The merge lambda takes the state and an element, the finish lambda the state
+            param_types = [func.args["initial"].type, element_type(func.this)]
+        elif isinstance(func, exp.ZipWith):
+            param_types = [element_type(func.this), element_type(func.expression)]
+        elif isinstance(func, exp.ArraySort):
+            param_types = [element_type(func.this)] * 2
+        else:
+            # Some dialects pass the element's position as a second parameter
+            param_types = [element_type(func.this), exp.DType.INT]
 
-        self._set_type(param, dtype)
-        for ref in expression.parameter_references(param):
-            if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
-                self._set_type(ref, dtype)
+        for param, dtype in zip(expression.expressions, param_types):
+            if not isinstance(param, exp.Identifier):
+                continue
+            if not self._overwrite_types and param.type and not param.is_type(exp.DType.UNKNOWN):
+                dtype = param.type
+            if not dtype:
+                continue
+
+            self._set_type(param, dtype)
+            for ref in expression.parameter_references(param):
+                if self._overwrite_types or ref.type is None or ref.is_type(exp.DType.UNKNOWN):
+                    self._set_type(ref, dtype)
 
     def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
         source = scope.sources.get(expression.name)

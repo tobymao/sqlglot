@@ -10,6 +10,17 @@ from tests.dialects.test_dialect import Validator
 class TestDuckDB(Validator):
     dialect = "duckdb"
 
+    def test_list_append_types(self):
+        # Scalar types neither of which coerces into the other have no certain common type
+        for sql, expected in (
+            ("LIST_APPEND([1::INTEGER], 2::BIGINT)", "BIGINT[]"),
+            ("LIST_APPEND([1::INTEGER], 2::UINTEGER)", "UNKNOWN[]"),
+            ("LIST_APPEND([1::BOOLEAN], 2::INTEGER)", "UNKNOWN[]"),
+        ):
+            with self.subTest(sql=sql):
+                expr = annotate_types(self.parse_one(sql), dialect="duckdb")
+                self.assertEqual(expr.type.sql("duckdb"), expected)
+
     def test_json_path_bare_keys(self):
         for key, path in (
             ("a.b", '$."a.b"'),

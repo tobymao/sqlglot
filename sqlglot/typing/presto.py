@@ -10,6 +10,29 @@ if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
 
 
+def _annotate_array_set_op(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+    # The result's element type is the common type of both input arrays' elements
+    element_type: exp.DataType | exp.DType | None = None
+    for arg in (expression.this, *expression.expressions, expression.args.get("expression")):
+        if arg is None:
+            continue
+        if not arg.is_type(exp.DType.ARRAY) or not arg.type.expressions:
+            return self._set_type(expression, exp.DType.UNKNOWN)
+        arg_type = arg.type.expressions[0]
+        element_type = self._maybe_coerce(element_type or arg_type, arg_type)
+
+    return self._set_type(
+        expression,
+        exp.DataType(
+            this=exp.DType.ARRAY,
+            expressions=[exp.DataType.build(element_type, copy=True)],
+            nested=True,
+        )
+        if element_type
+        else None,
+    )
+
+
 def _annotate_approx_percentile(self: TypeAnnotator, expression: exp.ApproxQuantile) -> exp.Expr:
     # Integers and untyped NULL return BIGINT, and DECIMAL returns REAL, the type its implicit
     # coercion picks
@@ -50,7 +73,6 @@ EXPRESSION_METADATA = {
         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
         for expr_type in {
             exp.ArrayDistinct,
-            exp.ArrayExcept,
             exp.ArrayFilter,
             exp.DateTrunc,
             exp.Reverse,
@@ -61,7 +83,10 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
-    exp.ArrayIntersect: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+    exp.ArrayExcept: {"annotator": _annotate_array_set_op},
+    exp.ArrayIntersect: {"annotator": _annotate_array_set_op},
+    exp.RegexpExtractAll: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
+    exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
     exp.Split: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
     exp.Flatten: {
         "annotator": lambda self, e: self._set_type(

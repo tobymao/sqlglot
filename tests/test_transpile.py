@@ -1281,6 +1281,8 @@ WHERE
             }
         }
         for sql, expected in (
+            ("REGEXP_EXTRACT_ALL(k, '[a-z]')[1]", "REGEXP_EXTRACT_ALL(t.k, '[a-z]')[0]"),
+            ("REGEXP_SPLIT(k, ',')[1]", "REGEXP_SPLIT(t.k, ',')[0]"),
             ("m['k']", "t.m['k']"),
             ("mi[1]", "t.mi[1]"),
             ("mi[i]", "t.mi[t.i]"),
@@ -1307,6 +1309,35 @@ WHERE
                 )
                 typed = annotate_types(query, schema=schema, dialect="trino")
                 self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
+
+    def test_schema_typed_array_set_operations(self):
+        schema = {"t": {"a": "ARRAY(INTEGER)", "ad": "ARRAY(DECIMAL(12, 2))", "s": "VARCHAR"}}
+        for func in ("ARRAY_INTERSECT", "ARRAY_EXCEPT"):
+            for left, right in (("a", "ad"), ("ad", "a")):
+                with self.subTest(func=func, left=left, right=right):
+                    query = qualify(
+                        parse_one(f"SELECT {func}({left}, {right})[1] / 2 FROM t", read="trino"),
+                        schema=schema,
+                        dialect="trino",
+                        identify=False,
+                    )
+                    typed = annotate_types(query, schema=schema, dialect="trino")
+                    division = typed.selects[0].this
+                    self.assertEqual(
+                        division.this.this.type, exp.DataType.build("ARRAY<DECIMAL(12, 2)>")
+                    )
+                    self.assertTrue(division.this.is_type(exp.DType.DECIMAL))
+                    self.assertTrue(division.is_type(exp.DType.DECIMAL))
+                    self.assertEqual(division.sql("trino"), f"{func}(t.{left}, t.{right})[1] / 2")
+
+        query = qualify(
+            parse_one("SELECT ARRAY_INTERSECT(a, a)[1] / 2 FROM t", read="trino"),
+            schema=schema,
+            dialect="trino",
+            identify=False,
+        )
+        division = annotate_types(query, schema=schema, dialect="trino").selects[0].this
+        self.assertTrue(division.this.is_type(exp.DType.INT))
 
     def test_row_index_offset(self):
         schema = {"t": {"r": "ROW(a ARRAY(INTEGER))"}}

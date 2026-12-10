@@ -6039,6 +6039,10 @@ MATCH_RECOGNIZE (
             "SHOW TERSE DATABASES HISTORY LIKE 'foo' STARTS WITH 'bla' LIMIT 5 FROM 'bob' WITH PRIVILEGES USAGE, MODIFY"
         )
 
+        self.validate_identity(
+            "SHOW DATABASES LIMIT 1 ->> SELECT COUNT(*) AS c FROM $1", check_command_warning=True
+        ).assert_is(exp.Command)
+
         ast = parse_one("SHOW DATABASES IN ACCOUNT", read="snowflake")
         self.assertEqual(ast.this, "DATABASES")
         self.assertEqual(ast.args.get("scope_kind"), "ACCOUNT")
@@ -6236,34 +6240,41 @@ MATCH_RECOGNIZE (
         self.assertEqual(ast.find(exp.Table).sql(dialect="snowflake"), "db1.schema1")
 
     def test_show_semantic_views(self):
-        ast = self.validate_identity(
-            "SHOW TERSE SEMANTIC VIEWS LIKE '%sales%' IN DATABASE db "
-            "STARTS WITH 'sales' LIMIT 5 FROM 'sales_q1'"
-        )
-        self.assertIsInstance(ast, exp.Show)
-        self.assertEqual(ast.this, "SEMANTIC VIEWS")
-        self.assertTrue(ast.args["terse"])
-        self.assertEqual(ast.args["like"], exp.Literal.string("%sales%"))
+        self.validate_identity("SHOW SEMANTIC VIEWS IN APPLICATION app").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC VIEWS IN APPLICATION PACKAGE pkg").assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW TERSE SEMANTIC VIEWS LIKE '%sales%' IN DATABASE db STARTS WITH 'sales' LIMIT 5 FROM 'sales_q1'"
+        ).assert_is(exp.Show)
         self.validate_identity(
             "SHOW SEMANTIC VIEWS IN db.sch", "SHOW SEMANTIC VIEWS IN SCHEMA db.sch"
         )
+        self.validate_identity(
+            "SHOW SEMANTIC VIEWS IN ACCOUNT ->> SELECT COUNT(*) AS c FROM $1",
+            check_command_warning=True,
+        ).assert_is(exp.Command)
 
     def test_show_semantic_dimensions_metrics_facts(self):
-        for kind in ("DIMENSIONS", "METRICS", "FACTS"):
-            with self.subTest(kind=kind):
-                ast = self.validate_identity(f"SHOW SEMANTIC {kind} IN db.sch.my_view")
-                self.assertIsInstance(ast, exp.Show)
-                self.assertEqual(ast.this, f"SEMANTIC {kind}")
-                self.assertEqual(ast.args["scope"], exp.to_table("db.sch.my_view"))
+        self.validate_identity("SHOW SEMANTIC FACTS IN ACCOUNT").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC FACTS IN db.sch.my_view").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC METRICS IN db.sch.my_view").assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW SEMANTIC METRICS IN SCHEMA STARTS WITH 'sales' LIMIT 2"
+        ).assert_is(exp.Show)
 
-        self.validate_identity("SHOW SEMANTIC FACTS IN ACCOUNT")
-        self.validate_identity("SHOW SEMANTIC METRICS IN SCHEMA STARTS WITH 'sales' LIMIT 2")
+        ast = self.validate_identity("SHOW SEMANTIC DIMENSIONS IN db.sch.my_view")
+        self.assertEqual(ast.args["scope"], exp.to_table("db.sch.my_view"))
+
         ast = self.validate_identity(
             "SHOW SEMANTIC DIMENSIONS LIKE 'order%' "
             'IN db.sch."Sales" FOR METRIC orders."Total Revenue" '
             "STARTS WITH 'order' LIMIT 5"
         )
         self.assertEqual(ast.args["for_metric"], exp.to_column('orders."Total Revenue"'))
+
+        self.validate_identity(
+            "SHOW SEMANTIC DIMENSIONS IN db.sch.my_view FOR METRIC m ->> SELECT COUNT(*) AS c FROM $1",
+            check_command_warning=True,
+        ).assert_is(exp.Command)
 
     def test_show_unique_keys(self):
         self.validate_identity("SHOW UNIQUE KEYS")

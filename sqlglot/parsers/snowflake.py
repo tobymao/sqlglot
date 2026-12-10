@@ -934,9 +934,17 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS",
         "TABLES",
         "VIEWS",
+        "SEMANTIC VIEWS",
         "SEQUENCES",
         "UNIQUE KEYS",
         "IMPORTED KEYS",
+    }
+
+    SEMANTIC_KINDS: t.ClassVar = {
+        "SEMANTIC VIEWS",
+        "SEMANTIC DIMENSIONS",
+        "SEMANTIC METRICS",
+        "SEMANTIC FACTS",
     }
 
     NON_TABLE_CREATABLES: t.ClassVar = {"STORAGE INTEGRATION", "TAG", "WAREHOUSE", "STREAMLIT"}
@@ -1284,12 +1292,20 @@ class SnowflakeParser(parser.Parser):
 
         return super()._parse_id_var(any_token=any_token, tokens=tokens)
 
+    def _parse_show(self) -> exp.Expr | None:
+        start = self._prev
+        show = self._try_parse(super()._parse_show)
+
+        if not show or self._curr:
+            return self._parse_as_command(start)
+
+        return show
+
     def _parse_show_snowflake(
         self, this: str, terse: bool = False, iceberg: bool = False
     ) -> exp.Show:
         scope = None
         scope_kind = None
-        for_metric = None
 
         history = self._match_text_seq("HISTORY")
 
@@ -1298,17 +1314,6 @@ class SnowflakeParser(parser.Parser):
         if self._match(TokenType.IN):
             if self._match_text_seq("ACCOUNT"):
                 scope_kind = "ACCOUNT"
-            elif this.startswith("SEMANTIC ") and self._curr.token_type not in (
-                TokenType.DATABASE,
-                TokenType.SCHEMA,
-            ):
-                scope = self._parse_table_parts()
-                if this == "SEMANTIC VIEWS":
-                    scope_kind = "SCHEMA"
-                elif this == "SEMANTIC DIMENSIONS" and self._match_text_seq("FOR", "METRIC"):
-                    for_metric = self._parse_column()
-                    if not for_metric:
-                        self.raise_error("Expected metric name")
             elif self._match_text_seq("CLASS"):
                 scope_kind = "CLASS"
                 scope = self._parse_table_parts()
@@ -1316,6 +1321,13 @@ class SnowflakeParser(parser.Parser):
                 scope_kind = "APPLICATION"
                 if self._match_text_seq("PACKAGE"):
                     scope_kind += " PACKAGE"
+                scope = self._parse_table_parts()
+            elif this in self.SEMANTIC_KINDS and self._curr.token_type not in (
+                TokenType.DATABASE,
+                TokenType.SCHEMA,
+            ):
+                if this in self.SCHEMA_KINDS:
+                    scope_kind = "SCHEMA"
                 scope = self._parse_table_parts()
             elif self._match_set(self.DB_CREATABLES):
                 scope_kind = self._prev.text.upper()
@@ -1338,7 +1350,7 @@ class SnowflakeParser(parser.Parser):
                 like=like,
                 scope=scope,
                 scope_kind=scope_kind,
-                for_metric=for_metric,
+                for_metric=self._match_text_seq("FOR", "METRIC") and self._parse_column(),
                 starts_with=self._match_text_seq("STARTS", "WITH") and self._parse_string(),
                 limit=self._parse_limit(),
                 from_=self._parse_string() if self._match(TokenType.FROM) else None,

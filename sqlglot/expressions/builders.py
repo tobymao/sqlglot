@@ -1242,6 +1242,12 @@ def apply_index_offset(
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
         return list(expressions)
 
+    # With no base change, an untyped column lookup has no known element type to coerce.
+    if not offset and isinstance(index, Bracket) and index.type is None:
+        container = index.this
+        if isinstance(container, Column) and container.type is None:
+            return list(expressions)
+
     integer_literal = index.is_int
     if (
         index.type is None
@@ -1251,11 +1257,11 @@ def apply_index_offset(
     ):
         from sqlglot.optimizer.annotate_types import annotate_types
 
-        subscript = expressions[0].copy()
-        index = annotate_types(subscript.unnest(), dialect=dialect, overwrite_types=False)
-        if offset:
-            # An unshifted map key can still need operand types for dialect-specific SQL.
-            expressions = [subscript]
+        # Keep the parent and operand types when rendering an unshifted key across index bases.
+        # With the same base, probe a copy so inference alone cannot change the emitted SQL.
+        index = annotate_types(
+            index if offset else index.copy(), dialect=dialect, overwrite_types=False
+        )
 
     index_type = index.type
     decimal_index = (

@@ -669,6 +669,60 @@ class TestSQLite(Validator):
 
         self.validate_identity("""PRAGMA "aux db".table_info = 'items'""")
 
+    def test_fractional_division_with_decimal_annotations(self):
+        query = parse_one("SELECT 1 / 2, (1 + 2) / 4, 1 / (2 / 3)")
+        for node in query.walk():
+            if isinstance(node, (exp.Literal, exp.Add, exp.Paren, exp.Div)):
+                scale = 6 if isinstance(node.unnest(), exp.Div) else 0
+                node.type = exp.DataType.build(f"DECIMAL(8, {scale})")
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            self.assertEqual(db.execute(query.sql("sqlite")).fetchone(), (0.5, 0.75, 1.5))
+
+            for sql, expected in (
+                ("SELECT CASE WHEN TRUE THEN 1 ELSE 1.5 END / 2", 0.5),
+                ("SELECT 1 / t.n FROM (SELECT 2 AS n) AS t", 0.5),
+                ("SELECT 1 / -(2)", -0.5),
+            ):
+                with self.subTest(sql=sql):
+                    query = parse_one(sql)
+                    division = query.selects[0]
+                    for operand in (division.left, division.right):
+                        operand.type = exp.DataType.build("DECIMAL(4, 1)")
+                    self.assertEqual(db.execute(query.sql("sqlite")).fetchone(), (expected,))
+
+            for sql in ("SELECT 1.0 / 2", "SELECT 1 / 2e0", "SELECT 9223372036854775808 / 2"):
+                with self.subTest(sql=sql):
+                    query = parse_one(sql)
+                    for literal in query.find_all(exp.Literal):
+                        precision = 19 if literal.this == "9223372036854775808" else 1
+                        literal.type = exp.DataType.build(f"DECIMAL({precision}, 0)")
+                    self.assertEqual(query.sql("sqlite"), sql)
+
+            db.execute("CREATE TABLE amounts(n NUMERIC)")
+            db.executemany("INSERT INTO amounts VALUES (?)", [(2**53 + 1,), (2,)])
+            for quotient, source in (
+                ("t.n / 3", "amounts AS t"),
+                ("(t.n) / 3", "amounts AS t"),
+                ("t.n / (3)", "amounts AS t"),
+                ("t.n / ABS(3)", "amounts AS t"),
+                ("t.n / (SELECT 3)", "amounts AS t"),
+                ("SUM(t.n) / 3", "amounts AS t"),
+                ("t.n / (1 + 2)", "(SELECT amounts.n FROM amounts) AS t"),
+            ):
+                with self.subTest(quotient=quotient, source=source):
+                    query = annotate_types(
+                        parse_one(
+                            f"SELECT 1 / 2, t.n / 1, {quotient} FROM {source} "
+                            "GROUP BY t.n ORDER BY t.n"
+                        ),
+                        schema={"amounts": {"n": "DECIMAL(20, 0)"}},
+                    )
+                    self.assertEqual(
+                        db.execute(query.sql("sqlite")).fetchall(),
+                        [(0.5, 2, 2 / 3), (0.5, 2**53 + 1, (2**53 + 1) // 3)],
+                    )
+
     def test_safe_div(self):
         self.validate_all(
             "SELECT CAST(a AS INTEGER) / CAST(b AS INTEGER) FROM t",

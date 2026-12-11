@@ -204,6 +204,8 @@ def lineage(
 
 
 def _by_name_projection_name(projection: exp.Expr, dialect: Dialect) -> str:
+    if isinstance(projection, exp.Paren):
+        projection = projection.this
     if isinstance(projection, exp.Column):
         identifier = projection.this
     elif isinstance(projection, exp.Alias):

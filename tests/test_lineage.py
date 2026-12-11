@@ -294,6 +294,8 @@ class TestLineage(unittest.TestCase):
         schema = {table: {"a": "INT", "b": "INT"} for table in ("t1", "t2")}
         for sql in (
             "SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, B FROM t2",
+            "SELECT (b) FROM t1 UNION ALL BY NAME SELECT (t2.b) FROM t2",
+            "SELECT ((b)) AS b FROM t1 UNION ALL BY NAME SELECT ((b)) AS b FROM t2",
             "SELECT * FROM (SELECT b FROM t1 UNION ALL BY NAME SELECT b FROM t2) AS u",
             "SELECT COUNT(*) AS n, b FROM t1 GROUP BY b UNION ALL BY NAME "
             "SELECT COUNT(*) AS n, b FROM t2 GROUP BY b",
@@ -315,6 +317,7 @@ class TestLineage(unittest.TestCase):
         schema = {table: {"a": "INT", "b": "INT", "c": "INT"} for table in ("t1", "t2")}
         for sql in (
             "SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, a FROM t2",
+            "SELECT ((b)) FROM t1 UNION ALL BY NAME SELECT ((b)) FROM t2",
             "SELECT a FROM t1 UNION ALL BY NAME SELECT a, b FROM t2",
             "SELECT a, b FROM t1 UNION ALL BY NAME SELECT a FROM t2",
             "SELECT a, b, c FROM t1 UNION ALL BY NAME SELECT c, b, a FROM t2",

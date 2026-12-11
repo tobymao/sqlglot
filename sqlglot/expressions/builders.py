@@ -1239,7 +1239,13 @@ def apply_index_offset(
         return list(expressions)
 
     index = expressions[0].unnest()
-    if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+    integer_literal = index.is_int
+    if (
+        (not offset and integer_literal)
+        or isinstance(index, Slice)
+        or index.is_string
+        or index.is_type(*DataType.TEXT_TYPES)
+    ):
         return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
@@ -1269,19 +1275,20 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    if (not positional or requires_integer_index) and index.type is None and not index.is_int:
+    index_type = index.type
+    if (not positional or requires_integer_index) and index_type is None and not integer_literal:
         from sqlglot.optimizer.annotate_types import annotate_types
 
-        annotate_types(index, dialect=dialect, overwrite_types=False)
+        index_type = annotate_types(index.copy(), dialect=dialect, overwrite_types=False).type
 
     if (
-        not index.is_int
-        and index.type
+        not integer_literal
+        and index_type
         and (
-            index.type.is_integral_decimal
+            index_type.is_integral_decimal
             or (
                 cast_rounded_index
-                and (index.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
+                and (index_type.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
             )
         )
         and (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY))
@@ -1297,7 +1304,7 @@ def apply_index_offset(
     elif not offset or (
         not positional
         and not (
-            (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
+            (integer_literal or (index_type and index_type.is_type(*DataType.INTEGER_TYPES)))
             and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
         )
     ):

@@ -11,6 +11,7 @@ if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import DialectType
     from sqlglot.dialects.hive import Hive
     from sqlglot.dialects.trino import Trino
+    from sqlglot.schema import Schema
 
 
 class AthenaTrinoParser(TrinoParser):
@@ -41,6 +42,8 @@ class AthenaParser(AthenaTrinoParser):
         dialect: DialectType = None,
         hive: Hive | None = None,
         trino: Trino | None = None,
+        *,
+        schema: dict[str, object] | Schema | None = None,
     ) -> None:
         from sqlglot.dialects.hive import Hive
         from sqlglot.dialects.trino import Trino
@@ -54,15 +57,18 @@ class AthenaParser(AthenaTrinoParser):
             max_errors=max_errors,
             max_nodes=max_nodes,
             dialect=dialect,
+            schema=schema,
         )
 
         self._hive_parser = hive.parser(
+            schema=schema,
             error_level=error_level,
             error_message_context=error_message_context,
             max_errors=max_errors,
             max_nodes=max_nodes,
         )
         self._trino_parser = AthenaTrinoParser(
+            schema=schema,
             error_level=error_level,
             error_message_context=error_message_context,
             max_errors=max_errors,

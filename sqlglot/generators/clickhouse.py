@@ -551,6 +551,12 @@ class ClickHouseGenerator(generator.Generator):
 
         return strtodate_sql
 
+    def _cast_rounded_index(self, index: exp.Expr) -> exp.Expr:
+        # ROUND uses ties-to-even for Float64 and ties-away for Decimal. Keep the tenths
+        # digit via text so float-to-decimal scaling cannot move a value across a tie.
+        decimal = exp.func("toDecimal128", exp.func("toString", index), 1)
+        return super()._cast_rounded_index(decimal)
+
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         this = expression.this
 

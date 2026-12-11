@@ -1096,6 +1096,11 @@ LANGUAGE js AS
                 "presto": "CAST(x AS TIMESTAMP WITH TIME ZONE)",
             },
         )
+        timestamp = self.parse_one("TIMESTAMP(x)")
+        timestamp.type = exp.DType.UNKNOWN
+        self.assertEqual(timestamp.sql("duckdb"), "CAST(x AS TIMESTAMPTZ)")
+        timestamp.type = exp.DType.TIMESTAMP
+        self.assertEqual(timestamp.sql("duckdb"), "CAST(x AS TIMESTAMP)")
         self.validate_all(
             "SELECT TIMESTAMP('2008-12-25 15:30:00', 'America/Los_Angeles')",
             write={

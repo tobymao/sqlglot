@@ -1227,7 +1227,9 @@ def apply_index_offset(
     *,
     positional: bool = False,
 ) -> list[E] | list[Expr]:
-    # `dialect` is unused and kept for backwards compatibility
+    if not offset and isinstance(expressions, list):
+        return expressions
+
     if not offset or len(expressions) != 1:
         return list(expressions)
 
@@ -1242,8 +1244,30 @@ def apply_index_offset(
         if len(this.this.selects) == 1:
             this = this.this.selects[0].unalias().unnest()
 
+    if isinstance(this, Column) and this.type is None:
+        # A single inline source can supply the container type without a schema.
+        query = this.find_ancestor(Select)
+        source = query.args["from_"].this if query and query.args.get("from_") else None
+        if (
+            isinstance(source, Subquery)
+            and isinstance(source.this, Select)
+            and query
+            and not (
+                query.args.get("joins") or query.args.get("laterals") or source.alias_column_names
+            )
+            and (not this.table or this.table == source.alias)
+        ):
+            projections = [p for p in source.this.selects if p.alias_or_name == this.name]
+            if len(projections) == 1:
+                this = projections[0].unalias().unnest()
+
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
+
+    if not positional and index.type is None and not index.is_int:
+        from sqlglot.optimizer.annotate_types import annotate_types
+
+        annotate_types(index, dialect=dialect, overwrite_types=False)
 
     if not positional and not (
         (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))

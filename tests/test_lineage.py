@@ -290,6 +290,63 @@ class TestLineage(unittest.TestCase):
         )
         assert len(node.downstream) == 3
 
+    def test_lineage_union_by_name_aligned(self) -> None:
+        schema = {table: {"a": "INT", "b": "INT"} for table in ("t1", "t2")}
+        for sql in (
+            "SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, B FROM t2",
+            "SELECT * FROM (SELECT b FROM t1 UNION ALL BY NAME SELECT b FROM t2) AS u",
+            "SELECT COUNT(*) AS n, b FROM t1 GROUP BY b UNION ALL BY NAME "
+            "SELECT COUNT(*) AS n, b FROM t2 GROUP BY b",
+            "SELECT (SELECT MAX(x) FROM UNNEST([1, 2]) AS u(x)) AS a, b FROM t1 "
+            "UNION ALL BY NAME SELECT a, b FROM t2",
+            "WITH u(x, y) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, b FROM t2) "
+            "SELECT y AS b FROM u",
+        ):
+            for column in ("b", None):
+                with self.subTest(sql=sql, column=column):
+                    result = lineage(column, sql, schema=schema, dialect="duckdb")
+                    node = result["b"] if isinstance(result, dict) else result
+                    self.assertEqual(
+                        sorted(leaf.name for leaf in node.walk() if not leaf.downstream),
+                        ["t1.b", "t2.b"],
+                    )
+
+    def test_lineage_union_by_name_unsupported_alignment(self) -> None:
+        schema = {table: {"a": "INT", "b": "INT", "c": "INT"} for table in ("t1", "t2")}
+        for sql in (
+            "SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, a FROM t2",
+            "SELECT a FROM t1 UNION ALL BY NAME SELECT a, b FROM t2",
+            "SELECT a, b FROM t1 UNION ALL BY NAME SELECT a FROM t2",
+            "SELECT a, b, c FROM t1 UNION ALL BY NAME SELECT c, b, a FROM t2",
+            "SELECT b, b FROM t1 UNION ALL BY NAME SELECT b, b FROM t2",
+            "SELECT * FROM t1 UNION ALL BY NAME SELECT a, b, c FROM t2",
+            "SELECT a, b, c FROM t1 UNION ALL BY NAME SELECT t2.* FROM t2",
+            "SELECT s.* AS b FROM (SELECT a FROM t1) AS s UNION ALL BY NAME SELECT b FROM t2",
+            "SELECT UNNEST({'a': 1, 'b': 2}) AS b UNION ALL BY NAME "
+            "SELECT UNNEST({'c': 3, 'd': 4}) AS b",
+            "WITH u(b, c) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, c FROM t2) "
+            "SELECT b FROM u",
+        ):
+            for column in ("b", None):
+                with self.subTest(sql=sql, column=column):
+                    with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+                        lineage(column, sql, schema=schema, dialect="duckdb")
+
+    def test_lineage_union_by_name_with_prebuilt_scope(self) -> None:
+        from sqlglot.optimizer import build_scope, qualify
+
+        sql = (
+            "WITH u(b, c) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, c FROM t2) "
+            "SELECT b FROM u"
+        )
+        schema = {"t1": {"a": "INT", "b": "INT"}, "t2": {"b": "INT", "c": "INT"}}
+        qualified = qualify.qualify(
+            sqlglot.parse_one(sql, dialect="duckdb"), dialect="duckdb", schema=schema
+        )
+
+        with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+            lineage("b", sql, schema=schema, dialect="duckdb", scope=build_scope(qualified))
+
     def test_lineage_lateral_flatten(self) -> None:
         node = lineage(
             "VALUE",
@@ -622,14 +679,6 @@ class TestLineage(unittest.TestCase):
 
         with self.assertRaises(sqlglot.errors.SqlglotError):
             lineage('"a"', "WITH x AS (SELECT 1 a) SELECT a FROM x", schema={}, dialect="snowflake")
-
-        with self.assertRaises(sqlglot.errors.SqlglotError):
-            lineage(
-                "b",
-                "SELECT a,b FROM table1 UNION ALL BY NAME SELECT a FROM table2",
-                schema={"table1": {"a": "INT", "b": "INT"}, "table2": {"a": "INT"}},
-                dialect="duckdb",
-            )
 
         node = lineage(
             "LN_NO",

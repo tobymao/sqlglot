@@ -4709,10 +4709,21 @@ class Parser:
         )
 
     def _implicit_unnests_to_explicit(self, this: E) -> E:
+        joins = this.args.get("joins")
+
+        # Normalization can change names, but not the number of table parts.
+        if not joins or not any(
+            isinstance(join.this, exp.Table)
+            and not join.args.get("on")
+            and len(join.this.parts) > 1
+            for join in joins
+        ):
+            return this
+
         from sqlglot.optimizer.normalize_identifiers import normalize_identifiers as _norm
 
         refs = {_norm(this.args["from_"].this.copy(), dialect=self.dialect).alias_or_name}
-        for i, join in enumerate(this.args.get("joins") or []):
+        for join in joins:
             table = join.this
             normalized_table = table.copy()
             normalized_table.meta["maybe_column"] = True

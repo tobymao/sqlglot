@@ -422,9 +422,9 @@ class DataType(Expression):
 
     @property
     def is_integral_decimal(self) -> bool:
-        """Whether this is DECIMAL(p) or DECIMAL(p, 0)."""
+        """Whether this is a parameterized DECIMAL or BIGDECIMAL with zero scale."""
         params = self.expressions
-        return self.is_type(DType.DECIMAL) and (
+        return self.is_type(DType.DECIMAL, DType.BIGDECIMAL) and (
             len(params) == 1 or (len(params) == 2 and to_int(params[1].name, max_digits=1) == 0)
         )
 

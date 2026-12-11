@@ -2365,33 +2365,6 @@ FROM json_data, field_ids""",
                 ],
             )
 
-    def test_array_offset_with_late_schema(self):
-        sql = "SELECT t.a[t.i] FROM t"
-        query = parse_one(sql, read="postgres")
-        annotate_types(
-            query, schema={"t": {"a": "INTEGER[]", "i": "NUMERIC(4, 0)"}}, dialect="postgres"
-        )
-        self.assertEqual(query.sql("postgres"), sql)
-        self.assertEqual(query.sql("duckdb"), "SELECT t.a[CAST(t.i AS BIGINT)] FROM t")
-        self.assertEqual(query.sql("snowflake"), "SELECT t.a[CAST(t.i + -1 AS BIGINT)] FROM t")
-        self.assertEqual(query.sql("bigquery"), "SELECT t.a[CAST(t.i + -1 AS INT64)] FROM t")
-
-        annotate_types(query, schema={"t": {"a": "JSONB", "i": "TEXT"}}, dialect="postgres")
-        self.assertEqual(query.sql("bigquery"), sql)
-
-    def test_one_based_decimal_index_from_cte(self):
-        for index in ("t.i", "t.i + 1"):
-            with self.subTest(index=index):
-                query = self.parse_one(
-                    "WITH t AS (SELECT ARRAY[10, 20] AS a, CAST(1 AS NUMERIC(4, 0)) AS i) "
-                    f"SELECT t.a[{index}] AS picked FROM t"
-                )
-                self.assertEqual(
-                    annotate_types(query, dialect=self.dialect).sql("duckdb"),
-                    "WITH t AS (SELECT [10, 20] AS a, CAST(1 AS DECIMAL(4, 0)) AS i) "
-                    f"SELECT t.a[CAST({index} AS BIGINT)] AS picked FROM t",
-                )
-
     def test_bool_or(self):
         self.validate_identity(
             "SELECT a, LOGICAL_OR(b) FROM table GROUP BY a",

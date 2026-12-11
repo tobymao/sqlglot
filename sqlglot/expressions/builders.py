@@ -1193,11 +1193,13 @@ def apply_index_offset(
     )
     if index_type.this in DataType.INTEGER_TYPES or integral_decimal:
         logger.info("Applying array index offset (%s)", offset)
-        index = simplify(expression + offset)
-        if integral_decimal and not index.is_int:
-            # Array subscripts can require an integer even when the decimal has zero scale.
-            index = cast(index, DType.BIGINT, copy=False)
-        return [index]
+        # Coerce before shifting: rounding a fractional subscript can change across zero.
+        index = (
+            cast(expression, DType.BIGINT)
+            if integral_decimal and not expression.is_int
+            else expression
+        )
+        return [simplify(index + offset)]
 
     return expressions
 

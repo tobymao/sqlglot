@@ -180,6 +180,7 @@ def _json_cast_sql(self: ClickHouseGenerator, expression: exp.JSONCast) -> str:
 
 
 class ClickHouseGenerator(generator.Generator):
+    REQUIRES_INTEGER_ARRAY_INDEX = True
     BYTE_STRING_FUNCTION = "unhex"
     SELECT_KINDS = ()
     TRY_SUPPORTED = False

@@ -558,6 +558,8 @@ class Generator:
     # Whether any(f(x) for x in array) can be implemented by this dialect
     CAN_IMPLEMENT_ARRAY_ANY = False
 
+    REQUIRES_INTEGER_ARRAY_INDEX = False
+
     # Whether the function TO_NUMBER is supported
     SUPPORTS_TO_NUMBER = True
 
@@ -3906,13 +3908,25 @@ class Generator:
     def bracket_offset_expressions(
         self, expression: exp.Bracket, index_offset: int | None = None
     ) -> list[exp.Expr]:
+        indexes = expression.expressions
         if expression.args.get("json_access"):
-            return expression.expressions
+            return indexes
+
+        offset = (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset
+        if (
+            self.REQUIRES_INTEGER_ARRAY_INDEX
+            and not offset
+            and len(indexes) == 1
+            and expression.this.is_type(exp.DType.ARRAY)
+        ):
+            index = indexes[0]
+            if index.type and index.type.is_integral_decimal and not index.is_int:
+                return [exp.cast(index, exp.DType.BIGINT)]
 
         return apply_index_offset(
             expression.this,
-            expression.expressions,
-            (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
+            indexes,
+            offset,
             dialect=self.dialect,
         )
 

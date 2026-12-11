@@ -137,8 +137,14 @@ SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS ((x.
 SELECT a, b, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (2);
 SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY x.a, ROLLUP (x.b);
 
-SELECT a, SUM(b) AS s FROM x GROUP BY (1);
-SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY (x.a);
+# execute: false
+SELECT COUNT(*) AS n FROM x GROUP BY (1);
+SELECT COUNT(*) AS n FROM x AS x GROUP BY (1);
+
+# execute: false
+# dialect: clickhouse
+SELECT a, COUNT(*) AS n FROM x GROUP BY (a, 0);
+SELECT x.a AS a, COUNT(*) AS n FROM x AS x GROUP BY (x.a, 0);
 
 # execute: false
 SELECT a, SUM(b) AS s FROM x GROUP BY ROLLUP (a + 1);

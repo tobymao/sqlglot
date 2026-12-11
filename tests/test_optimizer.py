@@ -2124,6 +2124,10 @@ class TestOptimizer(unittest.TestCase):
                 "SELECT t.*, t.a AS k FROM t ORDER BY 2",
                 "SELECT t.*, t.a AS k FROM t AS t ORDER BY 2",
             ),
+            (
+                "SELECT t.* FROM t GROUP BY t.a, ROLLUP (2)",
+                "SELECT t.* FROM t AS t GROUP BY t.a, ROLLUP (2)",
+            ),
         ):
             with self.subTest(sql):
                 self.assertEqual(

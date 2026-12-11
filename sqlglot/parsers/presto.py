@@ -254,17 +254,17 @@ class PrestoParser(parser.Parser):
 
         if (
             isinstance(amount, exp.Neg)
-            and amount.this.is_string
+            and (literal := amount.this).is_string
             and not isinstance(interval.args.get("unit"), exp.IntervalSpan)
-            and INTERVAL_DECIMAL_RE.fullmatch(amount.this.name)
+            and INTERVAL_DECIMAL_RE.fullmatch(literal.name)
         ):
             # Presto and Trino apply a sign that precedes a quoted amount to the number, so fold it
             # into the amount. MySQL negates the number itself, which rounds differently, so the
             # fold must not live in the base parser. A padded or compound amount stays a negation.
-            value = amount.this.name.lstrip("+")
-            interval.set(
-                "this",
-                exp.Literal.string(value[1:] if value.startswith("-") else f"-{value}"),
-            )
+            value = literal.name.lstrip("+")
+            literal.set("this", value[1:] if value.startswith("-") else f"-{value}")
+            if amount.comments:
+                literal.add_comments(amount.pop_comments(), prepend=True)
+            interval.set("this", literal)
 
         return interval

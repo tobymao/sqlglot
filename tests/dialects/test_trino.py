@@ -95,6 +95,12 @@ class TestTrino(Validator):
             "INTERVAL -'+6' DAY",
             write={"trino": "INTERVAL '-6' DAY"},
         )
+        interval = self.validate_identity(
+            "INTERVAL -'6' /* sqlglot.meta interval_audited */ DAY",
+            "INTERVAL '-6' /* sqlglot.meta interval_audited */ DAY",
+        )
+        self.assertIs(interval.this.meta.get("interval_audited"), True)
+
         # A sign before a non-decimal or padded amount is left as a negation
         for sql in (
             "INTERVAL -'NaN' DAY",

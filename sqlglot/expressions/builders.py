@@ -1239,12 +1239,39 @@ def apply_index_offset(
         return list(expressions)
 
     index = expressions[0].unnest()
+    if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return list(expressions)
+
     integer_literal = index.is_int
     if (
-        (not offset and integer_literal)
-        or isinstance(index, Slice)
-        or index.is_string
-        or index.is_type(*DataType.TEXT_TYPES)
+        index.type is None
+        and not integer_literal
+        and not isinstance(index, Column)
+        and (not positional or requires_integer_index)
+    ):
+        from sqlglot.optimizer.annotate_types import annotate_types
+
+        index = annotate_types(index.copy(), dialect=dialect, overwrite_types=False)
+
+    index_type = index.type
+    decimal_index = (
+        not integer_literal
+        and index_type
+        and (
+            index_type.is_integral_decimal
+            or (
+                cast_rounded_index
+                and (index_type.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
+            )
+        )
+    )
+    if not decimal_index and not (
+        offset
+        and (
+            positional
+            or integer_literal
+            or (index_type and index_type.is_type(*DataType.INTEGER_TYPES))
+        )
     ):
         return list(expressions)
 
@@ -1275,24 +1302,9 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    index_type = index.type
-    if (not positional or requires_integer_index) and index_type is None and not integer_literal:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        index_type = annotate_types(index.copy(), dialect=dialect, overwrite_types=False).type
-
-    if (
-        not integer_literal
-        and index_type
-        and (
-            index_type.is_integral_decimal
-            or (
-                cast_rounded_index
-                and (index_type.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
-            )
-        )
-        and (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY))
-    ):
+    if decimal_index:
+        if not (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY)):
+            return list(expressions)
         # Round before shifting the index, since rounding across zero changes the position.
         value = integer_literal_value(index)
         if value is not None:
@@ -1301,12 +1313,8 @@ def apply_index_offset(
             index = cast_rounded_index(index)
         else:
             index = cast(index, DType.BIGINT)
-    elif not offset or (
-        not positional
-        and not (
-            (integer_literal or (index_type and index_type.is_type(*DataType.INTEGER_TYPES)))
-            and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
-        )
+    elif not positional and not (
+        _is_shiftable_container(this) or _is_shiftable_container(_literal_type(this))
     ):
         return list(expressions)
 

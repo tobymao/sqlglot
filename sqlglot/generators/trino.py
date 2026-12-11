@@ -13,6 +13,7 @@ from sqlglot.generators.presto import PrestoGenerator, amend_exploded_column_tab
 
 
 class TrinoGenerator(PrestoGenerator):
+    REQUIRES_INTEGER_ARRAY_INDEX = True
     SUPPORTS_EXECUTE_IMMEDIATE = True
     SUPPORTS_TEMPORAL_PRECISION = True
     SUPPORTS_LEFT_JOIN_UNNEST = True

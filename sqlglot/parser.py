@@ -945,6 +945,8 @@ class Parser:
 
     COLON_PLACEHOLDER_TOKENS: t.ClassVar = ID_VAR_TOKENS
 
+    ROUNDS_NUMERIC_ARRAY_INDEX = False
+
     ARRAY_CONSTRUCTORS: t.ClassVar = {
         "ARRAY": exp.Array,
         "LIST": exp.List,
@@ -8765,6 +8767,8 @@ class Parser:
             bracket = exp.Bracket(this=this, expressions=expressions)
             if self.dialect.INDEX_OFFSET:
                 bracket.set("source_offset", self.dialect.INDEX_OFFSET)
+                if self.ROUNDS_NUMERIC_ARRAY_INDEX:
+                    bracket.set("round_index", True)
             this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)

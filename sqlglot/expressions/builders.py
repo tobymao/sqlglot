@@ -1218,6 +1218,7 @@ def apply_index_offset(
     *,
     positional: bool = False,
     requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[Expr]: ...
 
 
@@ -1229,6 +1230,7 @@ def apply_index_offset(
     *,
     positional: bool = False,
     requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[E] | list[Expr]:
     if not offset and not requires_integer_index:
         return expressions if isinstance(expressions, list) else list(expressions)
@@ -1275,12 +1277,23 @@ def apply_index_offset(
     if (
         not index.is_int
         and index.type
-        and index.type.is_integral_decimal
+        and (
+            index.type.is_integral_decimal
+            or (
+                cast_rounded_index
+                and (index.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
+            )
+        )
         and (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY))
     ):
         # Round before shifting the index, since rounding across zero changes the position.
         value = integer_literal_value(index)
-        index = Literal.number(value) if value is not None else cast(index, DType.BIGINT)
+        if value is not None:
+            index = Literal.number(value)
+        elif cast_rounded_index:
+            index = cast_rounded_index(index)
+        else:
+            index = cast(index, DType.BIGINT)
     elif not offset or (
         not positional
         and not (

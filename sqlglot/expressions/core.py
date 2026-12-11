@@ -1985,6 +1985,7 @@ class Bracket(Expression, Condition):
         "this": True,
         "expressions": True,
         "offset": False,
+        "round_index": False,  # Numeric array subscripts round to the nearest integer.
         "source_offset": False,  # Array base of an unadjusted subscript in the source dialect.
         "safe": False,
         "returns_list_for_maps": False,

@@ -300,8 +300,8 @@ SELECT q.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY DISTIN
 
 --------------------------------------
 -- qualify expands GROUP BY ordinals nested in GROUPING SETS / CUBE / ROLLUP, so the
--- projections they named can be pruned. An ordinal qualify keeps, such as one naming a
--- constant, still references a projection positionally, so pruning must not shift it
+-- projections they named can be pruned. An ordinal qualify keeps, such as one in parentheses
+-- or naming a constant, still references a projection positionally, so pruning must not shift it
 --------------------------------------
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS (1, 2)) t;
 SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS (x.a, x.b)) AS t;
@@ -319,7 +319,7 @@ SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS ((1
 SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS ((x.a), (x.b))) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY (1), (2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY (x.a), (x.b)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY (1), (2)) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, 2 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1, 2)) t;
 SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a, 2)) AS t;

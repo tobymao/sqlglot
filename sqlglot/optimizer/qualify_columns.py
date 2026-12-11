@@ -661,12 +661,18 @@ def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     if not group:
         return
 
-    # A position names a projection whether it's listed directly or inside ROLLUP, CUBE,
-    # GROUPING SETS or parentheses, e.g. ROLLUP (1), but not inside another expression, e.g.
-    # ROLLUP (1 + 0)
+    # A position names a projection whether it's listed directly or inside ROLLUP, CUBE or
+    # GROUPING SETS, e.g. ROLLUP (1), but not inside another expression, e.g. ROLLUP (1 + 0).
+    # Directly under GROUP BY, parentheses and tuples are left alone: Hive reads (1) as a
+    # constant, and ClickHouse reads the 0 in (a, 0) as a tuple element
     positions = [
         node
-        for node in group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS))
+        for node in group.walk(
+            prune=lambda node: (
+                not isinstance(node, GROUPING_CONTAINERS)
+                or (isinstance(node, (exp.Paren, exp.Tuple)) and node.parent is group)
+            )
+        )
         if isinstance(node, exp.Literal) and node.is_int
     ]
     for position, expanded in zip(
@@ -788,12 +794,12 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
-            select = _select_by_pos(expression, node)
-
             # An unexpanded star before the position hides how many columns precede it
             if any(s.is_star for s in expression.selects[: int(node.this) - 1]):
                 new_nodes.append(node)
                 continue
+
+            select = _select_by_pos(expression, node)
 
             if alias_names is not None:
                 new_nodes.append(

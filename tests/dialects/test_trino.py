@@ -48,6 +48,18 @@ class TestTrino(Validator):
                 for target, expected in targets.items():
                     self.assertEqual(bracket.sql(target), expected)
 
+        unknown_element = annotate_types(
+            parse_one(
+                "SELECT COALESCE(CONCAT(ARRAY[1], MAX_BY(ARRAY[2], 1), ARRAY[3]), ARRAY[0])[1]",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(
+            unknown_element.sql("spark"),
+            "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
+        )
+
     def test_hash_inputs(self):
         self.validate_all(
             "SELECT LOWER(TO_HEX(MD5(CAST(name AS VARBINARY)))) FROM t",
@@ -78,10 +90,17 @@ class TestTrino(Validator):
             ),
             dialect="trino",
         )
-        self.assertEqual(char_cast.this.type, exp.DataType.build("CHAR"))
+        self.assertEqual(char_cast.this.type, exp.DataType.build("CHAR(2)"))
         self.assertEqual(
             char_cast.sql("snowflake"),
             "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INT)",
+        )
+
+        self.assertEqual(
+            optimize(
+                self.parse_one("SELECT CAST(CONCAT(CHAR 'a', CHAR 'b') AS CHAR)"), dialect="trino"
+            ).sql("trino"),
+            "SELECT CAST(CONCAT(CAST('a' AS CHAR), CAST('b' AS CHAR)) AS CHAR) AS \"_col_0\"",
         )
 
         untyped_cast = annotate_types(

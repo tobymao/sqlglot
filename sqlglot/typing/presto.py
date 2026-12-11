@@ -66,14 +66,16 @@ def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
                     expression,
                     coerce_element_types(self, left.type or exp.DType.UNKNOWN, element_type(right)),
                 )
-        if all(arg.is_type(exp.DType.ARRAY) for arg in args):
-            return annotate_array_args(self, expression, args)
-        return self._set_type(expression, exp.DType.UNKNOWN)
+        # Every overload with an array argument returns an array, even if an element is unknown
+        return annotate_array_args(self, expression, args)
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
         return self._set_type(expression, exp.DType.VARBINARY)
-    # Only the two-argument CHAR overload returns CHAR, the variadic one returns VARCHAR
+    # Only the two-argument CHAR overload returns CHAR(x + y), the variadic one returns VARCHAR
     if len(args) == 2 and all(arg.is_type(exp.DType.CHAR) for arg in args):
-        return self._set_type(expression, exp.DType.CHAR)
+        widths = [arg.type.find(exp.Literal) if arg.type else None for arg in args]
+        if all(w and w.is_int for w in widths):
+            width = sum(int(w.to_py()) for w in widths if w)
+            return self._set_type(expression, exp.DataType.build(f"CHAR({width})"))
     return self._set_type(expression, exp.DType.VARCHAR)
 
 

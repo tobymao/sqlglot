@@ -247,6 +247,12 @@ def merge_derived_tables(
     return expression
 
 
+def _is_numeric_literal(expression: exp.Expr) -> bool:
+    while isinstance(expression, (exp.Paren, exp.Neg)):
+        expression = expression.this
+    return expression.is_number
+
+
 def _mergeable(
     outer_scope: Scope,
     inner_scope: Scope,
@@ -483,7 +489,7 @@ def _mergeable(
     for s in inner_select.selects:
         name = s.alias_or_name
         projections[name] = s
-        if s.unalias().is_number:
+        if _is_numeric_literal(s.unalias()):
             number_literal_aliases.add(name)
         has_column = False
         for node in s.walk():
@@ -706,7 +712,7 @@ def _merge_expressions(outer_scope: Scope, inner_scope: Scope, alias: str) -> No
 
         expression = expression.unalias()
 
-        is_number = expression.is_number
+        is_number = _is_numeric_literal(expression)
         last = len(columns_to_replace) - 1
 
         group_ordinal = None

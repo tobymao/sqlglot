@@ -5,7 +5,7 @@ from __future__ import annotations
 import typing as t
 from enum import auto
 
-from sqlglot.helper import AutoName
+from sqlglot.helper import AutoName, to_int
 from sqlglot.errors import ErrorLevel, ParseError
 from sqlglot.expressions.core import (
     Expr,
@@ -419,6 +419,14 @@ class DataType(Expression):
             if udt:
                 return cls(this=DType.USERDEFINED, kind=dtype, **kwargs)
             raise
+
+    @property
+    def is_integral_decimal(self) -> bool:
+        """Whether this is a parameterized DECIMAL or BIGDECIMAL with zero scale."""
+        params = self.expressions
+        return self.is_type(DType.DECIMAL, DType.BIGDECIMAL) and (
+            len(params) == 1 or (len(params) == 2 and to_int(params[1].name, max_digits=1) == 0)
+        )
 
     def is_type(self, *dtypes: DATA_TYPE, check_nullable: bool = False) -> bool:
         """

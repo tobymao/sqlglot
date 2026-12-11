@@ -558,6 +558,8 @@ class Generator:
     # Whether any(f(x) for x in array) can be implemented by this dialect
     CAN_IMPLEMENT_ARRAY_ANY = False
 
+    REQUIRES_INTEGER_ARRAY_INDEX = False
+
     # Whether the function TO_NUMBER is supported
     SUPPORTS_TO_NUMBER = True
 
@@ -3903,6 +3905,11 @@ class Generator:
         )
         return f"{this} BETWEEN{flag} {low} AND {high}"
 
+    def _cast_rounded_index(self, index: exp.Expr) -> exp.Expr:
+        if not self.CAST_TO_INT_ROUNDS:
+            index = exp.Round(this=index.copy())
+        return exp.cast(index, exp.DType.BIGINT)
+
     def bracket_offset_expressions(
         self, expression: exp.Bracket, index_offset: int | None = None
     ) -> list[exp.Expr]:
@@ -3914,6 +3921,10 @@ class Generator:
             expression.expressions,
             (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
             positional=expression.args.get("offset") is not None,
+            requires_integer_index=self.REQUIRES_INTEGER_ARRAY_INDEX,
+            cast_rounded_index=self._cast_rounded_index
+            if expression.args.get("round_index")
+            else None,
         )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:

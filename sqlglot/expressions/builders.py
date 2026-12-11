@@ -37,6 +37,7 @@ from sqlglot.expressions.core import (
     logger,
     SAFE_IDENTIFIER_RE,
     maybe_parse,
+    integer_literal_value,
     maybe_copy,
     to_identifier,
     convert,
@@ -1216,6 +1217,8 @@ def apply_index_offset(
     dialect: DialectType = None,
     *,
     positional: bool = False,
+    requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[Expr]: ...
 
 
@@ -1226,15 +1229,54 @@ def apply_index_offset(
     dialect: DialectType = None,
     *,
     positional: bool = False,
+    requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[E] | list[Expr]:
-    if not offset and isinstance(expressions, list):
-        return expressions
+    if not offset and not requires_integer_index:
+        return expressions if isinstance(expressions, list) else list(expressions)
 
-    if not offset or len(expressions) != 1:
+    if len(expressions) != 1:
         return list(expressions)
 
     index = expressions[0].unnest()
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return list(expressions)
+
+    integer_literal = index.is_int
+    if (
+        index.type is None
+        and not integer_literal
+        and not isinstance(index, Column)
+        and (not positional or requires_integer_index)
+    ):
+        from sqlglot.optimizer.annotate_types import annotate_types
+
+        subscript = expressions[0].copy()
+        index = annotate_types(subscript.unnest(), dialect=dialect, overwrite_types=False)
+        if offset:
+            # An unshifted map key can still need operand types for dialect-specific SQL.
+            expressions = [subscript]
+
+    index_type = index.type
+    decimal_index = (
+        not integer_literal
+        and index_type
+        and (
+            index_type.is_integral_decimal
+            or (
+                cast_rounded_index
+                and (index_type.is_type(DType.DECIMAL, DType.BIGDECIMAL) or index.is_number)
+            )
+        )
+    )
+    if not decimal_index and not (
+        offset
+        and (
+            positional
+            or integer_literal
+            or (index_type and index_type.is_type(*DataType.INTEGER_TYPES))
+        )
+    ):
         return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
@@ -1264,25 +1306,29 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    if not positional and index.type is None and not index.is_int:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        annotate_types(index, dialect=dialect, overwrite_types=False)
-
-    if not positional and not (
-        (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
-        and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
+    if decimal_index:
+        if not (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY)):
+            return list(expressions)
+        # Round before shifting the index, since rounding across zero changes the position.
+        value = integer_literal_value(index)
+        if value is not None:
+            index = Literal.number(value)
+        elif cast_rounded_index:
+            index = cast_rounded_index(index)
+        else:
+            index = cast(index, DType.BIGINT)
+    elif not positional and not (
+        _is_shiftable_container(this) or _is_shiftable_container(_literal_type(this))
     ):
         return list(expressions)
 
-    logger.info("Applying array index offset (%s)", offset)
-    adjusted: list[Expr] = [
-        Literal.number(index.to_py() + offset)
-        if index.is_int
-        else index + offset
-        if offset > 0
-        else index - abs(offset)
-    ]
+    if offset:
+        logger.info("Applying array index offset (%s)", offset)
+        if index.is_int:
+            index = Literal.number(index.to_py() + offset)
+        else:
+            index = index + offset if offset > 0 else index - abs(offset)
+    adjusted: list[Expr] = [index]
     return adjusted
 
 

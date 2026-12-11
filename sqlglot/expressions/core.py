@@ -1985,6 +1985,7 @@ class Bracket(Expression, Condition):
         "this": True,
         "expressions": True,
         "offset": False,
+        "round_index": False,  # Numeric array subscripts round to the nearest integer.
         "source_offset": False,  # Array base of an unadjusted subscript in the source dialect.
         "safe": False,
         "returns_list_for_maps": False,
@@ -2323,6 +2324,19 @@ class Neg(Unary):
         if self.is_number:
             return self.this.to_py() * -1
         return super().to_py()
+
+
+def integer_literal_value(expression: Expr | None) -> int | None:
+    """Return the value of a possibly parenthesized, signed integer literal."""
+    negative = False
+    while isinstance(expression, (Paren, Pos, Neg)):
+        if isinstance(expression, Neg):
+            negative = not negative
+        expression = expression.this
+    if isinstance(expression, Literal) and expression.is_int:
+        value = int(expression.to_py())
+        return -value if negative else value
+    return None
 
 
 class AtIndex(Expression):

@@ -149,6 +149,18 @@ SELECT 2 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
 SELECT 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
 
 # execute: false
+SELECT ((2)) AS c, SUM(b) AS s FROM x GROUP BY 1;
+SELECT ((2)) AS c, SUM(x.b) AS s FROM x AS x GROUP BY 1;
+
+# execute: false
+SELECT a + ? AS k, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (1);
+SELECT x.a + ? AS k, SUM(x.b) AS s FROM x AS x GROUP BY 1, ROLLUP (1);
+
+# execute: false
+SELECT (a, b) AS r, COUNT(*) AS n FROM x GROUP BY 1, ROLLUP (1);
+SELECT (x.a, x.b) AS r, COUNT(*) AS n FROM x AS x GROUP BY (x.a, x.b), ROLLUP (1);
+
+# execute: false
 # dialect: oracle
 SELECT t."col" FROM tbl t;
 SELECT T."col" AS "col" FROM TBL T;

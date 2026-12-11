@@ -672,8 +672,13 @@ def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     for position, expanded in zip(
         positions, _expand_positional_references(scope, positions, dialect)
     ):
-        if expanded is not position:
-            position.replace(expanded)
+        # Nested in a grouping construct, a tuple is a composite key, e.g. ROLLUP ((a, b)) rolls
+        # a and b up together, so its total row holds (NULL, NULL) instead of NULL
+        if expanded is position or (
+            position.parent is not group and isinstance(expanded.unnest(), exp.Tuple)
+        ):
+            continue
+        position.replace(expanded)
 
     expression.set("group", group)
 
@@ -785,6 +790,11 @@ def _expand_positional_references(
         if node.is_int and isinstance(node, exp.Literal):
             select = _select_by_pos(expression, node)
 
+            # An unexpanded star before the position hides how many columns precede it
+            if any(s.is_star for s in expression.selects[: int(node.this) - 1]):
+                new_nodes.append(node)
+                continue
+
             if alias_names is not None:
                 new_nodes.append(
                     exp.column(select.args["alias"].copy()) if select.alias in alias_names else node
@@ -810,10 +820,11 @@ def _expand_positional_references(
                 else:
                     ambiguous = False
 
+                # A copied placeholder would need its value bound twice
                 if (
-                    isinstance(select_expr, exp.CONSTANTS)
-                    or select_expr.is_number
-                    or select_expr.find(exp.Explode, exp.Unnest)
+                    isinstance(select_expr.unnest(), exp.CONSTANTS)
+                    or select_expr.unnest().is_number
+                    or select_expr.find(exp.Explode, exp.Unnest, exp.Placeholder)
                     or ambiguous
                 ):
                     new_nodes.append(node)

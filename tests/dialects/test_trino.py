@@ -48,29 +48,37 @@ class TestTrino(Validator):
                 for target, expected in targets.items():
                     self.assertEqual(bracket.sql(target), expected)
 
-        unknown_element = annotate_types(
-            parse_one(
+        # CONCAT keeps the dimensions of its deepest array argument, and a COALESCE fallback
+        # supplies the element type that CONCAT leaves unknown
+        for source, expected in (
+            (
                 "SELECT COALESCE(CONCAT(ARRAY[1], MAX_BY(ARRAY[2], 1), ARRAY[3]), ARRAY[0])[1]",
-                read="trino",
+                "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
             ),
-            dialect="trino",
-        )
-        self.assertEqual(
-            unknown_element.sql("spark"),
-            "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
-        )
-
-        unknown_nested = annotate_types(
-            parse_one(
+            (
                 "SELECT COALESCE(CONCAT(ARRAY[ARRAY[1, 2]], MAX_BY(ARRAY[ARRAY[3]], 1)), ARRAY[ARRAY[0]])[1][1]",
-                read="trino",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
             ),
-            dialect="trino",
-        )
-        self.assertEqual(
-            unknown_nested.sql("spark"),
-            "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
-        )
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])], MAX_BY(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[30, 40]])], 1)), ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[0, 0]])])[1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))), MAX_BY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(30, 40)))), 1)), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(0, 0)))))[0]['a'][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[CAST(ROW(ARRAY[10, 20]) AS ROW(a ARRAY(INT)))], MAX_BY(ARRAY[CAST(ROW(ARRAY[30, 40]) AS ROW(a ARRAY(INT)))], 1)), ARRAY[CAST(ROW(ARRAY[0, 0]) AS ROW(a ARRAY(INT)))])[1].a[1]",
+                "SELECT COALESCE(CONCAT(ARRAY(CAST(STRUCT(ARRAY(10, 20)) AS STRUCT<a: ARRAY<INT>>)), MAX_BY(ARRAY(CAST(STRUCT(ARRAY(30, 40)) AS STRUCT<a: ARRAY<INT>>)), 1)), ARRAY(CAST(STRUCT(ARRAY(0, 0)) AS STRUCT<a: ARRAY<INT>>)))[0].a[0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])], ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(30 AS BIGINT), CAST(40 AS BIGINT)]])]), ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(0 AS BIGINT)]])])[1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(30 AS BIGINT), CAST(40 AS BIGINT)))))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(0 AS BIGINT))))))[0]['a'][0]",
+            ),
+            (
+                "WITH t AS (SELECT ARRAY[ARRAY[1, 2]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1], CONCAT(t.a, t.a || t.a)[1][1] FROM t",
+                "WITH t AS (SELECT ARRAY(ARRAY(1, 2)) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0], CONCAT(t.a, t.a || t.a)[0][0] FROM t",
+            ),
+        ):
+            with self.subTest(source=source):
+                query = annotate_types(parse_one(source, read="trino"), dialect="trino")
+                self.assertEqual(query.sql("spark"), expected)
 
     def test_hash_inputs(self):
         self.validate_all(

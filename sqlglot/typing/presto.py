@@ -49,34 +49,30 @@ def _array_depth(dtype: exp.DataType | exp.DType | None) -> int:
 def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
     args = expression.expressions
     if any(arg.is_type(exp.DType.ARRAY) for arg in args):
-        if any(arg.is_type(exp.DType.UNKNOWN) for arg in args):
-            # An unknown argument may be an element or an array, so only the dimensions of the
-            # deepest array argument are certain
+        depth = _array_depth(args[0].type) - _array_depth(args[1].type) if len(args) == 2 else 0
+        if abs(depth) == 1:
+            # The two-argument overloads append or prepend an element, which may be a shallower
+            # array
+            arr, elem = args if depth == 1 else args[::-1]
+            annotate_array_of(
+                self,
+                expression,
+                coerce_element_types(self, element_type(arr), elem.type or exp.DType.UNKNOWN),
+            )
+        else:
+            annotate_array_args(self, expression, args)
+
+        # An argument that isn't typed as an array, such as an unknown value, may hide dimensions,
+        # but the result has at least those of the deepest array argument
+        min_depth = max(_array_depth(arg.type) for arg in args)
+        if _array_depth(expression.type) < min_depth:
             element: exp.DataType | exp.DType = exp.DType.UNKNOWN
-            for _ in range(max(_array_depth(arg.type) for arg in args) - 1):
+            for _ in range(min_depth - 1):
                 element = exp.DataType(
                     this=exp.DType.ARRAY, expressions=[exp.DataType.build(element)], nested=True
                 )
-            return annotate_array_of(self, expression, element)
-        if len(args) == 2:
-            # The two-argument overloads append or prepend an element, which may be a shallower
-            # array
-            left, right = args
-            depth = _array_depth(left.type) - _array_depth(right.type)
-            if depth == 1:
-                return annotate_array_of(
-                    self,
-                    expression,
-                    coerce_element_types(self, element_type(left), right.type or exp.DType.UNKNOWN),
-                )
-            if depth == -1:
-                return annotate_array_of(
-                    self,
-                    expression,
-                    coerce_element_types(self, left.type or exp.DType.UNKNOWN, element_type(right)),
-                )
-        # Every overload with an array argument returns an array, even if an element is unknown
-        return annotate_array_args(self, expression, args)
+            annotate_array_of(self, expression, element)
+        return expression
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
         return self._set_type(expression, exp.DType.VARBINARY)
     # Only the two-argument CHAR overload returns CHAR(x + y), the variadic one returns VARCHAR

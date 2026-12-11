@@ -299,26 +299,30 @@ SELECT q.s FROM (SELECT a, SUM(b) AS s FROM x GROUP BY DISTINCT b, AUTO) AS q;
 SELECT q.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY DISTINCT x.b, AUTO) AS q;
 
 --------------------------------------
--- GROUP BY ordinals nested in GROUPING SETS / CUBE / ROLLUP reference projections
--- positionally, so pruning must not shift what they point at
+-- qualify expands GROUP BY ordinals nested in GROUPING SETS / CUBE / ROLLUP, so the
+-- projections they named can be pruned. An ordinal qualify keeps, such as one naming a
+-- constant, still references a projection positionally, so pruning must not shift it
 --------------------------------------
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS (1, 2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS (1, 2)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS (x.a, x.b)) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY CUBE (1, 2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY CUBE (1, 2)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY CUBE (x.a, x.b)) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY ROLLUP (1, 2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1, 2)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a, x.b)) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS (1, (1, 2))) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS (1, (1, 2))) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS (x.a, (x.a, x.b))) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS ((1), (2))) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS ((1), (2))) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS ((x.a), (x.b))) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY (1), (2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY (1), (2)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY (x.a), (x.b)) AS t;
+
+SELECT t.a, t.s FROM (SELECT a, 2 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1, 2)) t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a, 2)) AS t;
 
 # title: recursive cte column list is kept by qualify, so its columns can't be pruned
 WITH RECURSIVE t(c, d) AS (SELECT a, b FROM x) SELECT c FROM t;

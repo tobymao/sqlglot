@@ -6,7 +6,7 @@ import logging
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
 from sqlglot.helper import while_changing
-from sqlglot.optimizer.scope import find_all_in_scope
+from sqlglot.optimizer.scope import find_all_in_scope, walk_in_rewrite_scope
 from sqlglot.optimizer.simplify import Simplifier, flatten
 
 logger = logging.getLogger("sqlglot")
@@ -31,9 +31,12 @@ def normalize(expression: exp.Expr, dnf: bool = False, max_distance: int = 128) 
     """
     simplifier = Simplifier(annotate_new_expressions=False)
 
-    for node in tuple(expression.walk(prune=lambda e: isinstance(e, exp.Connector))):
+    for node in tuple(
+        walk_in_rewrite_scope(expression, prune=lambda e: isinstance(e, exp.Connector))
+    ):
         if isinstance(node, exp.Connector):
-            if normalized(node, dnf=dnf):
+            # Distribution rewrites the entire predicate and can duplicate its operands.
+            if normalized(node, dnf=dnf) or node.find(exp.MatchRecognize):
                 continue
             root = node is expression
             original = node.copy()

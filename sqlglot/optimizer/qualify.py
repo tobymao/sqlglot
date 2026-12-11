@@ -65,7 +65,7 @@ def qualify(
             But this flag is provided in case this step is performed at a later time.
         identify: If True, quote all identifiers, else only necessary ones.
         canonicalize_table_aliases: Whether to use canonical aliases (_0, _1, ...) for all sources
-            instead of preserving table names.
+            instead of preserving table names. Aliases used by pattern scopes are preserved.
         on_qualify: Callback after a table has been qualified.
         sql: Original SQL string for error highlighting. If not provided, errors will not include
             highlighting. Requires that the expression has position metadata from parsing.

@@ -1970,3 +1970,186 @@ SELECT unp AS unp FROM (SELECT 7 AS unp, 1 AS a, 2 AS b) AS _0 UNPIVOT(v FOR k I
 # execute: false
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
 SELECT ARRAY_AGG(piv) AS arr FROM unknown_table AS u PIVOT(SUM(u.v) FOR u.k IN (82 AS a)) AS piv;
+
+# title: MATCH_RECOGNIZE output columns in Snowflake
+# dialect: snowflake
+# execute: false
+SELECT a, total, * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT M.A AS A, M.TOTAL AS TOTAL, M.A AS A, M.TOTAL AS TOTAL FROM X AS X MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) M;
+
+# title: MATCH_RECOGNIZE output columns in Trino, clause without an alias
+# dialect: trino
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) WHERE total > 0;
+SELECT _0.a AS a, _0.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0 WHERE _0.total > 0;
+
+# title: MATCH_RECOGNIZE output columns in Databricks
+# dialect: databricks
+# execute: false
+SELECT m.*, a FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m ORDER BY total;
+SELECT m.a AS a, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m ORDER BY m.total;
+
+# title: MATCH_RECOGNIZE output columns in BigQuery, measure alias left as written
+# dialect: bigquery
+# execute: false
+SELECT *, total FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.a AS a, m.total AS total, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS ToTaL PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: MATCH_RECOGNIZE output columns in DuckDB
+# dialect: duckdb
+# execute: false
+SELECT a, total, * FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.a AS a, m.total AS total, m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Snowflake ALL ROWS PER MATCH outputs the input columns first, whatever the keys are
+# dialect: snowflake
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b + 1 ORDER BY a MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT M.A AS A, M.B AS B, M.TOTAL AS TOTAL FROM X AS X MATCH_RECOGNIZE (PARTITION BY b + 1 ORDER BY a MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) M;
+
+# title: Databricks ALL ROWS PER MATCH outputs the partition and order columns first
+# dialect: databricks
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.b AS b, m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Trino ALL ROWS PER MATCH outputs the measures before the rest of the input columns
+# dialect: trino
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.b AS b, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITION BY b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Databricks ALL ROWS PER MATCH does not move an ORDER BY expression to the front
+# dialect: databricks
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.b AS b, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Databricks star is kept when a column is both a partition and an order key
+# dialect: databricks
+# execute: false
+SELECT *, m.total FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY a, b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT *, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY a, b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Trino star is kept when a column is both a partition and an order key
+# dialect: trino
+# execute: false
+SELECT *, m.total FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY a, b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT *, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY a, b MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: BigQuery star is kept for a computed partition key
+# dialect: bigquery
+# execute: false
+SELECT a, total, m.* FROM x MATCH_RECOGNIZE (PARTITION BY a, a + 1 ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.a AS a, m.total AS total, m.* FROM x AS x MATCH_RECOGNIZE (PARTITION BY a, a + 1 ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: Snowflake star is kept for a qualified partition key
+# dialect: snowflake
+# execute: false
+SELECT *, total FROM x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT *, M.TOTAL AS TOTAL FROM X AS X MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) M;
+
+# title: Snowflake alias list names the output of a qualified partition key
+# dialect: snowflake
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m(bucket, dollars);
+SELECT M.BUCKET AS BUCKET, M.DOLLARS AS DOLLARS FROM X AS X MATCH_RECOGNIZE (PARTITION BY x.a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) M(BUCKET, DOLLARS);
+
+# title: Snowflake partial alias list over ALL ROWS PER MATCH with an unknown input width
+# dialect: snowflake
+# execute: false
+# schema: {}
+SELECT m.*, first_col, n FROM t MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(first_col);
+SELECT M.*, M.FIRST_COL AS FIRST_COL, M.N AS N FROM T AS T MATCH_RECOGNIZE (ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) M(FIRST_COL);
+
+# title: Trino alias list names every MATCH_RECOGNIZE output without a schema
+# dialect: trino
+# execute: false
+# schema: {}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) AS m(pk, ord, dollars, val);
+SELECT m.pk AS pk, m.ord AS ord, m.dollars AS dollars, m.val AS val FROM t AS t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) m(pk, ord, dollars, val);
+
+# title: Trino MATCH_RECOGNIZE output aliases over a JOIN USING input
+# dialect: trino
+# execute: false
+SELECT m.* FROM (x JOIN y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m(pk, sv, nrows, sw);
+SELECT m.pk AS pk, m.sv AS sv, m.nrows AS nrows, m.sw AS sw FROM (x AS x JOIN y AS y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ORDER BY a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m(pk, sv, nrows, sw);
+
+# title: DuckDB ALL ROWS PER MATCH outputs the partition columns, the measures and the rest of the input
+# dialect: duckdb
+# execute: false
+SELECT * FROM x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) AS m;
+SELECT m.b AS b, m.total AS total, m.a AS a FROM x AS x MATCH_RECOGNIZE (PARTITION BY b ORDER BY a + 1 MEASURES SUM(b) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS b > 0) m;
+
+# title: DuckDB MATCH_RECOGNIZE after a join reads the joined relations
+# dialect: duckdb
+# execute: false
+SELECT * FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES SUM(c) AS total PATTERN (p+) DEFINE p AS c > 0) AS m;
+SELECT m.a AS a, m.total AS total FROM x AS x JOIN y AS y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY a ORDER BY c MEASURES SUM(c) AS total PATTERN (p+) DEFINE p AS c > 0) m;
+
+# title: Join after a MATCH_RECOGNIZE
+# dialect: trino
+# execute: false
+SELECT a, total, c FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m JOIN y ON m.a = y.b;
+SELECT m.a AS a, m.total AS total, y.c AS c FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m JOIN y AS y ON m.a = y.b;
+
+# title: MATCH_RECOGNIZE on the right side of a join
+# dialect: trino
+# execute: false
+SELECT c, total FROM y JOIN x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m ON m.a = y.b;
+SELECT y.c AS c, m.total AS total FROM y AS y JOIN x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m ON m.a = y.b;
+
+# title: Parenthesized MATCH_RECOGNIZE with a join
+# dialect: trino
+# execute: false
+SELECT a, total, c FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m JOIN y ON m.a = y.b);
+SELECT m.a AS a, m.total AS total, y.c AS c FROM (x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m JOIN y AS y ON m.a = y.b);
+
+# title: Subquery in MATCH_RECOGNIZE is qualified
+# dialect: trino
+# execute: false
+SELECT a, total FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > (SELECT MAX(c) FROM y)) AS m;
+SELECT m.a AS a, m.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > (SELECT MAX(y.c) AS _col_0 FROM y AS y)) m;
+
+# title: Databricks input name after a MATCH_RECOGNIZE without an alias
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a FROM x) SELECT t.a AS selected_a, t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE);
+WITH t AS (SELECT x.a AS a FROM x AS x) SELECT t.a AS selected_a, t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE);
+
+# title: Databricks input star after an ALL ROWS PER MATCH MATCH_RECOGNIZE without an alias
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT c AS z, b AS seq, b AS k, c AS v FROM y) SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE);
+WITH t AS (SELECT y.c AS z, y.b AS seq, y.b AS k, y.c AS v FROM y AS y) SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE);
+
+# title: Databricks column read from a query that selects the input star of a MATCH_RECOGNIZE
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a FROM x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT a FROM q;
+WITH t AS (SELECT x.a AS a FROM x AS x), q AS (SELECT t.* FROM t MATCH_RECOGNIZE (PARTITION BY a ORDER BY a MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) SELECT q.a AS a FROM q AS q;
+
+# title: Databricks ALL ROWS PER MATCH star is kept over joined inputs that share column names
+# dialect: databricks
+# execute: false
+SELECT * FROM x JOIN y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY x.b ORDER BY x.a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m;
+SELECT * FROM x AS x JOIN y AS y ON x.b = y.b MATCH_RECOGNIZE (PARTITION BY x.b ORDER BY x.a MEASURES COUNT(*) AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m;
+
+# title: MATCH_RECOGNIZE in an aliased join construct
+# dialect: trino
+# execute: false
+SELECT * FROM (x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) AS m JOIN y ON m.a = y.b) AS j;
+SELECT j.a AS a, j.total AS total, j.b AS b, j.c AS c FROM (SELECT m.a AS a, m.total AS total, y.b AS b, y.c AS c FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) m JOIN y AS y ON m.a = y.b) AS j;
+
+# title: MATCH_RECOGNIZE without an alias in nested parentheses with an alias
+# dialect: trino
+# execute: false
+SELECT * FROM ((x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0))) AS j;
+SELECT j.a AS a, j.total AS total FROM (SELECT _0.a AS a, _0.total AS total FROM x AS x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (p+) DEFINE p AS b > 0) _0) AS j;
+
+# title: ALL ROWS PER MATCH star is kept when the input columns are unknown
+# dialect: trino
+# execute: false
+# schema: {}
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) AS m;
+SELECT * FROM t AS t MATCH_RECOGNIZE (PARTITION BY k ORDER BY seq MEASURES SUM(v) AS total ALL ROWS PER MATCH PATTERN (p+) DEFINE p AS v > 0) m;

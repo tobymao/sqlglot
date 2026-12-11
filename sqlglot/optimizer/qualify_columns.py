@@ -18,6 +18,7 @@ from sqlglot.optimizer.scope import (
     find_all_in_scope,
     find_in_scope,
     traverse_scope,
+    walk_in_rewrite_scope,
     walk_in_scope,
 )
 from sqlglot.optimizer.simplify import simplify_parens
@@ -161,7 +162,8 @@ def validate_qualify_columns(expression: E, sql: str | None = None) -> E:
     all_unqualified_columns = []
     for scope in traverse_scope(expression):
         if isinstance(scope.expression, exp.Select):
-            unqualified_columns = scope.unqualified_columns
+            # The output of a MATCH_RECOGNIZE without an alias has no name to be qualified with
+            unqualified_columns = [] if scope.implicit_sources else scope.unqualified_columns
 
             if scope.external_columns and not scope.is_correlated_subquery and not scope.pivots:
                 column = scope.external_columns[0]
@@ -234,6 +236,11 @@ def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
 
 
 def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], list[str]]:
+    # A MATCH_RECOGNIZE reads the merged key of a USING join in its input, e.g.
+    # (x JOIN y USING (b)) MATCH_RECOGNIZE (PARTITION BY b ...), so that join is kept
+    if scope.is_match_recognize:
+        return {}, []
+
     columns = {}
 
     def _update_source_columns(source_name: str) -> None:
@@ -242,7 +249,7 @@ def _expand_using(scope: Scope, resolver: Resolver) -> tuple[dict[str, t.Any], l
                 columns[column_name] = source_name
 
     joins = list(scope.find_all(exp.Join))
-    if not joins:
+    if not joins or scope.implicit_sources:
         return {}, []
 
     names = {join.alias_or_name for join in joins}
@@ -670,7 +677,7 @@ def _expand_order_by_and_distinct_on(
 ) -> None:
     expression = scope.expression
 
-    if not isinstance(expression, exp.Selectable):
+    if not isinstance(expression, exp.Selectable) or scope.is_match_recognize:
         return
 
     alias_names = {name for name, count in Counter(expression.named_selects).items() if count == 1}
@@ -868,6 +875,14 @@ def _convert_columns_to_dots(
     """
     converted = False
     scope_sources = scope.selected_sources
+    # After a MATCH_RECOGNIZE without an alias, the name of its input still qualifies columns,
+    # e.g. Databricks SELECT t.k FROM (t MATCH_RECOGNIZE (...)) JOIN u ON TRUE
+    input_names = {
+        name
+        for source in scope.implicit_sources
+        for name in source.selected_sources
+        if name and name not in scope_sources
+    }
     semi_or_anti_join_tables = scope.semi_or_anti_join_tables
     alias_roots = (
         resolver.select_aliases.difference(scope_sources, semi_or_anti_join_tables)
@@ -885,6 +900,8 @@ def _convert_columns_to_dots(
 
         column_table: str | exp.Identifier | None = column.table
         is_star = isinstance(column.this, exp.Star)
+        if column_table in input_names:
+            continue
         dot_parts = column.meta.pop("dot_parts", [])
         if (
             alias_roots
@@ -1357,6 +1374,11 @@ def _expand_stars(
     ):
         return
 
+    if scope.implicit_sources:
+        # After a MATCH_RECOGNIZE without an alias, a star qualified with the name of its input
+        # selects part of the output, e.g. Databricks SELECT t.* FROM t MATCH_RECOGNIZE (...)
+        return
+
     for expression in scope_expression.selects:
         tables: list[str] = []
         except_columns: dict[int, set[str]] = {}
@@ -1529,7 +1551,8 @@ def _expand_stars(
                 else:
                     quoted = name in quoted_columns or (
                         # if it has characters that the dialect would have changed, infer that it was quoted.
-                        isinstance(source, exp.Table) and dialect.case_sensitive(name)
+                        (isinstance(source, exp.Table) or source.is_match_recognize)
+                        and dialect.case_sensitive(name)
                     )
                     selection = exp.column(name, table=table, quoted=quoted)
 
@@ -1715,7 +1738,7 @@ def quote_identifiers(expression: E, dialect: DialectType = None, identify: bool
 
     # `quote_identifier` only mutates identifiers in place, so we avoid `transform` here
     # because its node replacement machinery is wasteful for this case.
-    for node in expression.walk():
+    for node in walk_in_rewrite_scope(expression):
         if isinstance(node, exp.Identifier):
             dialect.quote_identifier(node, identify=identify)
 

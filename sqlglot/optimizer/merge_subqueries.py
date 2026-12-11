@@ -444,6 +444,10 @@ def _mergeable(
         not isinstance(outer, exp.Select)
         or outer.is_star
         or not isinstance(inner_select, exp.Select)
+        or inner_scope.has_implicit_outputs
+        # A merge can introduce a nearer binding for a name inside a correlated pattern.
+        or outer_scope.has_correlated_pattern
+        or inner_scope.has_correlated_pattern
         or any(v for k, v in inner_select.args.items() if k in UNMERGABLE_ARGS)
         or inner_select.args.get("from_") is None
         or outer_scope.pivots

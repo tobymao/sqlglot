@@ -1771,3 +1771,161 @@ ORDER BY
   "y"."b",
   "z"."b",
   "w"."c";
+
+# title: Databricks input names after two MATCH_RECOGNIZE without an alias
+# dialect: databricks
+# execute: false
+WITH t AS (SELECT a AS k FROM x), u AS (SELECT b AS j FROM y) SELECT t.k, u.j FROM (t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE)) CROSS JOIN (u MATCH_RECOGNIZE (PARTITION BY j ORDER BY j MEASURES MATCH_NUMBER() AS n PATTERN (p) DEFINE p AS TRUE));
+WITH `t` AS (
+  SELECT
+    `x`.`a` AS `k`
+  FROM `x` AS `x`
+), `u` AS (
+  SELECT
+    `y`.`b` AS `j`
+  FROM `y` AS `y`
+)
+SELECT
+  `t`.`k` AS `k`,
+  `u`.`j` AS `j`
+FROM (
+  `t`
+  MATCH_RECOGNIZE (
+    PARTITION BY k
+    ORDER BY
+      k
+    MEASURES
+      MATCH_NUMBER() AS n
+    PATTERN (p)
+    DEFINE
+      p AS TRUE
+  )
+)
+CROSS JOIN (
+  `u`
+  MATCH_RECOGNIZE (
+    PARTITION BY j
+    ORDER BY
+      j
+    MEASURES
+      MATCH_NUMBER() AS n
+    PATTERN (p)
+    DEFINE
+      p AS TRUE
+  )
+);
+
+# title: Join order is kept for a star over a MATCH_RECOGNIZE
+# dialect: trino
+# execute: false
+SELECT * FROM x CROSS JOIN y JOIN z MATCH_RECOGNIZE (PARTITION BY c ORDER BY c, a MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m ON x.a = m.a AND y.b = m.a JOIN y AS k ON k.b = x.a;
+WITH "x_2" AS (
+  SELECT
+    "x"."a" AS "a",
+    "x"."b" AS "b"
+  FROM "x" AS "x"
+), "y_2" AS (
+  SELECT
+    "y"."b" AS "b",
+    "y"."c" AS "c"
+  FROM "y" AS "y"
+), "k" AS (
+  SELECT
+    "k"."b" AS "b",
+    "k"."c" AS "c"
+  FROM "y" AS "k"
+)
+SELECT
+  *
+FROM "x_2" AS "x"
+CROSS JOIN "y_2" AS "y"
+JOIN "z" AS "z"
+MATCH_RECOGNIZE (
+  PARTITION BY c
+  ORDER BY
+    c,
+    a
+  MEASURES
+    MATCH_NUMBER() AS n
+  ALL ROWS PER MATCH
+  PATTERN (p)
+  DEFINE
+    p AS TRUE
+) "m"
+  ON "m"."a" = "x"."a" AND "m"."a" = "y"."b"
+JOIN "k" AS "k"
+  ON "k"."b" = "x"."a";
+
+# title: MATCH_RECOGNIZE body is left as written
+# dialect: trino
+# execute: false
+SELECT m.b FROM y MATCH_RECOGNIZE (PARTITION BY b ORDER BY c ASC MEASURES SUM(c + (1 + 1)) AS total PATTERN (p+) DEFINE p AS (c > 0 AND c < 4) OR c = 7) AS m WHERE (m.b = 1 AND m.total > 2) OR EXISTS (SELECT 1 FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS total PATTERN (q+) DEFINE q AS b BETWEEN 1 AND 3) AS n WHERE n.total > m.b + (1 + 1));
+SELECT
+  "m"."b" AS "b"
+FROM "y" AS "y"
+MATCH_RECOGNIZE (
+  PARTITION BY b
+  ORDER BY
+    c ASC
+  MEASURES
+    SUM(c + (
+      1 + 1
+    )) AS total
+  PATTERN (p+)
+  DEFINE
+    p AS (
+      c > 0 AND c < 4
+    ) OR c = 7
+) "m"
+WHERE
+  (
+    "m"."b" = 1 AND "m"."total" > 2
+  )
+  OR EXISTS(
+    SELECT
+      1 AS "1"
+    FROM "x" AS "x"
+    MATCH_RECOGNIZE (
+      PARTITION BY a
+      ORDER BY
+        b
+      MEASURES
+        SUM(b) AS total
+      PATTERN (q+)
+      DEFINE
+        q AS b BETWEEN 1 AND 3
+    ) "n"
+    WHERE
+      "n"."total" > "m"."b" + 2
+  );
+
+# title: A correlated row pattern reads an outer CTE column
+# dialect: bigquery
+# execute: false
+WITH c AS (SELECT 1 AS k, 15 AS v) SELECT c.k, (SELECT SUM(m.n) FROM (SELECT 1 AS ts, 20 AS amt) AS t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > c.v) AS m) AS x FROM c;
+WITH `c` AS (
+  SELECT
+    1 AS `k`,
+    15 AS `v`
+), `t` AS (
+  SELECT
+    1 AS `ts`,
+    20 AS `amt`
+)
+SELECT
+  `c`.`k` AS `k`,
+  (
+    SELECT
+      SUM(`m`.`n`) AS `_col_0`
+    FROM `t` AS `t`
+    MATCH_RECOGNIZE (
+      ORDER BY
+        ts
+      MEASURES
+        COUNT(*) AS n
+      PATTERN (a+)
+      DEFINE
+        a AS amt > c.v
+    ) `m`
+  ) AS `x`
+FROM `c` AS `c`;

@@ -749,6 +749,33 @@ class Dialect(metaclass=_Dialect):
     they must be explicitly selected.
     """
 
+    MATCH_RECOGNIZE_ALL_ROWS_INPUT_COLUMNS_FIRST = False
+    """
+    Whether `MATCH_RECOGNIZE` with `ALL ROWS PER MATCH` outputs the columns of its input in
+    their original order, followed by the measures.
+
+    Otherwise the partition and order columns come first, then the measures, then the rest
+    of the input columns.
+    """
+
+    MATCH_RECOGNIZE_KEYS_NAMED_BY_TEXT = False
+    """
+    Whether a `MATCH_RECOGNIZE` partition key names its output column by the key's text.
+
+    For example, in Snowflake `PARTITION BY t.k` outputs a column named `"T.K"`, not `K`.
+    """
+
+    MATCH_RECOGNIZE_KEEPS_INPUT_NAMES = False
+    """
+    Whether the name of the input still qualifies columns after a `MATCH_RECOGNIZE` that has
+    no alias.
+
+    For example, in Databricks `SELECT t.k FROM t MATCH_RECOGNIZE (PARTITION BY k ...)` is valid.
+    """
+
+    MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST = False
+    """Whether a column alias list on MATCH_RECOGNIZE must name every output column."""
+
     USING_COLUMN_ORDER = UsingColumnOrder.USING_LIST
     """
     Where star expansion places the columns of a `USING` or `NATURAL` join.

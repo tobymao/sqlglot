@@ -22,14 +22,14 @@ TRAVERSABLES = (exp.Query, exp.DDL, exp.DML)
 ROW_LEVEL_AGG_FUNCS = (exp.Count,)
 
 # The node types `Scope._collect` classifies, roughly ordered by frequency. `exp.Query`
-# covers subqueries, and `exp.UDTF` covers laterals.
+# covers subqueries, and `exp.DerivedTable` covers UDTFs (laterals included), CTEs and
+# MATCH_RECOGNIZE.
 COLLECTIBLE_TYPES = (
     exp.Column,
     exp.Dot,
     exp.Table,
     exp.Query,
-    exp.UDTF,
-    exp.CTE,
+    exp.DerivedTable,
     exp.Star,
     exp.TableColumn,
     exp.JoinHint,
@@ -44,6 +44,7 @@ class ScopeType(Enum):
     CTE = auto()
     SET_OPERATION = auto()
     UDTF = auto()
+    MATCH_RECOGNIZE = auto()
 
 
 @mypyc_attr(native_class=True)
@@ -130,6 +131,7 @@ class Scope:
         self.set_operation_scopes: list[Scope] = []
         self.udtf_scopes: list[Scope] = []
         self.can_be_correlated = can_be_correlated
+        self.has_correlated_pattern = False
         self.clear_cache()
 
     def clear_column_cache(self) -> None:
@@ -239,12 +241,18 @@ class Scope:
             elif isinstance(node, exp.JoinHint):
                 self._join_hints.append(node)
             elif type(node) is exp.Lateral or (
-                isinstance(node, exp.UDTF) and isinstance(node.parent, (exp.From, exp.Join))
+                isinstance(node, exp.UDTF)
+                and (
+                    isinstance(node.parent, (exp.From, exp.Join))
+                    or (self.is_match_recognize and _is_from_or_join(node))
+                )
             ):
                 if _is_semi_or_anti_join_rhs(node):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
                 self._udtfs.append(node)
+                self._ordered_sources.append(node)
+            elif isinstance(node, exp.MatchRecognize):
                 self._ordered_sources.append(node)
             elif isinstance(node, exp.CTE):
                 self._ctes.append(node)
@@ -268,6 +276,13 @@ class Scope:
                 node.args.get("except_") or not isinstance(node.parent, ROW_LEVEL_AGG_FUNCS)
             ):
                 self._scans_all_subscope_columns = True
+
+        if isinstance(self.expression, exp.MatchRecognize):
+            # The columns of a MATCH_RECOGNIZE are left as written, because some of them are
+            # qualified with a pattern variable instead of a source, e.g. DEFINE a AS a.v > 0
+            self._raw_columns = []
+            self._stars = []
+            self._scans_all_subscope_columns = True
 
         self._collected = True
 
@@ -363,6 +378,57 @@ class Scope:
         """
         self._ensure_collected()
         return self._subqueries
+
+    @property
+    def direct_joins(self) -> list[exp.Join]:
+        """The joins of the query. Those after a MATCH_RECOGNIZE belong to the enclosing query."""
+        return [] if self.is_match_recognize else self.expression.args.get("joins") or []
+
+    @property
+    def implicit_sources(self) -> list[Scope]:
+        """Unaliased relations that can expose their input qualifiers in the parent query."""
+        return [
+            source
+            for source in self.table_scopes
+            if source.is_match_recognize and not source.expression.alias
+        ]
+
+    @property
+    def has_implicit_outputs(self) -> bool:
+        """Whether the output includes columns supplied by a relation without explicit projections."""
+        pending = [self]
+        seen: set[int] = set()
+        while pending:
+            scope = pending.pop()
+            if id(scope.expression) in seen:
+                continue
+            seen.add(id(scope.expression))
+            if scope.is_match_recognize:
+                return True
+            if isinstance(scope.expression, exp.Select) and scope.expression.is_star:
+                pending.extend(scope._referenced_scopes())
+        return False
+
+    def _referenced_scopes(self) -> Iterator[Scope]:
+        # Standalone rules can see unqualified tables with the same name.
+        for name, _ in self.references:
+            source = self.sources.get(name)
+            if isinstance(source, Scope):
+                yield source
+
+    @property
+    def has_implicit_source(self) -> bool:
+        """Whether a selected source exposes columns from a row pattern."""
+        return any(source.has_implicit_outputs for source in self._referenced_scopes())
+
+    @property
+    def exposes_implicit_join_columns(self) -> bool:
+        """Whether changing the joined sources would change a retained star in the result."""
+        return (
+            isinstance(self.expression, exp.Select)
+            and any(isinstance(s, exp.Star) for s in self.expression.selects)
+            and self.has_implicit_source
+        )
 
     @property
     def scans_all_subscope_columns(self) -> bool:
@@ -472,7 +538,8 @@ class Scope:
                     # selected source
                     continue
 
-                if name in result:
+                # Databricks allows several MATCH_RECOGNIZE without an alias in one FROM
+                if name in result and (name or not isinstance(node, exp.MatchRecognize)):
                     raise OptimizeError(f"Alias already used: {name}")
                 if name in self.sources:
                     result[name] = (node, self.sources[name])
@@ -534,6 +601,8 @@ class Scope:
                 self._external_columns = left.external_columns + right.external_columns
             else:
                 local_source_names = {name for name, _ in self.references}
+                for source in self.implicit_sources:
+                    local_source_names.update(source.selected_sources)
                 self._external_columns = [
                     c
                     for c in self.columns
@@ -634,6 +703,11 @@ class Scope:
     def is_udtf(self) -> bool:
         """Determine if this scope is a UDTF (User Defined Table Function)"""
         return self.scope_type == ScopeType.UDTF
+
+    @property
+    def is_match_recognize(self) -> bool:
+        """Determine if this scope is a MATCH_RECOGNIZE clause"""
+        return self.scope_type == ScopeType.MATCH_RECOGNIZE
 
     @property
     def is_correlated_subquery(self) -> bool:
@@ -773,6 +847,16 @@ def _traverse_scope(scope: Scope) -> Iterator[Scope]:
         yield from _traverse_tables(scope)
     elif isinstance(expression, exp.UDTF):
         yield from _traverse_udtfs(scope)
+    elif isinstance(expression, exp.MatchRecognize):
+        yield from _traverse_tables(scope)
+        yield from _traverse_subqueries(scope)
+
+        # A MATCH_RECOGNIZE in a correlated subquery can read the outer queries, and its
+        # columns are left as written, e.g. BigQuery DEFINE a AS amt > c.v
+        ancestor = scope
+        while ancestor.can_be_correlated and ancestor.parent:
+            ancestor = ancestor.parent
+            ancestor.has_correlated_pattern = True
     elif isinstance(expression, exp.DDL):
         ddl_expression = expression.expression
         if isinstance(ddl_expression, exp.Query):
@@ -997,9 +1081,12 @@ def _is_from_or_join(expression: exp.Expr) -> bool:
 
     # Subqueries can be arbitrarily nested
     while type(parent) is exp.Subquery:
+        expression = parent
         parent = parent.parent
 
-    return type(parent) in (exp.From, exp.Join)
+    return type(parent) in (exp.From, exp.Join) or (
+        isinstance(parent, exp.MatchRecognize) and expression.arg_key == "this"
+    )
 
 
 def _is_semi_or_anti_join_rhs(node: exp.Expr) -> bool:
@@ -1020,8 +1107,13 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
     if from_:
         expressions.append(from_.this)
 
-    for join in scope.expression.args.get("joins") or []:
-        expressions.append(join.this)
+    if isinstance(scope.expression, exp.MatchRecognize):
+        # A MATCH_RECOGNIZE reads the relation it follows, and the joins after it belong to
+        # the enclosing query, e.g. (t MATCH_RECOGNIZE (...) AS m JOIN u ON m.k = u.k)
+        expressions.append(scope.expression.this)
+    else:
+        for join in scope.expression.args.get("joins") or []:
+            expressions.append(join.this)
 
     if isinstance(scope.expression, (exp.Table, exp.Subquery)):
         # A Subquery-rooted scope, e.g., the FROM clause of a DML statement, a DDL source or
@@ -1066,6 +1158,11 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
             lateral_sources = sources
             scope_type = ScopeType.UDTF
             scopes = scope.udtf_scopes
+        elif isinstance(expression, exp.MatchRecognize):
+            lateral_sources = None
+            scope_type = ScopeType.MATCH_RECOGNIZE
+            scopes = scope.derived_table_scopes
+            expressions.extend(join.this for join in node.args.get("joins") or [])
         elif _is_derived_table(expression):
             lateral_sources = None
             scope_type = ScopeType.DERIVED_TABLE
@@ -1147,6 +1244,65 @@ def _traverse_udtfs(scope: Scope) -> Iterator[Scope]:
     scope.sources.update(sources)
 
 
+def fixed_source_names(scopes: list[Scope]) -> set[int]:
+    """Relations whose names must survive renaming across a private namespace.
+
+    A row pattern can refer to an input qualifier or output alias verbatim. Keep the
+    declarations and references on both sides, including underlying CTEs and set operands.
+    Independent query blocks can still canonicalize their own names.
+    """
+    pending = []
+    for scope in scopes:
+        if scope.is_match_recognize:
+            pending.append(scope)
+            if scope.parent:
+                pending.append(scope.parent)
+
+    fixed: set[int] = set()
+    while pending:
+        scope = pending.pop()
+        if id(scope.expression) in fixed:
+            continue
+        fixed.add(id(scope.expression))
+        pending.extend(scope.set_operation_scopes)
+        for _, source in scope.selected_sources.values():
+            if isinstance(source, Scope):
+                pending.append(source)
+            else:
+                fixed.add(id(source))
+        if scope.can_be_correlated and scope.parent:
+            pending.append(scope.parent)
+    return fixed
+
+
+def walk_in_rewrite_scope(
+    expression: exp.Expr,
+    prune: t.Callable[[exp.Expr], bool] | None = None,
+    *,
+    bfs: bool = True,
+) -> Iterator[exp.Expr]:
+    """Visit ordinary SQL expressions and nested queries, preserving pattern-local expressions.
+
+    Pattern spelling and partition expressions can determine result values and column names.
+    The input, alias and trailing joins are ordinary SQL. Queries in DEFINE and MEASURES
+    also have their own SQL namespace.
+    """
+    for node in expression.walk(
+        bfs=bfs,
+        prune=lambda n: isinstance(n, exp.MatchRecognize) or bool(prune and prune(n)),
+    ):
+        yield node
+        if isinstance(node, exp.MatchRecognize):
+            relation: exp.Expr = node
+            for part in relation.iter_expressions():
+                if part.arg_key in ("this", "alias", "joins", "sample"):
+                    yield from walk_in_rewrite_scope(part, prune, bfs=bfs)
+                else:
+                    for nested in part.walk(prune=lambda n: isinstance(n, exp.Query)):
+                        if isinstance(nested, exp.Query):
+                            yield from walk_in_rewrite_scope(nested, prune, bfs=bfs)
+
+
 def walk_in_scope(
     expression: exp.Expr,
     prune: t.Callable[[exp.Expr], bool] | None = None,
@@ -1169,26 +1325,38 @@ def walk_in_scope(
     """
     stack: list[exp.Expr] = [expression]
 
+    # The joins after a MATCH_RECOGNIZE belong to the enclosing query, so they aren't
+    # walked from the clause, e.g. (t MATCH_RECOGNIZE (...) AS m JOIN u ON m.k = u.k)
+    outer_joins = (
+        expression.args.get("joins") if isinstance(expression, exp.MatchRecognize) else None
+    )
+
     while stack:
         node = stack.pop()
 
         yield node
 
-        # Only CTEs and Queries can start child scopes; checking that first lets all
-        # other nodes (the vast majority) skip the rest of the boundary checks.
+        # Only CTEs, Queries and MATCH_RECOGNIZE can start child scopes; checking that first
+        # lets all other nodes (the vast majority) skip the rest of the boundary checks.
+        # `exp.DerivedTable` covers CTEs and MATCH_RECOGNIZE with a single class.
         if (
             node is not expression
-            and isinstance(node, (exp.CTE, exp.Query))
+            and isinstance(node, (exp.DerivedTable, exp.Query))
             and (
-                isinstance(node, exp.CTE)
-                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
-                # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
-                or isinstance(node.parent, exp.Lateral)
-                or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
-                or isinstance(node, exp.UNWRAPPED_QUERIES)
+                isinstance(node, (exp.CTE, exp.MatchRecognize))
+                or (
+                    isinstance(node, exp.Query)
+                    and (
+                        (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
+                        # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
+                        or isinstance(node.parent, exp.Lateral)
+                        or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
+                        or isinstance(node, exp.UNWRAPPED_QUERIES)
+                    )
+                )
             )
         ):
-            if isinstance(node, (exp.Subquery, exp.UDTF)):
+            if isinstance(node, (exp.Subquery, exp.UDTF, exp.MatchRecognize)):
                 for key in ("joins", "laterals", "pivots"):
                     for arg in node.args.get(key) or []:
                         yield from walk_in_scope(arg, include_udtfs=include_udtfs)
@@ -1207,6 +1375,8 @@ def walk_in_scope(
 
         for vs in reversed(node.args.values()):
             if isinstance(vs, list):
+                if vs is outer_joins:
+                    continue
                 for v in reversed(vs):
                     if isinstance(v, exp.Expr):
                         stack.append(v)

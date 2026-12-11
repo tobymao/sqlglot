@@ -122,6 +122,10 @@ def eliminate_subqueries(expression: E) -> E:
 def _eliminate(
     scope: Scope, existing_ctes: ExistingCTEsMapping, taken: TakenNameMapping
 ) -> exp.Expr | None:
+    # A correlated MATCH_RECOGNIZE would lose the outer columns it reads if it moved to a CTE
+    if scope.has_correlated_pattern:
+        return None
+
     if scope.is_derived_table:
         return _eliminate_derived_table(scope, existing_ctes, taken)
 

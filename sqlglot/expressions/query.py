@@ -882,7 +882,7 @@ class MatchRecognizeMeasure(Expression):
     }
 
 
-class MatchRecognize(Expression):
+class MatchRecognize(Expression, DerivedTable):
     arg_types = {
         "this": True,
         "partition_by": False,
@@ -897,6 +897,10 @@ class MatchRecognize(Expression):
         "sample": False,
         "joins": False,
     }
+
+    @property
+    def selects(self) -> list[Expr]:
+        return []
 
 
 class Final(Expression):

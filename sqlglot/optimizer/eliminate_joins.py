@@ -30,14 +30,18 @@ def eliminate_joins(expression: E) -> E:
         The optimized expression
     """
     for scope in traverse_scope(expression):
-        joins: list[exp.Join] = scope.expression.args.get("joins", [])
+        joins = scope.direct_joins
         if not joins:
             continue
 
         # If any columns in this scope aren't qualified, it's hard to determine if a join isn't used.
         # It's probably possible to infer this from the outputs of derived tables.
         # But for now, let's just skip this rule.
-        if scope.unqualified_columns:
+        if (
+            scope.unqualified_columns
+            or scope.has_correlated_pattern
+            or (scope.scans_all_subscope_columns and scope.has_implicit_source)
+        ):
             continue
 
         # Reverse the joins so we can remove chains of unused joins

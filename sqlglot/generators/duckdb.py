@@ -1612,6 +1612,7 @@ class DuckDBGenerator(generator.Generator):
     RENAME_TABLE_WITH_DB = False
     NVL2_SUPPORTED = False
     SEMI_ANTI_JOIN_WITH_SIDE = False
+    WRAP_JOINED_MATCH_RECOGNIZE = True
     CAST_TO_INT_ROUNDS = True
     SAFE_INT_DIVISION = True
     INT_DIV_OPERATOR: str | None = "//"

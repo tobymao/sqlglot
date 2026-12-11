@@ -47,7 +47,7 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
         for scope in reversed(list(root.traverse())):
             select = scope.expression
             where: exp.Expr | None = select.args.get("where")
-            joins: list[exp.Join] = select.args.get("joins") or []
+            joins = scope.direct_joins
 
             # Filtering join inputs can change which rows these joins pair or select.
             if any(
@@ -304,6 +304,10 @@ def nodes_for_predicate(
                 and not node.args.get("offset")
                 and not node.args.get("qualify")
                 and not (distinct and distinct.args.get("on"))
+                # A retained star has no projection to substitute for the outer qualifier.
+                and not (node.is_star and isinstance(source, Scope) and source.has_implicit_outputs)
+                # Substituting columns inside a row pattern can capture its local names.
+                and not predicate.find(exp.MatchRecognize)
                 and _projections_allow_pushdown(node, {c.name for c in columns})
             ):
                 nodes[table] = node

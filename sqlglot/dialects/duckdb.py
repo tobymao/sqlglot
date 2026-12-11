@@ -166,6 +166,7 @@ class DuckDB(Dialect):
             "INT8": TokenType.BIGINT,
             "LOGICAL": TokenType.BOOLEAN,
             "MACRO": TokenType.FUNCTION,
+            "MATCH_RECOGNIZE": TokenType.MATCH_RECOGNIZE,
             "ONLY": TokenType.ONLY,
             "PIVOT_WIDER": TokenType.PIVOT,
             "POSITIONAL": TokenType.POSITIONAL,

@@ -41,7 +41,14 @@ def unnest_subqueries(expression: E) -> E:
     for scope in scopes:
         select = scope.expression
         parent = select.parent_select
-        if not parent:
+        if not parent or (
+            scope.parent
+            and (
+                scope.parent.is_match_recognize
+                or scope.parent.has_correlated_pattern
+                or scope.parent.exposes_implicit_join_columns
+            )
+        ):
             continue
 
         if isinstance(select.find_ancestor(exp.Anonymous, exp.Select), exp.Anonymous):

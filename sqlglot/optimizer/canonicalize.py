@@ -7,6 +7,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import is_date_unit, is_iso_date, is_iso_datetime
 from sqlglot.optimizer.annotate_types import TypeAnnotator
+from sqlglot.optimizer.scope import walk_in_rewrite_scope
 
 
 def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
@@ -32,7 +33,9 @@ def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
         expression = remove_ascending_order(expression)
         return expression
 
-    return exp.replace_tree(expression, _canonicalize)
+    return exp.replace_tree(
+        expression, _canonicalize, nodes=walk_in_rewrite_scope(expression, bfs=False)
+    )
 
 
 COERCIBLE_DATE_OPS = (

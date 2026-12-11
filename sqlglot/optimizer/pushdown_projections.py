@@ -18,8 +18,8 @@ def pushdown_projections(expression: E, journal: Journal | None = None) -> E:
     """
     Remove unused projections and CTEs while preserving all outermost outputs.
 
-    The expression must be qualified, with projection stars expanded. An unresolved
-    projection star raises OptimizeError before any changes are made.
+    The expression must be qualified. A star retained over a relation with implicit
+    outputs keeps its input columns. Other unexpanded projection stars raise OptimizeError.
 
     Example:
         >>> import sqlglot
@@ -108,8 +108,9 @@ def projection_reachability(
     each outermost output its own bit and propagate bits along dependency edges until
     nothing changes. The result records which scopes and columns each output reaches.
 
-    The input must be qualified with projection stars expanded. Normally bit i represents
-    output i of the outermost query; whole_query=True uses bit 0 for all its outputs together.
+    The input must be qualified. Per-output reachability requires expanded stars so
+    bit i can represent output i. Whole-query reachability uses bit 0 for all outputs
+    together and can retain the dependencies of a star over implicit outputs.
     For statements containing multiple queries, whole_query=True retains all top-level
     outputs, including statement-level CTE outputs that the statement itself may reference.
     """
@@ -178,7 +179,11 @@ def projection_reachability(
     # can point outside the descendants already visited in this post-order traversal.
     for scope in scopes:
         query = scope.expression
-        if isinstance(query, exp.Select) and query.is_star:
+        if (
+            isinstance(query, exp.Select)
+            and query.is_star
+            and not (whole_query and scope.has_implicit_outputs)
+        ):
             raise OptimizeError("projection_reachability requires star-free selections")
 
         scopes_by_expression[id(query)] = scope
@@ -227,7 +232,8 @@ def projection_reachability(
         outputs = output_nodes[scope]
         order = query.args.get("order")
         keep_all = bool(
-            query.args.get("distinct")
+            query.is_star
+            or query.args.get("distinct")
             or isinstance(query, (exp.Intersect, exp.Except))
             or _is_self_referencing_cte(scope)
             or not isinstance(query, (exp.Select, exp.SetOperation))
@@ -325,7 +331,11 @@ def projection_reachability(
                     output_node.dependencies.append(first_aggregate)
 
         for name, reference in scope.references:
-            source = scope.sources.get(name)
+            source = (
+                scopes_by_expression.get(id(reference))
+                if isinstance(reference, exp.MatchRecognize)
+                else scope.sources.get(name)
+            )
             if not isinstance(source, Scope):
                 continue
 
@@ -342,6 +352,7 @@ def projection_reachability(
             if (
                 name in scope.semi_or_anti_join_tables
                 or scope.scans_all_subscope_columns
+                or scope.has_correlated_pattern
                 or scope.pivots
                 or isinstance(first, exp.QueryTransform)
             ):

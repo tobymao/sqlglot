@@ -103,6 +103,100 @@ def annotate_functions(expression, **kwargs):
     return annotated.expressions[0]
 
 
+class TestMatchRecognizeScope(unittest.TestCase):
+    def test_join_ownership(self):
+        match = (
+            "t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS p.v > (SELECT MIN(b) FROM bounds)) AS m"
+        )
+        for wrapped in (False, True):
+            with self.subTest(wrapped=wrapped):
+                source = f"{match} CROSS JOIN d"
+                if wrapped:
+                    source = f"({source})"
+                query = parse_one(f"SELECT m.n FROM {source}", read="trino")
+                outer = build_scope(query)
+                inner = outer.sources["m"]
+                self.assertEqual(list(outer.selected_sources), ["m", "d"])
+                self.assertEqual(list(inner.selected_sources), ["t"])
+                self.assertTrue(inner.scans_all_subscope_columns)
+                self.assertEqual(inner.direct_joins, [])
+                self.assertEqual(len(outer.direct_joins), int(not wrapped))
+                self.assertIs(inner.subquery_scopes[0].parent, inner)
+
+    def test_prune_independent_inputs(self):
+        for predicate in ("v > 0", "p.v > 0"):
+            with self.subTest(predicate=predicate):
+                query = parse_one(
+                    "WITH events AS (SELECT 1 AS k, 2 AS v), "
+                    "other AS (SELECT 3 AS id, 4 AS unused) "
+                    "SELECT n, o.id FROM events MATCH_RECOGNIZE "
+                    "(PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+                    f"PATTERN (p) DEFINE p AS {predicate}) AS m CROSS JOIN other AS o",
+                    read="trino",
+                )
+                qualified = qualify(query, dialect="trino")
+                result = optimizer.pushdown_projections.pushdown_projections(qualified)
+                self.assertEqual(result.ctes[0].this.named_selects, ["k", "v"])
+                self.assertEqual(result.ctes[1].this.named_selects, ["id"])
+                self.assertEqual(result.selects[0].this.table, "m")
+
+    def test_duckdb_comma_join_preserves_match_input(self):
+        result = optimizer.optimize(
+            "WITH x(a,b) AS (VALUES (1,2)), y(c) AS (VALUES (3)) "
+            "SELECT * FROM y, x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS n "
+            "PATTERN (p) DEFINE p AS TRUE) AS m",
+            dialect="duckdb",
+        )
+        reparsed = parse_one(result.sql("duckdb"), read="duckdb")
+        right = reparsed.args["joins"][0].this
+        self.assertIsInstance(right, exp.Subquery)
+        self.assertIsInstance(right.this, exp.MatchRecognize)
+
+    def test_canonical_names_do_not_shadow_a_match_source(self):
+        query = parse_one(
+            "WITH _t0 AS (SELECT m.k FROM (VALUES (7,2)) AS t(k,v) "
+            "MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n "
+            "PATTERN (p) DEFINE p AS TRUE) AS m), other AS (SELECT 3 AS v) "
+            "SELECT _t0.k, other.v FROM _t0 CROSS JOIN other",
+            read="trino",
+        )
+        result = canonicalize_internal_names(qualify(query, dialect="trino"))
+        self.assertEqual([cte.alias for cte in result.ctes], ["_t0", "_t1"])
+        self.assertEqual([s.this.table for s in result.selects], ["_t0", "_t1"])
+
+    def test_trino_match_recognize_values_and_joined_star(self):
+        match = "MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m"
+        values = parse_one(
+            "SELECT * FROM (VALUES (7, 1, 13)) AS t(k, v, z) "
+            f"MATCH_RECOGNIZE (PARTITION BY k ORDER BY v {match}",
+            dialect="trino",
+        )
+        self.assertEqual(qualify(values, dialect="trino").named_selects, ["k", "v", "n", "z"])
+
+        joined = optimizer.optimize(
+            "WITH t(k, v) AS (VALUES (1, 10)) "
+            f"SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k {match} "
+            "CROSS JOIN (SELECT 42 AS answer) d",
+            dialect="trino",
+        )
+        self.assertTrue(joined.is_star)
+        self.assertEqual([join.alias_or_name for join in joined.args.get("joins", [])], ["d"])
+
+    def test_match_recognize_guards_are_local(self):
+        query = parse_one(
+            "WITH m AS (SELECT * FROM (VALUES (7,2)) t(k,v) MATCH_RECOGNIZE "
+            "(PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH "
+            "PATTERN(p) DEFINE p AS TRUE) r CROSS JOIN (SELECT 42 AS answer) d), "
+            "q AS (SELECT t.* FROM (VALUES (1)) t(k) CROSS JOIN (SELECT 9 AS unused) d) "
+            "SELECT * FROM m CROSS JOIN q",
+            read="trino",
+        )
+        result = optimizer.eliminate_joins.eliminate_joins(query)
+        self.assertEqual(len(result.ctes[0].this.args["joins"]), 1)
+        self.assertFalse(result.ctes[1].this.args.get("joins"))
+
+
 class TestOptimizer(unittest.TestCase):
     maxDiff = None
 
@@ -1005,6 +1099,19 @@ class TestOptimizer(unittest.TestCase):
                 dialect="bigquery",
             ).sql(dialect="bigquery"),
             "WITH `cte` AS (SELECT `base_table`.`id` AS `id`, `base_table`.`items` AS `items` FROM `base_table` AS `base_table`) SELECT (SELECT SUM(`item`.`price`) AS `_col_0` FROM UNNEST(`cte`.`items`) AS `item` WHERE `category` = 'electronics') AS `electronics_total` FROM `cte` AS `cte`",
+        )
+
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one(
+                    'SELECT m.* FROM x MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) AS m',
+                    dialect="snowflake",
+                ),
+                schema=self.schema,
+                dialect="snowflake",
+                quote_identifiers=False,
+            ).sql(dialect="snowflake"),
+            'SELECT M.A AS A, "M"."MiXeD" AS "MiXeD" FROM X AS X MATCH_RECOGNIZE (PARTITION BY a ORDER BY b MEASURES SUM(b) AS "MiXeD" PATTERN (p+) DEFINE p AS b > 0) M',
         )
 
         self.check_file(
@@ -4570,6 +4677,15 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertEqual(addition.type.this, exp.DataType.Type.FLOAT)
         self.assertEqual(addition.this.type.this, exp.DataType.Type.INT)
         self.assertEqual(addition.expression.type.this, exp.DataType.Type.FLOAT)
+
+        expression = annotate_types(
+            parse_one(
+                "SELECT m.total AS total FROM (SELECT 'x' AS total, 1 AS v) AS s MATCH_RECOGNIZE (ORDER BY v MEASURES SUM(v) AS total PATTERN (p+) DEFINE p AS TRUE) AS m",
+                dialect="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(expression.expressions[0].type.this, exp.DataType.Type.UNKNOWN)
 
     def test_cte_column_annotation(self):
         schema = {"x": {"cola": "CHAR"}, "y": {"colb": "TEXT", "colc": "BOOLEAN"}}

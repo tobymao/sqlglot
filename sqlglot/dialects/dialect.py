@@ -2210,6 +2210,7 @@ def concat_to_dpipe_sql(self: Generator, expression: exp.Concat) -> str:
     result = reduce(
         lambda x, y: exp.DPipe(this=x, expression=y), self.convert_concat_args(expression)
     )
+    # A subscript binds tighter than ||, so wrap the chain to subscript the whole concatenation
     if (
         isinstance(result, exp.DPipe)
         and isinstance(expression.parent, exp.Bracket)

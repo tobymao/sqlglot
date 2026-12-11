@@ -6,9 +6,10 @@ import typing as t
 from dataclasses import dataclass, field
 
 from sqlglot import Schema, exp, maybe_parse
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer import Scope, build_scope, find_all_in_scope, normalize_identifiers, qualify
-from sqlglot.optimizer.scope import ScopeType
+from sqlglot.optimizer.scope import ScopeType, find_in_scope
 from sqlglot.schema import ensure_schema
 
 if t.TYPE_CHECKING:
@@ -140,6 +141,8 @@ def lineage(
 
     schema = ensure_schema(schema, dialect=dialect)
 
+    # Check for UNION BY NAME before qualification expands stars or pushes outer aliases into the operands.
+    has_by_name = _validate_by_name(expression, dialect)
     if not scope:
         expression = qualify.qualify(
             expression,
@@ -155,6 +158,9 @@ def lineage(
     selectable = scope.expression
     if not isinstance(selectable, exp.Selectable):
         raise SqlglotError("Cannot build lineage, sql must be a query")
+
+    if has_by_name or selectable is not expression:
+        _validate_by_name(selectable, dialect)
 
     cache: dict[tuple, Node] = {}
     scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] = {}
@@ -195,6 +201,53 @@ def lineage(
         )
 
     return result
+
+
+def _by_name_projection_name(projection: exp.Expr, dialect: Dialect) -> str:
+    if isinstance(projection, exp.Paren):
+        projection = projection.this
+    if isinstance(projection, exp.Column):
+        identifier = projection.this
+    elif isinstance(projection, exp.Alias):
+        value = projection.this.unnest()
+        if not isinstance(value, exp.Query) and value.is_star:
+            return ""
+        if not isinstance(value, (exp.Column, exp.Literal)) and find_in_scope(
+            projection, exp.Columns, exp.UDTF
+        ):
+            return ""
+        identifier = projection.args.get("alias")
+    else:
+        return ""
+    if isinstance(identifier, exp.Identifier):
+        return dialect.normalize_identifier(identifier.copy()).name
+    return ""
+
+
+def _validate_by_name(expression: exp.Expr, dialect: DialectType) -> bool:
+    has_by_name = False
+    for op in expression.find_all(exp.SetOperation):
+        if not op.args.get("by_name"):
+            continue
+        has_by_name = True
+        left, right = op.this.unnest(), op.expression.unnest()
+        if isinstance(left, exp.Query) and isinstance(right, exp.Query):
+            d = Dialect.get_or_raise(dialect)
+            names = [_by_name_projection_name(p, d) for p in left.selects]
+            on = op.args.get("on")
+            if (
+                names
+                and all(names)
+                and len(names) == len(set(names))
+                and names == [_by_name_projection_name(p, d) for p in right.selects]
+                and (not on or names == [_by_name_projection_name(p, d) for p in on])
+            ):
+                continue
+        raise SqlglotError(
+            "BY NAME lineage requires both operands to list the same unique column names "
+            "explicitly and in the same order."
+        )
+    return has_by_name
 
 
 def to_node(

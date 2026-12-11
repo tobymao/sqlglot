@@ -1251,7 +1251,11 @@ def apply_index_offset(
     ):
         from sqlglot.optimizer.annotate_types import annotate_types
 
-        index = annotate_types(index.copy(), dialect=dialect, overwrite_types=False)
+        subscript = expressions[0].copy()
+        index = annotate_types(subscript.unnest(), dialect=dialect, overwrite_types=False)
+        if offset:
+            # An unshifted map key can still need operand types for dialect-specific SQL.
+            expressions = [subscript]
 
     index_type = index.type
     decimal_index = (

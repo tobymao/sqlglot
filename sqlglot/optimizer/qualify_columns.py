@@ -661,7 +661,20 @@ def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     if not group:
         return
 
-    group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
+    # A position names a projection whether it's listed directly or inside ROLLUP, CUBE,
+    # GROUPING SETS or parentheses, e.g. ROLLUP (1), but not inside another expression, e.g.
+    # ROLLUP (1 + 0)
+    positions = [
+        node
+        for node in group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS))
+        if isinstance(node, exp.Literal) and node.is_int
+    ]
+    for position, expanded in zip(
+        positions, _expand_positional_references(scope, positions, dialect)
+    ):
+        if expanded is not position:
+            position.replace(expanded)
+
     expression.set("group", group)
 
 
@@ -813,10 +826,12 @@ def _expand_positional_references(
 
 
 def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
-    try:
-        select = expression.selects[int(node.this) - 1]
-    except IndexError:
+    position = int(node.this)
+    # Positions start at 1, so 0 would otherwise index the last projection
+    if position < 1 or position > len(expression.selects):
         raise OptimizeError(f"Unknown output column: {node.name}")
+
+    select = expression.selects[position - 1]
 
     if not isinstance(select, exp.Alias):
         raise OptimizeError(f"Cannot resolve positional reference {node.name} to {select.sql()}")

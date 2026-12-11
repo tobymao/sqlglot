@@ -60,6 +60,18 @@ class TestTrino(Validator):
             "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
         )
 
+        unknown_nested = annotate_types(
+            parse_one(
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[1, 2]], MAX_BY(ARRAY[ARRAY[3]], 1)), ARRAY[ARRAY[0]])[1][1]",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(
+            unknown_nested.sql("spark"),
+            "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
+        )
+
     def test_hash_inputs(self):
         self.validate_all(
             "SELECT LOWER(TO_HEX(MD5(CAST(name AS VARBINARY)))) FROM t",

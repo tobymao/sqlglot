@@ -49,6 +49,15 @@ def _array_depth(dtype: exp.DataType | exp.DType | None) -> int:
 def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
     args = expression.expressions
     if any(arg.is_type(exp.DType.ARRAY) for arg in args):
+        if any(arg.is_type(exp.DType.UNKNOWN) for arg in args):
+            # An unknown argument may be an element or an array, so only the dimensions of the
+            # deepest array argument are certain
+            element: exp.DataType | exp.DType = exp.DType.UNKNOWN
+            for _ in range(max(_array_depth(arg.type) for arg in args) - 1):
+                element = exp.DataType(
+                    this=exp.DType.ARRAY, expressions=[exp.DataType.build(element)], nested=True
+                )
+            return annotate_array_of(self, expression, element)
         if len(args) == 2:
             # The two-argument overloads append or prepend an element, which may be a shallower
             # array

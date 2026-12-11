@@ -5687,9 +5687,10 @@ class Parser:
 
     def _append_table_join(self, relation: exp.Expr, join: exp.Join) -> exp.Expr:
         if "joins" not in relation.arg_types:
-            moves_alias = isinstance(relation, exp.Values) or (
-                isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery)
-            )
+            # Keep the VALUES alias before PIVOT so its columns are visible to the pivot.
+            moves_alias = (
+                isinstance(relation, exp.Values) and not relation.args.get("pivots")
+            ) or (isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery))
             alias = relation.args.get("alias") if moves_alias else None
             relation = exp.Table(this=relation, alias=alias and alias.pop())
 

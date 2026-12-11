@@ -48,8 +48,8 @@ class TestTrino(Validator):
                 for target, expected in targets.items():
                     self.assertEqual(bracket.sql(target), expected)
 
-        # A CONCAT whose element type isn't fully known stays VARCHAR, so the COALESCE fallback
-        # supplies the full type
+        # A CONCAT whose element type isn't fully known, or is the NULL type of an empty array,
+        # stays VARCHAR, so the COALESCE or CASE fallback supplies the full type
         for source, expected in (
             (
                 "SELECT COALESCE(CONCAT(ARRAY[1], MAX_BY(ARRAY[2], 1), ARRAY[3]), ARRAY[0])[1]",
@@ -90,6 +90,26 @@ class TestTrino(Validator):
             (
                 "WITH t AS (SELECT ARRAY[ARRAY[1, 2]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1] FROM t",
                 "WITH t AS (SELECT ARRAY(ARRAY(1, 2)) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0] FROM t",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[]], ARRAY[ARRAY[]]) ELSE ARRAY[ARRAY[1, 2]] END)[1][1] / 2",
+                "SELECT CAST((CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY()), ARRAY(ARRAY())) ELSE ARRAY(ARRAY(1, 2)) END)[0][0] / 2 AS BIGINT)",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[NULL]], ARRAY[ARRAY[NULL]]) ELSE ARRAY[ARRAY[1, 2]] END)[1][1] / 2",
+                "SELECT CAST((CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY(NULL)), ARRAY(ARRAY(NULL))) ELSE ARRAY(ARRAY(1, 2)) END)[0][0] / 2 AS BIGINT)",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[]], ARRAY[ARRAY[]]) ELSE ARRAY[ARRAY[ARRAY[10, 20]]] END)[1][1][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY()), ARRAY(ARRAY())) ELSE ARRAY(ARRAY(ARRAY(10, 20))) END)[0][0][0]",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[NULL]], ARRAY[ARRAY[NULL]]) ELSE ARRAY[ARRAY[ARRAY[10, 20]]] END)[1][1][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY(NULL)), ARRAY(ARRAY(NULL))) ELSE ARRAY(ARRAY(ARRAY(10, 20))) END)[0][0][0]",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[NULL])], ARRAY[MAP(ARRAY['a'], ARRAY[NULL])]) ELSE ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])] END)[1]['a'][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(NULL))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(NULL)))) ELSE ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))) END)[0]['a'][0]",
             ),
         ):
             with self.subTest(source=source):

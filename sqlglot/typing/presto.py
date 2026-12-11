@@ -62,11 +62,12 @@ def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
         else:
             annotate_array_args(self, expression, args)
 
-        # An element type that isn't fully known can hide array dimensions or nested types, so
-        # such a CONCAT keeps the untyped VARCHAR result and a typed COALESCE or CASE fallback
-        # supplies the full type
+        # An element type that isn't fully known, including the NULL type of an empty array or
+        # untyped NULL, can hide array dimensions or nested types, so such a CONCAT keeps the
+        # untyped VARCHAR result and a typed COALESCE or CASE fallback supplies the full type
         if expression.type and not any(
-            dtype.this == exp.DType.UNKNOWN for dtype in expression.type.find_all(exp.DataType)
+            dtype.this in (exp.DType.UNKNOWN, exp.DType.NULL)
+            for dtype in expression.type.find_all(exp.DataType)
         ):
             return expression
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):

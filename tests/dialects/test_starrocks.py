@@ -7,7 +7,7 @@ class TestStarrocks(Validator):
     dialect = "starrocks"
 
     def test_starrocks(self):
-        self.assertEqual(self.validate_identity("arr[1]").expressions[0], exp.Literal.number(0))
+        self.assertEqual(self.validate_identity("arr[1]").expressions[0], exp.Literal.number(1))
 
         self.validate_identity("SELECT ARRAY_JOIN([1, 3, 5, NULL], '_', 'NULL')")
         self.validate_identity("SELECT ARRAY_JOIN([1, 3, 5, NULL], '_')")

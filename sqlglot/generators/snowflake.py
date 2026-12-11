@@ -772,15 +772,14 @@ class SnowflakeGenerator(generator.Generator):
     def trycast_sql(self, expression: exp.TryCast) -> str:
         value = expression.this
 
-        if value.type is None:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            value = annotate_types(value, dialect=self.dialect)
-
         # Snowflake requires that TRY_CAST's value be a string
         # If TRY_CAST is being roundtripped (since Snowflake is the only dialect that sets "requires_string") or
         # if we can deduce that the value is a string, then we can generate TRY_CAST
-        if expression.args.get("requires_string") or value.is_type(*exp.DataType.TEXT_TYPES):
+        if (
+            expression.args.get("requires_string")
+            or value.is_string
+            or self._with_inferred_type(value).is_type(*exp.DataType.TEXT_TYPES)
+        ):
             return super().trycast_sql(expression)
 
         return self.cast_sql(expression)
@@ -1114,12 +1113,9 @@ class SnowflakeGenerator(generator.Generator):
     def dot_sql(self, expression: exp.Dot) -> str:
         this = expression.this
 
-        if not this.type:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            this = annotate_types(this, dialect=self.dialect)
-
-        if not isinstance(this, exp.Dot) and this.is_type(exp.DType.STRUCT):
+        if not isinstance(this, exp.Dot) and self._with_inferred_type(this).is_type(
+            exp.DType.STRUCT
+        ):
             # Generate colon notation for the top level STRUCT
             return f"{self.sql(this)}:{self.sql(expression, 'expression')}"
 

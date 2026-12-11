@@ -140,21 +140,16 @@ def _unix_to_time_sql(self: PrestoGenerator, expression: exp.UnixToTime) -> str:
     return f"FROM_UNIXTIME(CAST({timestamp} AS DOUBLE) / POW(10, {scale}))"
 
 
-def _to_int(self: PrestoGenerator, expression: exp.Expr) -> exp.Expr:
-    if not expression.type:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        annotate_types(expression, dialect=self.dialect)
-    if expression.type and expression.type.this not in exp.DataType.INTEGER_TYPES:
-        return exp.cast(expression, to=exp.DType.BIGINT)
-    return expression
-
-
 def _date_delta_sql(
     name: str, negate_interval: bool = False
 ) -> t.Callable[[PrestoGenerator, DATE_ADD_OR_SUB], str]:
     def _delta_sql(self: PrestoGenerator, expression: DATE_ADD_OR_SUB) -> str:
-        interval = _to_int(self, expression.expression)
+        interval = expression.expression
+        # Presto can retain DOUBLE for computed intervals (e.g. Spark FLOOR returns BIGINT).
+        if (
+            interval.type and not isinstance(interval, (exp.Column, exp.Cast, exp.Literal))
+        ) or not self._with_inferred_type(interval).is_type(*exp.DataType.INTEGER_TYPES):
+            interval = exp.cast(interval, exp.DType.BIGINT)
         return self.func(
             name,
             unit_to_str(expression),
@@ -508,6 +503,27 @@ class PrestoGenerator(generator.Generator):
             expression.set("expressions", None)
         return super().datatype_sql(expression)
 
+    def _greatest_least_sql(self, expression: exp.Greatest | exp.Least, array_func: str) -> str:
+        if not expression.expressions or not expression.args.get("ignore_nulls"):
+            return self.function_fallback_sql(expression)
+
+        array = self.func(
+            "ARRAY",
+            expression.this,
+            *expression.expressions,
+            prefix="[",
+            suffix="]",
+            normalize=False,
+        )
+        # Presto disallows lambdas in GROUP BY. Removing duplicates does not affect extrema.
+        return self.func(array_func, self.func("ARRAY_EXCEPT", array, "ARRAY[NULL]"))
+
+    def greatest_sql(self, expression: exp.Greatest) -> str:
+        return self._greatest_least_sql(expression, "ARRAY_MAX")
+
+    def least_sql(self, expression: exp.Least) -> str:
+        return self._greatest_least_sql(expression, "ARRAY_MIN")
+
     def exists_sql(self, expression: exp.Exists) -> str:
         if expression.expression:
             return self.func("ANY_MATCH", expression.this, expression.expression)
@@ -570,12 +586,7 @@ class PrestoGenerator(generator.Generator):
         this = expression.this
         is_json = expression.args.get("is_json")
 
-        if this and not (is_json or this.type):
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            this = annotate_types(this, dialect=self.dialect)
-
-        if not (is_json or this.is_type(exp.DType.JSON)):
+        if not (is_json or self._with_inferred_type(this).is_type(exp.DType.JSON)):
             this.replace(exp.cast(this, exp.DType.JSON))
 
         return self.function_fallback_sql(expression)
@@ -650,18 +661,14 @@ class PrestoGenerator(generator.Generator):
         return super().bracket_sql(expression)
 
     def struct_sql(self, expression: exp.Struct) -> str:
-        if not expression.type:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            annotate_types(expression, dialect=self.dialect)
-
+        self._with_inferred_type(expression)
         values: list[str] = []
         schema: list[str] = []
         unknown_type = False
 
         for e in expression.expressions:
             if isinstance(e, exp.PropertyEQ):
-                if e.type and e.type.is_type(exp.DType.UNKNOWN):
+                if not e.type or e.is_type(exp.DType.UNKNOWN):
                     unknown_type = True
                 else:
                     schema.append(f"{self.sql(e, 'this')} {self.sql(e.type)}")

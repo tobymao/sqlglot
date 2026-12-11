@@ -2,15 +2,21 @@ import os
 import unittest
 from unittest import mock
 
-from sqlglot import parse_one, transpile
+from sqlglot import Dialect, exp, parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
-from sqlglot.helper import logger as helper_logger
+from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from sqlglot.parser import logger as parser_logger
 from tests.helpers import (
     assert_logger_contains,
     load_sql_fixture_pairs,
     load_sql_fixtures,
 )
+
+
+def _typed(sql, dialect, schema=None):
+    query = qualify(parse_one(sql, read=dialect), schema=schema, dialect=dialect, identify=False)
+    return annotate_types(query, schema=schema, dialect=dialect)
 
 
 class TestTranspile(unittest.TestCase):
@@ -20,6 +26,81 @@ class TestTranspile(unittest.TestCase):
 
     def validate(self, sql, target, **kwargs):
         self.assertEqual(transpile(sql, **kwargs)[0], target)
+
+    def test_transpile_with_schema(self):
+        sql = "SELECT MD5(s) AS digest FROM t"
+        for dtype, arg in (("STRING", "CAST(s AS VARBINARY)"), ("BINARY", "s")):
+            with self.subTest(dtype=dtype):
+                self.assertEqual(
+                    transpile(sql, read="spark", write="trino", schema={"t": {"s": dtype}}),
+                    [f"SELECT LOWER(TO_HEX(MD5({arg}))) AS digest FROM t"],
+                )
+        self.assertEqual(
+            transpile(sql, read="spark", write="trino"),
+            ["SELECT LOWER(TO_HEX(MD5(CAST(s AS VARBINARY)))) AS digest FROM t"],
+        )
+        athena = Dialect.get_or_raise("athena").parse("SELECT n FROM t", schema={"t": {"n": "INT"}})
+        self.assertTrue(athena[0].selects[0].is_type(exp.DType.INT))
+
+        # Types reach columns that qualify rewrites, e.g. struct fields and lateral aliases
+        self.assertEqual(
+            transpile(
+                "SELECT MD5(p.s) FROM (SELECT NAMED_STRUCT('s', 'abc') AS p) t",
+                read="spark",
+                write="trino",
+                schema={},
+            ),
+            [
+                "SELECT LOWER(TO_HEX(MD5(CAST(p.s AS VARBINARY)))) FROM (SELECT CAST(ROW('abc') AS ROW(s VARCHAR)) AS p) AS t"
+            ],
+        )
+        for sql, expected in (
+            ("SELECT [42, 17] AS a, a[1]", "SELECT ARRAY(42, 17) AS a, a[0]"),
+            ("SELECT [42] AS a, COALESCE(a, a)[1]", "SELECT ARRAY(42) AS a, COALESCE(a, a)[0]"),
+            ("SELECT [[42]] AS a, a[1][1]", "SELECT ARRAY(ARRAY(42)) AS a, a[0][0]"),
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    transpile(sql, read="duckdb", write="spark", schema={}), [expected]
+                )
+
+        for sql in (
+            "SELECT [42, 17] AS a, COALESCE(a, a) AS b",
+            "SELECT [42, 17] AS a, [a, a] AS b",
+        ):
+            with self.subTest(sql=sql):
+                columns = list(parse_one(sql, read="duckdb", schema={}).find_all(exp.Column))
+                self.assertEqual(len(columns), 2)
+                self.assertTrue(all(column.is_type("ARRAY<INT>") for column in columns))
+
+        star = parse_one(
+            "SELECT *, p.s FROM (SELECT NAMED_STRUCT('s', 'abc') AS p) t", read="spark", schema={}
+        )
+        self.assertTrue(star.selects[1].is_type(exp.DType.VARCHAR))
+
+        # Stars on both sides of a struct field leave its position ambiguous, so it stays untyped
+        stars = parse_one(
+            "SELECT p.*, p.s, t.* FROM (SELECT STRUCT('abc' AS s, 9 AS n) AS p, 1 AS u, 2 AS v) t",
+            read="bigquery",
+            schema={},
+        )
+        self.assertIsNone(stars.selects[1].type)
+
+        # A GROUP BY alias is replaced by its ordinal, which is not the aliased value
+        grouped = parse_one(
+            "SELECT 'abc' AS a, COUNT(*) FROM (VALUES (1)) t(u) GROUP BY a",
+            read="duckdb",
+            schema={},
+        )
+        self.assertIsNone(grouped.args["group"].expressions[0].type)
+
+        # The schema only adds types, so unknown columns stay unqualified and untyped
+        for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):
+            with self.subTest(sql=sql):
+                self.assertEqual(
+                    transpile(sql, read="spark", write="trino", schema={}),
+                    transpile(sql, read="spark", write="trino"),
+                )
 
     def test_weird_chars(self):
         self.assertEqual(transpile("0Êß")[0], "0 AS Êß")
@@ -1018,29 +1099,527 @@ WHERE
         )
 
     def test_index_offset(self):
-        with self.assertLogs(helper_logger) as cm:
-            self.validate("x[0]", "x[1]", write="presto", identity=False)
-            self.validate("x[1]", "x[0]", read="presto", identity=False)
+        self.validate("x[0]", "x[0]", write="presto", identity=False)
+        self.validate("x[1]", "x[1]", read="presto", identity=False)
 
-            self.validate("x[x - 1]", "x[x - 1]", write="presto", identity=False)
-            self.validate(
-                "x[array_size(y) - 1]",
-                "x[(CARDINALITY(y) - 1) + 1]",
-                write="presto",
-                identity=False,
-            )
-            self.validate("x[3 - 1]", "x[3]", write="presto", identity=False)
-            self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
+        self.validate("x[x - 1]", "x[x - 1]", write="presto", identity=False)
+        self.validate(
+            "x[array_size(y) - 1]",
+            "x[CARDINALITY(y) - 1]",
+            write="presto",
+            identity=False,
+        )
+        self.validate("x[3 - 1]", "x[3 - 1]", write="presto", identity=False)
+        self.validate("MAP(a, b)[0]", "MAP(a, b)[0]", write="presto", identity=False)
 
+    def test_generation_without_schema(self):
+        for read, write, sql, expected in (
+            (
+                "spark",
+                "duckdb",
+                "SELECT a[size(a)-1] AS v FROM (SELECT array(10,20) AS a) t",
+                "SELECT a[(ARRAY_LENGTH(a) - 1) + 1] AS v FROM (SELECT [10, 20] AS a) AS t",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT a[array_length(a)] AS v FROM (SELECT [10,20] AS a) t",
+                "SELECT a[SIZE(a) - 1] AS v FROM (SELECT ARRAY(10, 20) AS a) AS t",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT SPLIT('a,b,c', ',')[0]",
+                "SELECT STR_SPLIT_REGEX('a,b,c', ',')[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT SPLIT('a,b,c', ',')[1]",
+                "SELECT SPLIT('a,b,c', CONCAT('\\\\Q', ',', '\\\\E'))[0]",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT ARRAY(10, 20, 30)[1 + 1]",
+                "SELECT [10, 20, 30][1 + 1 + 1]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT [10, 20, 30][3 - 1]",
+                "SELECT ARRAY(10, 20, 30)[3 - 1 - 1]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT CONCAT(['abc'], ['bcg'])",
+                "SELECT CONCAT(ARRAY('abc'), ARRAY('bcg'))",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ADD_MONTHS('2023-01-31', 1)",
+                "SELECT CASE WHEN LAST_DAY(CAST('2023-01-31' AS TIMESTAMP)) = CAST('2023-01-31' AS "
+                "TIMESTAMP) THEN LAST_DAY(CAST('2023-01-31' AS TIMESTAMP) + INTERVAL 1 MONTH) ELSE "
+                "CAST('2023-01-31' AS TIMESTAMP) + INTERVAL 1 MONTH END",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ADD_MONTHS('2016-05-15'::DATE, 2.7)",
+                "SELECT CAST(CASE WHEN LAST_DAY(CAST('2016-05-15' AS DATE)) = CAST('2016-05-15' AS DATE) "
+                "THEN LAST_DAY(CAST('2016-05-15' AS DATE) + TO_MONTHS(CAST(ROUND(2.7) AS INT))) ELSE "
+                "CAST('2016-05-15' AS DATE) + TO_MONTHS(CAST(ROUND(2.7) AS INT)) END AS DATE)",
+            ),
+            (
+                "spark",
+                "trino",
+                "SELECT TIMESTAMPADD(MINUTE, FLOOR(EXTRACT(MINUTE FROM TIMESTAMP '2024-01-01 "
+                "00:45:00')/30)*30, TIMESTAMP '2024-01-01 00:00:00')",
+                "SELECT DATE_ADD('MINUTE', CAST(FLOOR(CAST(EXTRACT(MINUTE FROM CAST('2024-01-01 00:45:00' "
+                "AS TIMESTAMP WITH TIME ZONE)) AS DOUBLE) / NULLIF(30, 0)) * 30 AS BIGINT), "
+                "CAST('2024-01-01 00:00:00' AS TIMESTAMP WITH TIME ZONE))",
+            ),
+            (
+                "duckdb",
+                "trino",
+                "SELECT struct_pack(a := 1, b := 'abc').a",
+                "SELECT CAST(ROW(1, 'abc') AS ROW(a INTEGER, b VARCHAR)).a",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT BITAND_AGG(1.5)",
+                "SELECT BIT_AND(CAST(ROUND(1.5) AS INT))",
+            ),
+            (
+                "duckdb",
+                "postgres",
+                "SELECT ROUND(CAST(1.25 AS DOUBLE) + CAST(0.1 AS DOUBLE),1)",
+                "SELECT ROUND(CAST(CAST(1.25 AS DOUBLE PRECISION) + CAST(0.1 AS DOUBLE PRECISION) AS "
+                "DECIMAL), 1)",
+            ),
+        ):
+            with self.subTest(sql=sql, read=read, write=write):
+                self.assertEqual(transpile(sql, read=read, write=write)[0], expected)
+
+    def test_generation_with_source_types(self):
+        query = qualify(
+            parse_one("SELECT ROUND(n, 1) FROM t", read="duckdb"),
+            schema={"t": {"n": "DOUBLE"}},
+            dialect="duckdb",
+            identify=False,
+        )
+        annotate_types(
+            query, schema={"t": {"n": "DOUBLE"}}, dialect="duckdb", overwrite_types=False
+        )
+        with mock.patch("sqlglot.optimizer.annotate_types.TypeAnnotator.annotate") as infer:
             self.assertEqual(
-                cm.output,
-                [
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (-1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                ],
+                query.sql("postgres"), "SELECT ROUND(CAST(t.n AS DECIMAL), 1) AS _col_0 FROM t AS t"
             )
+            infer.assert_not_called()
+
+    def test_index_offset_literal_list(self):
+        indices: list[exp.Literal] = [exp.Literal(this="1", is_string=False)]
+        self.assertIs(exp.apply_index_offset(exp.column("a"), indices, 0), indices)
+
+    def test_index_offset_typed_child(self):
+        this = exp.column("a")
+        this.type = exp.DataType.build("ARRAY<INT>")
+        i = exp.column("i")
+        i.type = exp.DataType.build("INT")
+        index = exp.apply_index_offset(this, [i + 1], 1)
+        self.assertEqual(index[0].sql(), "i + 1 + 1")
+        self.assertTrue(i.is_type(exp.DType.INT))
+
+    def test_postgres_unnest_json_array(self):
+        for sql, expected in (
+            (
+                "SELECT v FROM UNNEST(CAST(CAST(JSON_PARSE('[1]') AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM JSON_ARRAY_ELEMENTS(CAST(CAST('[1]' AS JSON) AS JSON)) AS u(v)",
+            ),
+            (
+                "SELECT v FROM UNNEST(CAST(CAST(ARRAY[JSON '1'] AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM UNNEST(CAST(CAST(ARRAY[CAST('1' AS JSON)] AS JSON[]) AS JSON[])) AS u(v)",
+            ),
+            (
+                "SELECT v FROM t CROSS JOIN UNNEST(CAST(CAST(t.a AS ARRAY(JSON)) AS ARRAY(JSON))) AS u(v)",
+                "SELECT u.v AS v FROM t AS t CROSS JOIN UNNEST(CAST(CAST(t.a AS JSON[]) AS JSON[])) AS u(v)",
+            ),
+        ):
+            with self.subTest(sql=sql):
+                query = qualify(parse_one(sql, read="trino"), dialect="trino", identify=False)
+                self.assertEqual(annotate_types(query, dialect="trino").sql("postgres"), expected)
+
+    def test_typed_index_offset(self):
+        schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
+        sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"
+        typed = _typed(sql, "spark", schema)
+        self.assertEqual(
+            [projection.this.sql("presto") for projection in typed.selects],
+            ["t.a[t.i + 1]", "t.m[1][t.i + 1]", "t.a[(3 - 1) + 1]"],
+        )
+        self.assertEqual(
+            [projection.this.sql("spark") for projection in typed.selects],
+            ["t.a[t.i]", "t.m[1][t.i]", "t.a[3 - 1]"],
+        )
+
+    def test_typed_subscript_inputs(self):
+        for source, target, sql, expected, dtype in (
+            (
+                "spark",
+                "postgres",
+                "SELECT ARRAY(10, 20)[0] AS v",
+                "(ARRAY[10, 20])[1]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT (SELECT [10,20])[1] AS v",
+                "(SELECT [10, 20] AS _col_0)[0]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "WITH t AS (SELECT {'xs':[10,20]} AS s) SELECT s['xs'][1] AS v FROM t",
+                "t.s.xs[0]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT ({'xs': [10, 20]})[CAST('xs' AS VARCHAR)][1] AS v",
+                "(STRUCT([10, 20] AS xs)).xs[0]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT ({'a.b': [10, 20]})[CAST('a.b' AS VARCHAR)][1] AS v",
+                "(STRUCT([10, 20] AS `a.b`)).`a.b`[0]",
+                "INT",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                """WITH t AS (SELECT PARSE_JSON('{"xs":[10,20]}')::VARIANT AS v) SELECT v['xs'][1] AS n FROM t""",
+                "T.V['xs'][2]",
+                "VARIANT",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT STRING_SPLIT('10,20', ',')[1] AS v",
+                "SPLIT('10,20', ',')[0]",
+                "VARCHAR",
+            ),
+            (
+                "duckdb",
+                "bigquery",
+                "SELECT LIST_FILTER([10,20], LAMBDA x: x > 0)[1] AS v",
+                "ARRAY(SELECT x FROM UNNEST([10, 20]) AS x WHERE x > 0)[0]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "duckdb",
+                "SELECT LIST_TRANSFORM([10], LAMBDA x, i: i) AS v",
+                "LIST_TRANSFORM([10], LAMBDA x, i : i)",
+                "ARRAY<BIGINT>",
+            ),
+            (
+                "spark",
+                "spark",
+                "SELECT TRANSFORM(ARRAY(10), (x, i) -> i) AS v",
+                "TRANSFORM(ARRAY(10), (x, i) -> i)",
+                "ARRAY<INT>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> x[0]) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : x[1])",
+                "ARRAY<INT>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> TRANSFORM(ARRAY(0), i -> x[i])) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : LIST_TRANSFORM([0], LAMBDA i : x[i + 1]))",
+                "ARRAY<ARRAY<INT>>",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "SELECT TRANSFORM(ARRAY(ARRAY(10,20)), x -> TRANSFORM(ARRAY(MAP(0,42)), x -> x[0])) AS v",
+                "LIST_TRANSFORM([[10, 20]], LAMBDA x : LIST_TRANSFORM([MAP([0], [42])], LAMBDA x : x[0]))",
+                "ARRAY<ARRAY<INT>>",
+            ),
+        ):
+            with self.subTest(source=source, sql=sql):
+                result = _typed(sql, source).selects[0].this
+                self.assertEqual(result.type, exp.DataType.build(dtype))
+                self.assertEqual(result.sql(target), expected)
+
+    def test_typed_struct_key_with_nested_casts(self):
+        sql = (
+            "SELECT s[CAST(CAST('field' AS VARCHAR) AS VARCHAR)] AS v "
+            "FROM (SELECT {'field': 42} AS s) AS t"
+        )
+        query = qualify(parse_one(sql, read="duckdb"), dialect="duckdb", identify=False)
+        typed = annotate_types(query, dialect="duckdb")
+        self.assertEqual(typed.selects[0].this.sql("bigquery"), "t.s.field")
+
+    def test_nested_subscript_types(self):
+        for source, target, sql, expected in (
+            (
+                "duckdb",
+                "spark",
+                "WITH t AS (SELECT MAP(['xs'], [[10,20]]) AS m) SELECT m.xs[1] AS v FROM t",
+                ["t.m.`xs`[0]"],
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(10,20))[0][1] AS v",
+                ["[[10, 20]][1][2]"],
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT TRANSFORM(ARRAY[10,20], x -> x+1)[1] AS v, ARRAY_DISTINCT(ARRAY[10,20])[1] AS d, REVERSE(ARRAY[10,20])[1] AS r",
+                [
+                    "TRANSFORM(ARRAY(10, 20), x -> x + 1)[0]",
+                    "ARRAY_DISTINCT(ARRAY(10, 20))[0]",
+                    "REVERSE(ARRAY(10, 20))[0]",
+                ],
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "SELECT ARRAY_CONSTRUCT(PARSE_JSON('[10,20]'))[0][0] AS v",
+                ["[JSON('[10,20]')][1][0]"],
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT ARRAY_REMOVE(ARRAY[0,10,20], 0)[1] AS v",
+                ["ARRAY_REMOVE(ARRAY(0, 10, 20), 0)[0]"],
+            ),
+        ):
+            with self.subTest(source=source, sql=sql):
+                typed = _typed(sql, source)
+                self.assertEqual([p.this.sql(target) for p in typed.selects], expected)
+
+    def test_element_at_index_offset(self):
+        schema = {"t": {"a": "ARRAY(INTEGER)", "m": "MAP(INTEGER, INTEGER)", "i": "INTEGER"}}
+        typed = _typed("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", "presto", schema)
+        self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
+
+    def test_schema_typed_subscripts(self):
+        schema = {
+            "t": {
+                "m": "MAP(VARCHAR, INTEGER)",
+                "mi": "MAP(INTEGER, INTEGER)",
+                "a": "ARRAY(INTEGER)",
+                "aa": "ARRAY(ARRAY(INTEGER))",
+                "am": "ARRAY(MAP(INTEGER, INTEGER))",
+                "r": "ROW(a ARRAY(INTEGER))",
+                "k": "VARCHAR",
+                "i": "INTEGER",
+            }
+        }
+        for sql, expected in (
+            ("REGEXP_EXTRACT_ALL(k, '[a-z]')[1]", "REGEXP_EXTRACT_ALL(t.k, '[a-z]')[0]"),
+            ("REGEXP_SPLIT(k, ',')[1]", "REGEXP_SPLIT(t.k, ',')[0]"),
+            ("m['k']", "t.m['k']"),
+            ("mi[1]", "t.mi[1]"),
+            ("mi[i]", "t.mi[t.i]"),
+            ("a[1]", "t.a[0]"),
+            ("a[i + 1]", "t.a[(t.i + 1) - 1]"),
+            ("aa[1][2]", "t.aa[0][1]"),
+            ("am[1][3]", "t.am[0][3]"),
+            ("r[1][1]", "t.r[0][0]"),
+            ("SPLIT(k, ',')[1]", "SPLIT(t.k, ',')[0]"),
+            (
+                "ARRAY_REMOVE(a, 0)[1]",
+                "ARRAY(SELECT _u FROM UNNEST(t.a) AS _u WHERE _u <> 0)[0]",
+            ),
+            ("ARRAY_EXCEPT(a, a)[1]", "ARRAY_EXCEPT(t.a, t.a)[0]"),
+            ("ARRAY_INTERSECT(a, a)[1]", "ARRAY_INTERSECT(t.a, t.a)[0]"),
+            ("FLATTEN(aa)[1]", "FLATTEN(t.aa)[0]"),
+            ("MAP_KEYS(m)[1]", "MAP_KEYS(t.m)[0]"),
+        ):
+            with self.subTest(sql=sql):
+                typed = _typed(f"SELECT {sql} FROM t", "trino", schema)
+                self.assertEqual(typed.selects[0].this.sql("bigquery"), expected)
+
+    def test_annotated_array_calls_keep_positions(self):
+        for read, write, sql, expected in (
+            ("spark", "duckdb", "FLATTEN(ARRAY(ARRAY(10, 20)))[0]", "FLATTEN([[10, 20]])[1]"),
+            ("spark", "duckdb", "MAP_VALUES(MAP(1, 10))[0]", "MAP_VALUES(MAP([1], [10]))[1]"),
+            (
+                "trino",
+                "spark",
+                "MAP_KEYS(MAP_FROM_ENTRIES(ARRAY[ROW(10, 20)]))[1]",
+                "MAP_KEYS(MAP_FROM_ENTRIES(ARRAY(STRUCT(10, 20))))[0]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_APPEND([10], 20)[1]",
+                "ARRAY_APPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
+            ),
+            ("duckdb", "spark", "LIST_DISTINCT([10])[1]", "ARRAY_DISTINCT(ARRAY(10))[0]"),
+            ("trino", "spark", "SHUFFLE(ARRAY[10])[1]", "SHUFFLE(ARRAY(10))[0]"),
+            (
+                "duckdb",
+                "spark",
+                "LIST_PREPEND(20, [10])[1]",
+                "ARRAY_PREPEND(COALESCE(ARRAY(10), ARRAY()), 20)[0]",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "LIST_TRANSFORM([10, 20], x -> x + 1)[1]",
+                "TRANSFORM(ARRAY(10, 20), x -> x + 1)[0]",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "ARRAY_ALL(CAST(a AS ARRAY(ARRAY(INT))), x -> x[0] = 10)",
+                "LIST_REDUCE(LIST_TRANSFORM(CAST(a AS INT[][]), LAMBDA x : x[1] = 10), LAMBDA _a, _b : _a AND _b, TRUE)",
+            ),
+            (
+                "snowflake",
+                "duckdb",
+                "ARRAY_ANY(CAST(a AS ARRAY(ARRAY(INT))), x -> x[0] = 10)",
+                "(ARRAY_LENGTH(CAST(a AS INT[][])) = 0 OR ARRAY_LENGTH(LIST_FILTER(CAST(a AS INT[][]), LAMBDA x : x[1] = 10)) <> 0)",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "COLLECT_SET(BIT_COUNT(3))[0]",
+                "LIST(DISTINCT BIT_COUNT(3)) FILTER(WHERE NOT BIT_COUNT(3) IS NULL)[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "ARRAY_UNION(ARRAY[10], ARRAY[20])[1]",
+                "ARRAY_UNION(ARRAY(10), ARRAY(20))[0]",
+            ),
+            (
+                "spark",
+                "duckdb",
+                "TRANSFORM(ARRAY(10, 20), (x, i) -> x + i * 0)[0]",
+                "LIST_TRANSFORM([10, 20], LAMBDA x, i : x + i * 0)[1]",
+            ),
+            (
+                "trino",
+                "spark",
+                "ZIP_WITH(ARRAY[ARRAY[10]], ARRAY[ARRAY[1]], (a, b) -> a[1] + b[1])[1]",
+                "ZIP_WITH(ARRAY(ARRAY(10)), ARRAY(ARRAY(1)), (a, b) -> a[0] + b[0])[0]",
+            ),
+            (
+                "spark",
+                "trino",
+                "EXISTS(ARRAY(ARRAY(10, 20)), x -> x[0] = 10)",
+                "ANY_MATCH(ARRAY[ARRAY[10, 20]], x -> x[1] = 10)",
+            ),
+            (
+                "trino",
+                "spark",
+                "REDUCE(ARRAY[ARRAY[10]], ARRAY[0], (s, x) -> ARRAY[s[1] + x[1]], s -> s[1])",
+                "AGGREGATE(ARRAY(ARRAY(10)), ARRAY(0), (s, x) -> ARRAY(s[0] + x[0]), s -> s[0])",
+            ),
+            (
+                "trino",
+                "spark",
+                "ARRAY_SORT(ARRAY[ARRAY[2], ARRAY[1]], (a, b) -> a[1] - b[1])[1][1]",
+                "ARRAY_SORT(ARRAY(ARRAY(2), ARRAY(1)), (a, b) -> a[0] - b[0])[0][0]",
+            ),
+        ):
+            with self.subTest(sql=sql, write=write):
+                typed = annotate_types(parse_one(sql, read=read), dialect=read)
+                self.assertEqual(typed.sql(write), expected)
+
+        typed = annotate_types(
+            parse_one("CONCAT(ARRAY(10), ARRAY(20))[0]", read="spark"), dialect="spark"
+        )
+        self.assertEqual(typed.this.type.sql(), "ARRAY<INT>")
+        self.assertTrue(typed.sql("duckdb").endswith("[1]"))
+
+        # Other arities stay anonymous, e.g. for a UDF of the same name
+        for sql in ("MAP_VALUES(1, 2)", "ARRAY_UNION(a, b, c)", "ZIP_WITH(a, b)"):
+            with self.subTest(sql=sql):
+                udf = parse_one(sql)
+                self.assertIsInstance(udf, exp.Anonymous)
+                self.assertEqual(udf.sql(), sql)
+
+    def test_schemaless_array_calls_keep_positions(self):
+        for read, write, sql, expected in (
+            (
+                "spark",
+                "duckdb",
+                "SELECT SPLIT('ab,cd', ',')[0]",
+                "STR_SPLIT_REGEX('ab,cd', ',')[1]",
+            ),
+            ("spark", "duckdb", "SELECT ARRAY_SORT(ARRAY(10, 20))[0]", "LIST_SORT([10, 20])[1]"),
+            ("spark", "duckdb", "SELECT (SELECT ARRAY(10, 20))[0]", "(SELECT [10, 20])[1]"),
+            ("spark", "duckdb", "SELECT (ARRAY(10, 20))[0]", "([10, 20])[1]"),
+            ("spark", "duckdb", "SELECT ARRAY(ARRAY(10, 20))[0][0]", "[[10, 20]][1][1]"),
+            ("spark", "duckdb", "SELECT ARRAY(10, 20)[0 + 0]", "[10, 20][0 + 0 + 1]"),
+            ("trino", "bigquery", "SELECT SPLIT('a,b', ',')[1]", "SPLIT('a,b', ',')[0]"),
+            (
+                "trino",
+                "bigquery",
+                "SELECT REGEXP_SPLIT('a,b', ',')[1]",
+                "REGEXP_SPLIT('a,b', ',')[0]",
+            ),
+            (
+                "trino",
+                "spark",
+                "SELECT REGEXP_EXTRACT_ALL('ab', '[a-z]')[1]",
+                "REGEXP_EXTRACT_ALL('ab', '[a-z]', 0)[0]",
+            ),
+        ):
+            with self.subTest(sql=sql, write=write):
+                self.assertEqual(transpile(sql, read=read, write=write)[0], f"SELECT {expected}")
+
+    def test_bigquery_struct_and_safe_subscripts(self):
+        bracket = parse_one("s[('a')]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<a INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s.a")
+
+        bracket = parse_one("s[CAST(CAST('field' AS VARCHAR) AS VARCHAR)]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<field INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s.field")
+
+        bracket = parse_one("s[CONCAT('a', 'b')]", read="duckdb")
+        bracket.this.type = exp.DataType.build("STRUCT<ab INT>")
+        self.assertEqual(bracket.sql("bigquery"), "s[CONCAT('a', 'b')]")
+
+        bracket = parse_one("a[0]", read="spark")
+        bracket.set("safe", True)
+        self.assertEqual(bracket.sql("bigquery"), "a[SAFE_OFFSET(0)]")
+
+    def test_schema_typed_array_set_operations(self):
+        schema = {"t": {"a": "ARRAY(INTEGER)", "ad": "ARRAY(DECIMAL(12, 2))"}}
+        for func in ("ARRAY_INTERSECT", "ARRAY_EXCEPT"):
+            for left, right in (("a", "ad"), ("ad", "a")):
+                with self.subTest(func=func, left=left, right=right):
+                    sql = f"SELECT {func}({left}, {right})[1] / 2 FROM t"
+                    division = _typed(sql, "trino", schema).selects[0].this
+                    # The common DECIMAL's precision isn't inferred
+                    self.assertEqual(division.this.this.type.sql(), "ARRAY<UNKNOWN>")
+                    self.assertEqual(division.sql("trino"), f"{func}(t.{left}, t.{right})[1] / 2")
+
+        sql = "SELECT ARRAY_INTERSECT(a, a)[1] / 2 FROM t"
+        division = _typed(sql, "trino", schema).selects[0].this
+        self.assertTrue(division.this.is_type(exp.DType.INT))
 
     def test_identify_lambda(self):
         self.validate("x(y -> y)", 'X("y" -> "y")', identify=True)

@@ -3912,8 +3912,8 @@ class Generator:
         return apply_index_offset(
             expression.this,
             expression.expressions,
-            (index_offset or self.dialect.INDEX_OFFSET) - expression.args.get("offset", 0),
-            dialect=self.dialect,
+            (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
+            positional=expression.args.get("offset") is not None,
         )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:
@@ -4025,6 +4025,13 @@ class Generator:
 
         return self.func(func_name, expression.this, expression.expression)
 
+    def _with_inferred_type(self, expression: E) -> E:
+        if expression.type is None or expression.is_type(exp.DType.UNKNOWN):
+            from sqlglot.optimizer.annotate_types import annotate_types
+
+            annotate_types(expression, dialect=self.dialect, overwrite_types=False)
+        return expression
+
     def convert_concat_args(self, expression: exp.Func) -> list[exp.Expr]:
         args = expression.expressions
         if isinstance(expression, exp.ConcatWs):
@@ -4042,12 +4049,7 @@ class Generator:
         if not concat_coalesce and expression.args.get("coalesce"):
 
             def _wrap_with_coalesce(e: exp.Expr) -> exp.Expr:
-                if not e.type:
-                    import sqlglot.optimizer.annotate_types
-
-                    e = sqlglot.optimizer.annotate_types.annotate_types(e, dialect=self.dialect)
-
-                if e.is_string or e.is_type(exp.DType.ARRAY):
+                if e.is_string or self._with_inferred_type(e).is_type(exp.DType.ARRAY):
                     return e
 
                 return exp.func("coalesce", e, exp.Literal.string(""))
@@ -5658,12 +5660,7 @@ class Generator:
 
     def toarray_sql(self, expression: exp.ToArray) -> str:
         arg = expression.this
-        if not arg.type:
-            import sqlglot.optimizer.annotate_types
-
-            arg = sqlglot.optimizer.annotate_types.annotate_types(arg, dialect=self.dialect)
-
-        if arg.is_type(exp.DType.ARRAY):
+        if self._with_inferred_type(arg).is_type(exp.DType.ARRAY):
             return self.sql(arg)
 
         cond_for_null = arg.is_(exp.null())
@@ -6786,12 +6783,7 @@ class Generator:
         this = expression.this
         expr = expression.expression
 
-        if not this.type or not expression.type:
-            import sqlglot.optimizer.annotate_types
-
-            this = sqlglot.optimizer.annotate_types.annotate_types(this, dialect=self.dialect)
-
-        if this.is_type(*(exp.DType.ARRAY, exp.DType.MAP)):
+        if self._with_inferred_type(this).is_type(exp.DType.ARRAY, exp.DType.MAP):
             return self.sql(exp.Bracket(this=this, expressions=[expr]))
 
         return self.sql(exp.JSONExtract(this=this, expression=self.dialect.to_json_path(expr)))

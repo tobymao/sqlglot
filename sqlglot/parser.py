@@ -19,7 +19,6 @@ from sqlglot.errors import (
     highlight_sql,
     merge_errors,
 )
-from sqlglot.expressions import apply_index_offset
 from sqlglot.helper import ensure_list, i64, seq_get
 from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.time import format_time
@@ -32,6 +31,7 @@ if t.TYPE_CHECKING:
     from sqlglot._typing import BuilderArgs, E
     from sqlglot.dialects.dialect import Dialect, DialectType
     from sqlglot.expressions import ExpOrStr
+    from sqlglot.schema import Schema
 
     T = t.TypeVar("T")
     TCeilFloor = t.TypeVar("TCeilFloor", exp.Ceil, exp.Floor)
@@ -46,6 +46,16 @@ TEXTS_TYPE = t.Union[tuple[str, ...], list[str], t.AbstractSet[str], t.Mapping[s
 
 # Used to detect alphabetical characters and +/- in timestamp literals
 TIME_ZONE_RE: Pattern[str] = re.compile(r":.*?[a-zA-Z\+\-]")
+
+
+def build_with_arity(expr_type: type[exp.Func], arity: int) -> t.Callable[[BuilderArgs], exp.Expr]:
+    # Other arities stay anonymous, e.g. a UDF that shares the function's name
+    def _builder(args: BuilderArgs) -> exp.Expr:
+        if len(args) == arity:
+            return expr_type.from_arg_list(args)
+        return exp.Anonymous(this=expr_type.sql_name(), expressions=args)
+
+    return _builder
 
 
 def build_var_map(args: BuilderArgs) -> exp.StarMap | exp.VarMap:
@@ -370,6 +380,34 @@ class IsPredicatePrecedence(Enum):
     LOW = auto()
 
 
+def _list_replacements(
+    siblings: list[exp.Expr], stars: list[bool], current: list[t.Any]
+) -> dict[int, exp.Expr]:
+    """Maps positions in a list argument to the nodes that took their place after qualification."""
+    # Siblings that are still in the list anchor the alignment. Between two anchors, only a star
+    # can change the number of nodes, so a position is matched from a side without one.
+    positions = {id(node): j for j, node in enumerate(current)}
+    anchors = [(i, positions[id(node)]) for i, node in enumerate(siblings) if id(node) in positions]
+    replacements = {}
+    lo, lo_current = -1, -1
+    for hi, hi_current in (*anchors, (len(siblings), len(current))):
+        gap = range(lo + 1, hi)
+        star_positions = [i for i in gap if stars[i]]
+        for i in gap:
+            j = None
+            if not star_positions:
+                if hi - lo == hi_current - lo_current:
+                    j = lo_current + i - lo
+            elif i < star_positions[0]:
+                j = lo_current + i - lo
+            elif i > star_positions[-1]:
+                j = hi_current - (hi - i)
+            if j is not None and lo_current < j < hi_current:
+                replacements[i] = current[j]
+        lo, lo_current = hi, hi_current
+    return replacements
+
+
 class Parser:
     """
     Parser consumes a list of tokens produced by the Tokenizer and produces a parsed syntax tree.
@@ -385,6 +423,8 @@ class Parser:
             Default: 3
         max_nodes: Maximum number of AST nodes to prevent memory exhaustion.
             Set to -1 (default) to disable the check.
+        schema: Optional source schema used to infer expression types
+            after parsing each statement.
     """
 
     __slots__ = (
@@ -393,6 +433,7 @@ class Parser:
         "max_errors",
         "max_nodes",
         "dialect",
+        "schema",
         "sql",
         "errors",
         "_tokens",
@@ -427,7 +468,10 @@ class Parser:
         "ARRAY_INTERSECTION": lambda args: exp.ArrayIntersect(expressions=args),
         "ARRAY_PREPEND": build_array_prepend,
         "ARRAY_REMOVE": build_array_remove,
+        "ARRAY_UNION": build_with_arity(exp.ArrayUnion, 2),
         "COUNT": lambda args: exp.Count(this=seq_get(args, 0), expressions=args[1:], big_int=True),
+        "MAP_VALUES": build_with_arity(exp.MapValues, 1),
+        "ZIP_WITH": build_with_arity(exp.ZipWith, 3),
         "CONCAT": lambda args, dialect: exp.Concat(
             expressions=args,
             safe=not dialect.STRICT_STRING_CONCAT,
@@ -2068,12 +2112,15 @@ class Parser:
         max_errors: int = 3,
         max_nodes: int = -1,
         dialect: DialectType = None,
+        *,
+        schema: dict[str, object] | Schema | None = None,
     ):
         self.error_level: ErrorLevel = error_level or ErrorLevel.IMMEDIATE
         self.error_message_context: int = error_message_context
         self.max_errors: int = max_errors
         self.max_nodes: int = max_nodes
         self.dialect: t.Any = _resolve_dialect(dialect)
+        self.schema = schema
         self.sql: str = ""
         self.errors: list[ParseError] = []
         self._tokens: list[Token] = []
@@ -2414,12 +2461,89 @@ class Parser:
         self._chunks = chunks
 
         try:
-            return self._parse_batch_statements(parse_method, sep_first_statement=False)
+            statements = self._parse_batch_statements(
+                parse_method=parse_method, sep_first_statement=False
+            )
         except RecursionError as e:
             error = self._make_error("Maximum recursion depth exceeded while parsing")
             # mypyc drops the explicit cause in `raise ... from ...`.
             error.__cause__ = e
             raise error
+
+        if self.schema is not None:
+            from sqlglot.optimizer.annotate_types import annotate_types
+            from sqlglot.optimizer.qualify import qualify
+            from sqlglot.schema import ensure_schema
+
+            schema = ensure_schema(self.schema, dialect=self.dialect)
+            for statement in statements:
+                if statement is None:
+                    continue
+
+                # Types are inferred on a qualified copy and carried back to the matching nodes,
+                # so the schema only adds type information and the parsed SQL stays as written
+                copy = statement.copy()
+                # Columns in the same list argument share one snapshot of its original nodes
+                lists: dict[tuple[int, str], tuple[list[exp.Expr], list[bool]]] = {}
+                nodes = []
+                for node, twin in zip(statement.walk(), copy.walk()):
+                    parent, arg_key = twin.parent, twin.arg_key
+                    if isinstance(twin, exp.Column) and parent and arg_key:
+                        value = parent.args.get(arg_key)
+                        if isinstance(value, list) and (id(parent), arg_key) not in lists:
+                            lists[(id(parent), arg_key)] = (
+                                list(value),
+                                [sibling.is_star for sibling in value],
+                            )
+                    nodes.append((node, twin, twin.this, parent, arg_key, twin.index))
+                qualified = qualify(
+                    copy,
+                    dialect=self.dialect,
+                    schema=schema,
+                    identify=False,
+                    validate_qualify_columns=False,
+                    sql=sql,
+                    max_nodes=self.max_nodes,
+                )
+                annotate_types(qualified, schema=schema)
+
+                # Qualify edits nodes in place or replaces them. A node still in the qualified
+                # tree keeps its meaning, except a column whose `this` changed: it was reused as
+                # the root of a struct field lookup. A column that was replaced, e.g. an expanded
+                # alias or a struct field turned into a Dot, is represented by what took its place.
+                # Anything else is left untyped, since a missing type is safer than a wrong one.
+                in_tree = {id(n) for n in qualified.walk()}
+                mappings: dict[tuple[int, str], dict[int, exp.Expr]] = {}
+                for node, twin, this, parent, arg_key, index in nodes:
+                    typed: exp.Expr | None = None
+                    if id(twin) in in_tree and (
+                        not isinstance(twin, exp.Column) or twin.this is this
+                    ):
+                        typed = twin
+                    elif (
+                        isinstance(node, exp.Column)
+                        and not node.is_star
+                        and parent is not None
+                        and arg_key
+                        and id(parent) in in_tree
+                    ):
+                        current = parent.args.get(arg_key)
+                        key = (id(parent), arg_key)
+                        if isinstance(current, exp.Expr):
+                            typed = current
+                        elif isinstance(current, list) and key in lists and index is not None:
+                            if key not in mappings:
+                                mappings[key] = _list_replacements(*lists[key], current)
+                            typed = mappings[key].get(index)
+
+                        # A literal can be a generated ordinal, e.g. in GROUP BY, not the value
+                        if isinstance(typed, exp.Literal):
+                            typed = None
+
+                    if typed is not None and typed._type is not None:
+                        node._type = typed._type
+
+        return statements
 
     def _warn_unsupported(self) -> None:
         if self._tokens_size <= 1:
@@ -8641,12 +8765,10 @@ class Parser:
                     dialect=self.dialect,
                 )
 
-            expressions = apply_index_offset(
-                this, expressions, -self.dialect.INDEX_OFFSET, dialect=self.dialect
-            )
-            this = self.expression(
-                exp.Bracket(this=this, expressions=expressions), comments=this.pop_comments()
-            )
+            bracket = exp.Bracket(this=this, expressions=expressions)
+            if self.dialect.INDEX_OFFSET:
+                bracket.set("source_offset", self.dialect.INDEX_OFFSET)
+            this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)
         return self._parse_bracket(this)

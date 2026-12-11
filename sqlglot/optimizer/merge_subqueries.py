@@ -10,9 +10,7 @@ from sqlglot.helper import find_new_name, seq_get
 from sqlglot.optimizer.helpers import (
     has_implicit_grouping,
     is_implicit_group_by_all,
-    is_positional_key,
     projection_has_aggregate,
-    unwrap_ordinal,
 )
 from sqlglot.optimizer.scope import Scope, find_all_in_scope, find_in_scope, traverse_scope
 
@@ -249,13 +247,10 @@ def merge_derived_tables(
     return expression
 
 
-def _projection_ordinals(select: exp.Select, source: str) -> dict[str, int]:
-    ordinals: dict[str, int] = {}
-    for i, projection in enumerate(select.selects, 1):
-        column = projection.unalias()
-        if isinstance(column, exp.Column) and column.table == source:
-            ordinals.setdefault(column.name, i)
-    return ordinals
+def _is_numeric_literal(expression: exp.Expr) -> bool:
+    while isinstance(expression, (exp.Paren, exp.Neg)):
+        expression = expression.this
+    return expression.is_number
 
 
 def _mergeable(
@@ -321,35 +316,40 @@ def _mergeable(
             for column in outer_scope.columns
         )
 
-    def _literal_key_unmergeable(number_literal_aliases: set[str]) -> bool:
+    def _literal_group_unmergeable(number_literal_aliases: set[str]) -> bool:
         """
-        A numeric-literal projection, including a parenthesized or signed one like (-3), can't be
-        inlined into an ORDER BY, DISTINCT ON or GROUP BY key, because there it would become a
-        projection ordinal. This also applies to keys of correlated subqueries. A reference that
-        is itself a top-level GROUP BY item can merge as the ordinal of the first outer projection
-        that selects it; any other reference inside the outer GROUP BY, e.g., ROLLUP / CUBE /
-        GROUPING SETS, tuples, expressions, etc, blocks the merge, since ordinals aren't
-        universally supported there, e.g., Trino only accepts columns.
+        A numeric-literal projection referenced in GROUP BY can't be inlined, because a bare
+        integer literal is positional. A reference that is itself a top-level GROUP BY item
+        can merge as the ordinal of the outer projection that selects it; any other reference,
+        e.g., ROLLUP / CUBE / GROUPING SETS, tuples, expressions, etc, blocks the merge, since
+        ordinals aren't universally supported there, e.g., Presto / Trino only accept columns.
         """
+        group = outer_args.get("group")
+        if not group:
+            return False
+
         if not number_literal_aliases:
             return False
 
-        group = outer_args.get("group")
-        top_level_group_ids = {id(e.unnest()) for e in group.expressions} if group else ()
         grouped = set()
-        # Use the same columns as the inliner, including references in correlated queries.
-        for column in outer_scope.columns:
-            if column.table != inner_name or column.name not in number_literal_aliases:
+        top_level_ids = {id(e.unnest()) for e in group.expressions}
+        for col in group.find_all(exp.Column):
+            if col.table != inner_name or col.name not in number_literal_aliases:
                 continue
-            if id(column) in top_level_group_ids:
-                grouped.add(column.name)
-            elif is_positional_key(column) or (group and column.find_ancestor(exp.Group) is group):
+            if id(col) not in top_level_ids:
                 return True
+            grouped.add(col.name)
 
         if not grouped:
             return False
 
-        return not grouped.issubset(_projection_ordinals(t.cast(exp.Select, outer), inner_name))
+        projected = set()
+        for s in t.cast(exp.Select, outer).selects:
+            unaliased = s.unalias()
+            if isinstance(unaliased, exp.Column) and unaliased.table == inner_name:
+                projected.add(unaliased.name)
+
+        return not grouped <= projected
 
     def _outer_select_joins_on_inner_select_join(projections: dict[str, exp.Expr]) -> bool:
         """
@@ -394,6 +394,18 @@ def _mergeable(
                 return True
             node = node.parent
         return False
+
+    def _literal_in_order_by(number_literal_aliases: set[str]) -> bool:
+        """A numeric-literal projection under a bare ORDER BY key can't merge (would become positional)."""
+        order = outer_args.get("order")
+        if not order:
+            return False
+        ordered = {
+            key.name
+            for o in order.expressions
+            if isinstance(key := o.this.unnest(), exp.Column) and key.table == inner_name
+        }
+        return bool(number_literal_aliases & ordered)
 
     def _is_null_propagating(expression: exp.Expr) -> bool:
         """Conservatively check whether the projection is NULL when all inner sources are NULL."""
@@ -477,7 +489,7 @@ def _mergeable(
     for s in inner_select.selects:
         name = s.alias_or_name
         projections[name] = s
-        if unwrap_ordinal(s.unalias()).is_number:
+        if _is_numeric_literal(s.unalias()):
             number_literal_aliases.add(name)
         has_column = False
         for node in s.walk():
@@ -534,7 +546,8 @@ def _mergeable(
         not _constant_projection_empties_group_by_all(column_free_aliases)
         and not _outer_select_joins_on_inner_select_join(projections)
         and not _window_projection_blocks_merge(window_aliases)
-        and not _literal_key_unmergeable(number_literal_aliases)
+        and not _literal_group_unmergeable(number_literal_aliases)
+        and not _literal_in_order_by(number_literal_aliases)
         and not _outer_join_blocks_merge(projections)
         and not (inner_scope.is_cte and _is_recursive())
     )
@@ -687,11 +700,6 @@ def _merge_expressions(outer_scope: Scope, inner_scope: Scope, alias: str) -> No
             outer_columns[column.name].append(column)
 
     group = outer_scope.expression.args.get("group")
-    ordinals = (
-        _projection_ordinals(outer_scope.expression, alias)
-        if group and isinstance(outer_scope.expression, exp.Select)
-        else {}
-    )
 
     # Replace columns with the projection expression in the inner query
     for expression in inner_scope.expression.expressions:
@@ -704,11 +712,21 @@ def _merge_expressions(outer_scope: Scope, inner_scope: Scope, alias: str) -> No
 
         expression = expression.unalias()
 
+        is_number = _is_numeric_literal(expression)
         last = len(columns_to_replace) - 1
 
-        group_ordinal = (
-            ordinals.get(projection_name) if unwrap_ordinal(expression).is_number else None
-        )
+        group_ordinal = None
+        if is_number and isinstance(outer_scope.expression, exp.Select):
+            # Find the ordinal of the outer SELECT that references this inner projection.
+            for j, s in enumerate(outer_scope.expression.selects):
+                unaliased = s.unalias()
+                if (
+                    isinstance(unaliased, exp.Column)
+                    and unaliased.table == alias
+                    and unaliased.name == projection_name
+                ):
+                    group_ordinal = j + 1
+                    break
 
         for i, column in enumerate(columns_to_replace):
             parent = column.parent
@@ -716,7 +734,7 @@ def _merge_expressions(outer_scope: Scope, inner_scope: Scope, alias: str) -> No
             # A numeric-literal projection can't be inlined into a top-level GROUP BY item
             # (positional context), canonicalize to the projection's ordinal to match
             # qualify. _mergeable guarantees the ordinal exists.
-            if group_ordinal is not None and group:
+            if is_number and group:
                 item = next((e for e in group.expressions if e.unnest() is column), None)
                 if item is not None:
                     item.replace(exp.Literal.number(group_ordinal))

@@ -10,13 +10,7 @@ from sqlglot.dialects.dialect import AliasPrecedence, Dialect, DialectType, Usin
 from sqlglot.errors import OptimizeError, ParseError, highlight_sql
 from sqlglot.helper import tsort
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import (
-    is_grouping_key,
-    is_implicit_group_by_all,
-    is_table_pseudocolumn,
-    iter_grouping_keys,
-    unwrap_ordinal,
-)
+from sqlglot.optimizer.helpers import is_implicit_group_by_all, is_table_pseudocolumn
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import (
     Scope,
@@ -32,6 +26,9 @@ from sqlglot.schema import Schema, ensure_schema
 if t.TYPE_CHECKING:
     from sqlglot._typing import E
     from collections.abc import Iterable
+
+
+GROUPING_CONTAINERS = (exp.Group, exp.GroupingSets, exp.Cube, exp.Rollup, exp.Tuple, exp.Paren)
 
 
 def qualify_columns(
@@ -545,13 +542,8 @@ def _expand_alias_refs(
                         f"Cannot resolve '{column.name}' due to missing source schemas"
                     )
 
-                if (literal_index or resolve_table) and (
-                    isinstance(alias_expr, exp.Literal)
-                    or (
-                        unwrap_ordinal(alias_expr)
-                        if literal_index and is_grouping_key(column)
-                        else alias_expr
-                    ).is_number
+                if (isinstance(alias_expr, exp.Literal) or alias_expr.is_number) and (
+                    literal_index or resolve_table
                 ):
                     if literal_index:
                         column.replace(exp.Literal.number(i))
@@ -616,7 +608,7 @@ def _expand_alias_refs(
         and (group := expression.args.get("group"))
     ):
         # Only standalone grouping columns shadow HAVING aliases, not columns inside expressions.
-        for grouping in iter_grouping_keys(group):
+        for grouping in group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS)):
             if isinstance(grouping, exp.Literal) and grouping.is_int:
                 index = int(grouping.to_py()) - 1
                 if 0 <= index < len(expression.selects):
@@ -807,7 +799,7 @@ def _expand_positional_references(
 
                 if (
                     isinstance(select_expr, exp.CONSTANTS)
-                    or unwrap_ordinal(select_expr).is_number
+                    or select_expr.is_number
                     or select_expr.find(exp.Explode, exp.Unnest)
                     or ambiguous
                 ):

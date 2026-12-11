@@ -7,7 +7,6 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.helper import is_date_unit, is_iso_date, is_iso_datetime
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import is_positional_key, iter_grouping_keys, unwrap_ordinal
 
 
 def canonicalize(expression: exp.Expr, dialect: DialectType = None) -> exp.Expr:
@@ -133,7 +132,6 @@ def remove_redundant_casts(expression: exp.Expr) -> exp.Expr:
         isinstance(expression, exp.Cast)
         and expression.this.type
         and expression.to == expression.this.type
-        and not _is_constant_key(expression)
     ):
         return exp.paren(expression.this, copy=False)
 
@@ -146,24 +144,6 @@ def remove_redundant_casts(expression: exp.Expr) -> exp.Expr:
         return exp.paren(expression.this, copy=False)
 
     return expression
-
-
-def _is_constant_key(cast: exp.Cast) -> bool:
-    operand = unwrap_ordinal(cast.this)
-    while isinstance(operand, exp.Cast):
-        operand = unwrap_ordinal(operand.this)
-    if not isinstance(operand, exp.Literal):
-        return False
-
-    # Casts are rewritten leaves first, so decide for the whole chain at its outermost cast.
-    # A protected key chain is then left intact for later projection/HAVING comparisons.
-    while cast.arg_key == "this" and isinstance(cast.parent, exp.Cast):
-        cast = cast.parent
-    if is_positional_key(cast):
-        return True
-    select = cast.find_ancestor(exp.Select)
-    group = select.args.get("group") if select else None
-    return group is not None and any(key == cast for key in iter_grouping_keys(group))
 
 
 def ensure_bools(expression: exp.Expr, replace_func: t.Callable[[exp.Expr], None]) -> exp.Expr:

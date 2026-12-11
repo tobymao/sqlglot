@@ -13,7 +13,6 @@ import sqlglot
 from sqlglot import Dialect, exp
 from sqlglot.helper import first, is_date_unit, merge_ranges, to_int, while_changing
 from sqlglot.optimizer.annotate_types import TypeAnnotator
-from sqlglot.optimizer.helpers import is_positional_key, iter_grouping_keys, unwrap_ordinal
 from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
 from sqlglot.parser import Parser
 from sqlglot.schema import ensure_schema
@@ -633,16 +632,6 @@ def boolean_literal(condition: bool | exp.Predicate) -> exp.Boolean:
     return exp.true() if condition else exp.false()
 
 
-def _preserve_distinct_projections(select: exp.Select) -> bool:
-    # Postgres requires SELECT DISTINCT's ORDER BY expressions to match a projection. Only
-    # expression keys can be kept unsimplified; column keys never fold into a literal.
-    distinct = select.args.get("distinct")
-    order = select.args.get("order")
-    if not distinct or not order or distinct.args.get("on"):
-        return False
-    return not all(isinstance(ordered.this, exp.Column) for ordered in order.expressions)
-
-
 class Simplifier:
     def __init__(self, dialect: DialectType = None, annotate_new_expressions: bool = True):
         self.dialect = Dialect.get_or_raise(dialect)
@@ -742,7 +731,6 @@ class Simplifier:
     ) -> exp.Expr:
         wheres: list[exp.Where] = []
         joins: list[exp.Join] = []
-        preserved_projections: set[int] = set()
 
         for node in expression.walk(
             prune=lambda n: bool(isinstance(n, exp.Condition) or n.meta_get(FINAL))
@@ -756,7 +744,7 @@ class Simplifier:
             group = node.args.get("group")
 
             if group and hasattr(node, "selects"):
-                groups = set(iter_grouping_keys(group))
+                groups = set(group.expressions)
                 group.meta[FINAL] = True
 
                 for s in node.selects:
@@ -773,25 +761,11 @@ class Simplifier:
                             having.meta[FINAL] = True
                             break
 
-            if isinstance(node, exp.Select) and _preserve_distinct_projections(node):
-                preserved_projections.update(id(s.unalias()) for s in node.selects)
-
             if isinstance(node, exp.Condition):
-                original_key = None
-                if isinstance(unwrap_ordinal(node), SIMPLIFIABLE) and (
-                    id(node) in preserved_projections or is_positional_key(node)
-                ):
-                    # Folding a key to a literal makes it an ordinal or an invalid constant key.
-                    original_key = node.copy()
-
                 simplified = while_changing(
                     t.cast(exp.Expr, node),
                     lambda e: self._simplify(e, constant_propagation, coalesce_simplification),
                 )
-                if original_key is not None and isinstance(
-                    unwrap_ordinal(simplified), (exp.Literal, exp.Boolean)
-                ):
-                    simplified = simplified.replace(original_key)
 
                 if node is expression:
                     expression = simplified

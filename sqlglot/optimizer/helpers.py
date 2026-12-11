@@ -1,11 +1,52 @@
 from __future__ import annotations
 
 import typing as t
+from collections.abc import Iterator
 
 from sqlglot import exp
 from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope, walk_in_scope
 
 WINDOW_HAS_AGGREGATE = "window_has_aggregate"
+
+ORDINAL_WRAPPERS = (exp.Paren, exp.Neg, exp.Pos)
+GROUPING_CONTAINERS = (exp.Group, exp.GroupingSets, exp.Cube, exp.Rollup, exp.Tuple, exp.Paren)
+
+
+def iter_grouping_keys(group: exp.Group) -> Iterator[exp.Expr]:
+    for node in group.walk(prune=lambda n: not isinstance(n, GROUPING_CONTAINERS)):
+        if isinstance(node, exp.Paren) or not isinstance(node, GROUPING_CONTAINERS):
+            yield node
+
+
+def is_grouping_key(node: exp.Expr) -> bool:
+    parent = node.parent
+    while isinstance(parent, GROUPING_CONTAINERS):
+        if isinstance(parent, exp.Group):
+            return True
+        parent = parent.parent
+    return False
+
+
+def unwrap_ordinal(node: exp.Expr) -> exp.Expr:
+    """Parentheses and unary signs don't disambiguate a literal from a projection ordinal."""
+    while isinstance(node, ORDINAL_WRAPPERS):
+        node = node.this
+    return node
+
+
+def is_positional_key(node: exp.Expr) -> bool:
+    parent = node.parent
+    while isinstance(parent, ORDINAL_WRAPPERS):
+        node = parent
+        parent = node.parent
+
+    if isinstance(parent, exp.Ordered):
+        order = parent.parent
+        return isinstance(order, exp.Order) and isinstance(order.parent, exp.Selectable)
+    if isinstance(parent, exp.Tuple) and isinstance(parent.parent, exp.Distinct):
+        return parent.arg_key == "on"
+
+    return is_grouping_key(node)
 
 
 def is_table_pseudocolumn(column: exp.Column, names: set[str]) -> bool:

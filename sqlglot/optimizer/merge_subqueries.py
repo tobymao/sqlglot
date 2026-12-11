@@ -434,10 +434,14 @@ def _mergeable(
             joins = node.parent.args.get("joins", [])[start:]
             node = node.parent
 
-        # A filter moved to the outer WHERE would discard null-extended rows. On an
-        # inner JOIN, only a local, subquery-free predicate is guaranteed to stay in ON.
+        # A join can null-extend this source, so its filter must still apply before that
+        # join. Merging applies it too late if the filter lands in:
+        # - the ON that encloses the source's own nested RIGHT/FULL join, or
+        # - the outer WHERE: always for a FROM source, and for a JOIN source whenever
+        #   _merge_where can't keep it in ON (correlated, or containing a subquery).
         if where and (
-            isinstance(from_or_join, exp.From)
+            node is source
+            or isinstance(from_or_join, exp.From)
             or inner_scope.external_columns
             or where.find(exp.Query)
         ):
@@ -471,9 +475,9 @@ def _mergeable(
             for join in scope.find_all(exp.Join)
         )
         or (leave_tables_isolated and len(outer_scope.selected_sources) > 1)
-        # _merge_joins and _merge_where operate on the outer SELECT's join list.
+        # _merge_joins, and _merge_where's ON placement, assume the outer SELECT's join list.
         or (
-            (joins or where)
+            (joins or (where and isinstance(from_or_join, exp.Join)))
             and (source.parent is not from_or_join or from_or_join.parent is not outer)
         )
         or (

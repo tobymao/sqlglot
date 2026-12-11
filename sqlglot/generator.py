@@ -5128,6 +5128,14 @@ class Generator:
 
         return self.function_fallback_sql(expression)
 
+    def monthsbetween_sql(self, expression: exp.MonthsBetween) -> str:
+        return self.func(
+            self.function_name(expression),
+            expression.this,
+            expression.expression,
+            expression.args.get("roundoff"),
+        )
+
     def function_fallback_sql(self, expression: exp.Func) -> str:
         args = []
 

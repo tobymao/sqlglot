@@ -595,6 +595,12 @@ class SnowflakeParser(parser.Parser):
         "MD5_BINARY": exp.MD5Digest.from_arg_list,
         "MD5_NUMBER_LOWER64": exp.MD5NumberLower64.from_arg_list,
         "MD5_NUMBER_UPPER64": exp.MD5NumberUpper64.from_arg_list,
+        "MONTHS_BETWEEN": lambda args: exp.MonthsBetween(
+            this=seq_get(args, 0),
+            expression=seq_get(args, 1),
+            roundoff=seq_get(args, 2),
+            round_fractional_months=True,
+        ),
         "MONTHNAME": lambda args: exp.Monthname(this=seq_get(args, 0), abbreviated=True),
         "LAST_DAY": lambda args: exp.LastDay(
             this=seq_get(args, 0), unit=map_date_part(seq_get(args, 1))

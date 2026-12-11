@@ -25,7 +25,6 @@ from sqlglot.dialects.dialect import (
     groupconcat_sql,
     inline_array_unless_query,
     map_date_part,
-    months_between_sql,
     no_datetime_sql,
     no_comment_column_constraint_sql,
     no_make_interval_sql,
@@ -1036,6 +1035,31 @@ def _date_diff_sql(self: DuckDBGenerator, expression: exp.DateDiff | exp.Datetim
     return self.func("DATE_DIFF", unit_to_str(expression), expr, this)
 
 
+def _rounded_months_between_fraction(
+    expression: exp.MonthsBetween, day_delta: exp.Expr
+) -> exp.Cast:
+    clock1, clock2 = (
+        exp.DateDiff(
+            this=exp.cast(
+                exp.cast(arg, exp.DType.TIMESTAMP, copy=False), exp.DType.TIME, copy=False
+            ),
+            expression=exp.cast(exp.Literal.string("00:00:00"), exp.DType.TIME, copy=False),
+            unit=exp.var("second"),
+        )
+        for arg in (expression.this, expression.expression)
+    )
+    day_seconds = exp.Mul(this=day_delta, expression=exp.Literal.number(86400))
+    seconds = exp.Sub(this=exp.Add(this=day_seconds, expression=clock1), expression=clock2)
+
+    # Keep seven decimal places with integer division so the six-place cast rounds exact ties.
+    scaled_seconds = exp.Mul(
+        this=exp.Paren(this=seconds), expression=exp.Literal.number(10_000_000)
+    )
+    guard_units = exp.IntDiv(this=scaled_seconds, expression=exp.Literal.number(2_678_400))
+    fraction = exp.Mul(this=exp.Paren(this=guard_units), expression=exp.Literal.number("0.0000001"))
+    return exp.cast(fraction, "DECIMAL(7, 6)", copy=False)
+
+
 def _generate_datetime_array_sql(
     self: DuckDBGenerator, expression: exp.GenerateDateArray | exp.GenerateTimestampArray
 ) -> str:
@@ -1827,7 +1851,6 @@ class DuckDBGenerator(generator.Generator):
         exp.SHA1Digest: lambda self, e: _sha_sql(self, e, "SHA1", is_binary=True),
         exp.SHA2: lambda self, e: _sha_sql(self, e, "SHA256"),
         exp.SHA2Digest: lambda self, e: _sha_sql(self, e, "SHA256", is_binary=True),
-        exp.MonthsBetween: months_between_sql,
         exp.NextDay: _day_navigation_sql,
         exp.PercentileCont: rename_func("QUANTILE_CONT"),
         exp.PercentileDisc: rename_func("QUANTILE_DISC"),
@@ -2468,6 +2491,39 @@ class DuckDBGenerator(generator.Generator):
         cond = exp.Paren(this=exp.replace_placeholders(condition, arr1=arr1, arr2=arr2))
         return self.sql(
             exp.replace_placeholders(self.ARRAY_BAG_TEMPLATE, arr1=arr1, arr2=arr2, cond=cond)
+        )
+
+    def monthsbetween_sql(self, expression: exp.MonthsBetween) -> str:
+        round_fraction = bool(expression.args.get("round_fractional_months"))
+        date1 = exp.cast(expression.this, exp.DType.DATE, copy=round_fraction)
+        date2 = exp.cast(expression.expression, exp.DType.DATE, copy=round_fraction)
+        whole_months = exp.DateDiff(this=date1, expression=date2, unit=exp.var("month"))
+        day1 = exp.Day(this=date1.copy())
+        day2 = exp.Day(this=date2.copy())
+
+        skip_fraction = exp.and_(
+            exp.EQ(this=day1.copy(), expression=exp.Day(this=exp.LastDay(this=date1.copy()))),
+            exp.EQ(this=day2.copy(), expression=exp.Day(this=exp.LastDay(this=date2.copy()))),
+            copy=False,
+        )
+
+        day_delta = exp.Paren(this=exp.Sub(this=day1, expression=day2))
+        fraction: exp.Expr
+        if round_fraction:
+            skip_fraction = exp.or_(
+                exp.EQ(this=day1.copy(), expression=day2.copy()), skip_fraction, copy=False
+            )
+            fraction = _rounded_months_between_fraction(expression, day_delta)
+        else:
+            fraction = exp.Div(this=day_delta, expression=exp.Literal.number("31.0"))
+
+        result = exp.Add(
+            this=whole_months,
+            expression=exp.If(this=skip_fraction, true=exp.Literal.number(0), false=fraction),
+        )
+        # Snowflake reports NUMBER(27, 6) for MONTHS_BETWEEN despite documenting FLOAT.
+        return self.sql(
+            exp.cast(result, "DECIMAL(27, 6)", copy=False) if round_fraction else result
         )
 
     def timeslice_sql(self, expression: exp.TimeSlice) -> str:

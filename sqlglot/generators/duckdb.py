@@ -1212,13 +1212,7 @@ def _bitwise_agg_sql(
     else:  # exp.BitwiseXorAgg
         func_name = "BIT_XOR"
 
-    arg = expression.this
-
-    if not arg.type:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        arg = annotate_types(arg, dialect=self.dialect)
-
+    arg = self._with_inferred_type(expression.this)
     if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
         if arg.is_type(*exp.DataType.FLOAT_TYPES):
             # float types need to be rounded first due to precision loss
@@ -1436,45 +1430,13 @@ def _regr_val_sql(
     REGR_VALX(y, x) returns NULL if y is NULL; otherwise returns x.
     REGR_VALY(y, x) returns NULL if x is NULL; otherwise returns y.
     """
-    from sqlglot.optimizer.annotate_types import annotate_types
-
     y = expression.this
     x = expression.expression
-
-    # Determine which argument to check for NULL and which to return based on expression type
-    if isinstance(expression, exp.RegrValx):
-        # REGR_VALX: check y for NULL, return x
-        check_for_null = y
-        return_value = x
-        return_value_attr = "expression"
-    else:
-        # REGR_VALY: check x for NULL, return y
-        check_for_null = x
-        return_value = y
-        return_value_attr = "this"
-
-    # Get the type from the return argument
-    result_type = return_value.type
-
-    # If no type info, annotate the expression to infer types
-    if not result_type or result_type.this == exp.DType.UNKNOWN:
-        try:
-            annotated = annotate_types(expression.copy(), dialect=self.dialect)
-            result_type = getattr(annotated, return_value_attr).type
-        except Exception:
-            pass
-
-    # Default to DOUBLE for regression functions if type still unknown
-    if not result_type or result_type.this == exp.DType.UNKNOWN:
-        result_type = exp.DType.DOUBLE.into_expr()
-
-    # Cast NULL to the same type as return_value to avoid DuckDB type inference issues
-    typed_null = exp.Cast(this=exp.Null(), to=result_type)
-
+    check_for_null, return_value = (y, x) if isinstance(expression, exp.RegrValx) else (x, y)
     return self.sql(
         exp.If(
             this=exp.Is(this=check_for_null.copy(), expression=exp.Null()),
-            true=typed_null,
+            true=exp.null(),
             false=return_value.copy(),
         )
     )
@@ -2328,20 +2290,20 @@ class DuckDBGenerator(generator.Generator):
                     LIST_ZIP(:arr1, GENERATE_SERIES(1, LEN(:arr1))),
                     pair -> :cond
                 ),
-                pair -> pair[0]
+                pair -> STRUCT_EXTRACT(pair, 1)
             )
         END
         """
     )
 
     ARRAY_EXCEPT_CONDITION: t.ClassVar[exp.Expr] = exp.maybe_parse(
-        "LEN(LIST_FILTER(:arr1[1:pair[1]], e -> e IS NOT DISTINCT FROM pair[0]))"
-        " > LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM pair[0]))"
+        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
+        " > LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
     )
 
     ARRAY_INTERSECTION_CONDITION: t.ClassVar[exp.Expr] = exp.maybe_parse(
-        "LEN(LIST_FILTER(:arr1[1:pair[1]], e -> e IS NOT DISTINCT FROM pair[0]))"
-        " <= LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM pair[0]))"
+        "LEN(LIST_FILTER(:arr1[1:STRUCT_EXTRACT(pair, 2)], e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
+        " <= LEN(LIST_FILTER(:arr2, e -> e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1)))"
     )
 
     # Set semantics for ARRAY_EXCEPT. Deduplicates arr1 via LIST_DISTINCT, then
@@ -3483,19 +3445,14 @@ class DuckDBGenerator(generator.Generator):
             return value
 
         # SQLite, BQ and Snowflake also accept binary values as args, so
-        # DDB will attempt to infer the type or resort to case/when resolution
+        # use a runtime type check when the input is not known to be text
         if (
             not (expression.args.get("binary") or expression.args.get("null_terminated"))
             or arg.is_string
         ):
             return self.func("LENGTH", text_arg(arg))
 
-        if not arg.type:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            arg = annotate_types(arg, dialect=self.dialect)
-
-        if arg.is_type(*exp.DataType.TEXT_TYPES):
+        if self._with_inferred_type(arg).is_type(*exp.DataType.TEXT_TYPES):
             return self.func("LENGTH", text_arg(arg))
 
         # We need these casts to make duckdb's static type checker happy
@@ -3946,6 +3903,9 @@ class DuckDBGenerator(generator.Generator):
         return _gen_with_cast_to_blob(self, expression, result_sql)
 
     def reverse_sql(self, expression: exp.Reverse) -> str:
+        if expression.is_type(exp.DType.ARRAY):
+            return self.func("LIST_REVERSE", expression.this)
+
         result_sql = self.func("REVERSE", _cast_to_varchar(expression.this))
         return _gen_with_cast_to_blob(self, expression, result_sql)
 
@@ -4704,20 +4664,13 @@ class DuckDBGenerator(generator.Generator):
         2. End-of-month preservation: If input is last day of month, result is last day of result month
         3. Type preservation: Maintains DATE/TIMESTAMPTZ types (DuckDB defaults to TIMESTAMP)
         """
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        this = expression.this
-        if not this.type:
-            this = annotate_types(this, dialect=self.dialect)
-
+        this = self._with_inferred_type(expression.this)
         if this.is_type(*exp.DataType.TEXT_TYPES):
             this = exp.Cast(this=this, to=exp.DataType(this=exp.DType.TIMESTAMP))
 
         # Detect float/decimal months to apply rounding (Snowflake behavior)
         # DuckDB INTERVAL syntax doesn't support non-integer expressions, so use TO_MONTHS
-        months_expr = expression.expression
-        if not months_expr.type:
-            months_expr = annotate_types(months_expr, dialect=self.dialect)
+        months_expr = self._with_inferred_type(expression.expression)
 
         # Build interval or to_months expression based on type
         # Float/decimal case: Round and use TO_MONTHS(CAST(ROUND(value) AS INT))

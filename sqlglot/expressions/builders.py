@@ -28,8 +28,10 @@ from sqlglot.expressions.core import (
     Neg,
     Not,
     Null,
+    Parameter,
     Paren,
     Placeholder,
+    Slice,
     TABLE_PARTS,
     Var,
     logger,
@@ -61,7 +63,9 @@ from sqlglot.expressions.query import (
 from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
 from sqlglot.expressions.functions import Case, Cast
-from sqlglot.expressions.array import Array
+from sqlglot.expressions.array import Array, ArraySort
+from sqlglot.expressions.string import RegexpExtractAll, RegexpSplit, Split
+from sqlglot.expressions.json import ParseJSON
 
 
 if t.TYPE_CHECKING:
@@ -1159,49 +1163,141 @@ def null() -> Null:
     return Null()
 
 
+def _is_parsed_json(this: Expr) -> bool:
+    while isinstance(this, (Bracket, Dot, Paren)):
+        this = this.this
+    return isinstance(this, ParseJSON)
+
+
+def _literal_type(expression: Expr) -> Expr:
+    """Annotates a copy of a column-free expression, e.g. a literal array or integer arithmetic."""
+    if expression.type is not None or expression.find(Column, Identifier, Placeholder, Parameter):
+        return expression
+
+    from sqlglot.optimizer.annotate_types import annotate_types
+
+    return annotate_types(expression.copy())
+
+
+def _is_shiftable_container(this: Expr) -> bool:
+    return (
+        this.is_type(DType.ARRAY)
+        or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
+        or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
+    )
+
+
+def unwrap_text_casts(expression: Expr) -> Expr:
+    """
+    Strips parentheses and casts to text types, e.g. so that `CAST('a' AS VARCHAR)` can be
+    recognized as the struct key 'a'.
+    """
+    expression = expression.unnest()
+    while isinstance(expression, Cast) and expression.is_type(*DataType.TEXT_TYPES):
+        expression = expression.this.unnest()
+    return expression
+
+
+@t.overload
 def apply_index_offset(
     this: Expr,
     expressions: list[E],
+    offset: t.Literal[0],
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+) -> list[E]: ...
+
+
+@t.overload
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[Expr],
     offset: int,
     dialect: DialectType = None,
-) -> list[E]:
-    """Return adjusted indices, or the original list when no offset was applied."""
-    if not offset or len(expressions) != 1:
-        return expressions
+    *,
+    positional: bool = False,
+    requires_integer_index: bool = False,
+) -> list[Expr]: ...
 
-    expression = expressions[0]
 
-    from sqlglot.optimizer.annotate_types import annotate_types
-    from sqlglot.optimizer.simplify import simplify
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[E],
+    offset: int,
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+    requires_integer_index: bool = False,
+) -> list[E] | list[Expr]:
+    if not offset and not requires_integer_index:
+        return expressions if isinstance(expressions, list) else list(expressions)
 
-    if not this.type:
-        annotate_types(this, dialect=dialect)
+    if len(expressions) != 1:
+        return list(expressions)
 
-    if t.cast(DataType, this.type).this not in (
-        DType.UNKNOWN,
-        DType.ARRAY,
+    index = expressions[0].unnest()
+    if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return list(expressions)
+
+    if isinstance(this, Paren) and this.type is None:
+        this = this.unnest()
+
+    if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
+        if len(this.this.selects) == 1:
+            this = this.this.selects[0].unalias().unnest()
+
+    if isinstance(this, Column) and this.type is None:
+        # A single inline source can supply the container type without a schema.
+        query = this.find_ancestor(Select)
+        source = query.args["from_"].this if query and query.args.get("from_") else None
+        if (
+            isinstance(source, Subquery)
+            and isinstance(source.this, Select)
+            and query
+            and not (
+                query.args.get("joins") or query.args.get("laterals") or source.alias_column_names
+            )
+            and (not this.table or this.table == source.alias)
+        ):
+            projections = [p for p in source.this.selects if p.alias_or_name == this.name]
+            if len(projections) == 1:
+                this = projections[0].unalias().unnest()
+
+    if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
+        return list(expressions)
+
+    if (not positional or requires_integer_index) and index.type is None and not index.is_int:
+        from sqlglot.optimizer.annotate_types import annotate_types
+
+        annotate_types(index, dialect=dialect, overwrite_types=False)
+
+    if (
+        not index.is_int
+        and index.type
+        and index.type.is_integral_decimal
+        and (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY))
     ):
-        return expressions
-
-    if not expression.type:
-        annotate_types(expression, dialect=dialect)
-
-    index_type = t.cast(DataType, expression.type)
-    # A decimal subscript on an unknown container may be a map key.
-    integral_decimal = index_type.is_integral_decimal and (
-        this.is_type(DType.ARRAY) or integer_literal_value(expression) is not None
-    )
-    if index_type.this in DataType.INTEGER_TYPES or integral_decimal:
-        logger.info("Applying array index offset (%s)", offset)
-        # Coerce before shifting: rounding a fractional subscript can change across zero.
-        index = (
-            cast(expression, DType.BIGINT)
-            if integral_decimal and not expression.is_int
-            else expression
+        # Round before shifting the index, since rounding across zero changes the position.
+        value = integer_literal_value(index)
+        index = Literal.number(value) if value is not None else cast(index, DType.BIGINT)
+    elif not offset or (
+        not positional
+        and not (
+            (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
+            and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
         )
-        return [simplify(index + offset)]
+    ):
+        return list(expressions)
 
-    return expressions
+    if offset:
+        logger.info("Applying array index offset (%s)", offset)
+        if index.is_int:
+            index = Literal.number(index.to_py() + offset)
+        else:
+            index = index + offset if offset > 0 else index - abs(offset)
+    adjusted: list[Expr] = [index]
+    return adjusted
 
 
 NONNULL_CONSTANTS = (

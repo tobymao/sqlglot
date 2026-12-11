@@ -76,6 +76,7 @@ WRAPPED_JSON_PATH_EXPRESSIONS = (exp.Binary, exp.Predicate, exp.Not, exp.Concat)
 
 if t.TYPE_CHECKING:
     from sqlglot._typing import B, E, F, GeneratorArgs, ParserArgs, BuilderArgs
+    from sqlglot.schema import Schema
     from typing_extensions import Unpack
 
 logger = logging.getLogger("sqlglot")
@@ -963,6 +964,12 @@ class Dialect(metaclass=_Dialect):
     For example, in BigQuery the default type of the NULL value is INT64.
     """
 
+    LAMBDA_INDEX_TYPE: exp.DType | None = None
+    """
+    The type of the element position that array functions such as TRANSFORM pass as a
+    lambda's second parameter, or None if the dialect doesn't specify it.
+    """
+
     LEAST_GREATEST_IGNORES_NULLS = True
     """
     Whether LEAST/GREATEST functions ignore NULL values, e.g:
@@ -1404,11 +1411,15 @@ class Dialect(metaclass=_Dialect):
     ) -> str:
         return self.generator(**opts).generate(expression, copy=copy)
 
-    def transpile(self, sql: str, **opts: Unpack[GeneratorArgs]) -> list[str]:
-        return [
-            self.generate(expression, copy=False, **opts) if expression else ""
-            for expression in self.parse(sql)
-        ]
+    def transpile(
+        self,
+        sql: str,
+        *,
+        schema: dict[str, object] | Schema | None = None,
+        **opts: Unpack[GeneratorArgs],
+    ) -> list[str]:
+        statements = self.parse(sql) if schema is None else self.parse(sql, schema=schema)
+        return [self.generate(stmt, copy=False, **opts) if stmt else "" for stmt in statements]
 
     def tokenize(self, sql: str, dialect: DialectType = None) -> list[Token]:
         return self.tokenizer(dialect=dialect).tokenize(sql)
@@ -2069,9 +2080,7 @@ def timestamptrunc_sql(
 def no_timestamp_sql(self: Generator, expression: exp.Timestamp) -> str:
     zone = expression.args.get("zone")
     if not zone:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        target_type = annotate_types(expression, dialect=self.dialect).type or exp.DType.TIMESTAMP
+        target_type = self._with_inferred_type(expression).type or exp.DType.TIMESTAMP
         return self.sql(exp.cast(expression.this, target_type))
     if zone.name.lower() in TIMEZONES:
         return self.sql(
@@ -2201,9 +2210,17 @@ def trim_sql(self: Generator, expression: exp.Trim, default_trim_type: str = "")
 
 
 def concat_to_dpipe_sql(self: Generator, expression: exp.Concat) -> str:
-    return self.sql(
-        reduce(lambda x, y: exp.DPipe(this=x, expression=y), self.convert_concat_args(expression))
+    result = reduce(
+        lambda x, y: exp.DPipe(this=x, expression=y), self.convert_concat_args(expression)
     )
+    # A subscript binds tighter than ||, so wrap the chain to subscript the whole concatenation
+    if (
+        isinstance(result, exp.DPipe)
+        and isinstance(expression.parent, exp.Bracket)
+        and expression.arg_key == "this"
+    ):
+        result = exp.paren(result, copy=False)
+    return self.sql(result)
 
 
 def concat_ws_to_dpipe_sql(self: Generator, expression: exp.ConcatWs) -> str:

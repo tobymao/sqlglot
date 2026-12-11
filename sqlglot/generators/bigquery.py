@@ -1075,6 +1075,11 @@ class BigQueryGenerator(generator.Generator):
     def trycast_sql(self, expression: exp.TryCast) -> str:
         return self.cast_sql(expression, safe_prefix="SAFE_")
 
+    def concat_sql(self, expression: exp.Concat) -> str:
+        if expression.is_type(exp.DType.ARRAY) and not expression.args.get("coalesce"):
+            return self.func("ARRAY_CONCAT", *expression.expressions)
+        return super().concat_sql(expression)
+
     def bracket_sql(self, expression: exp.Bracket) -> str:
         this = expression.this
         expressions = expression.expressions

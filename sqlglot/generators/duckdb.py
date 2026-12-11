@@ -3902,6 +3902,9 @@ class DuckDBGenerator(generator.Generator):
         return _gen_with_cast_to_blob(self, expression, result_sql)
 
     def reverse_sql(self, expression: exp.Reverse) -> str:
+        if expression.is_type(exp.DType.ARRAY):
+            return self.func("LIST_REVERSE", expression.this)
+
         result_sql = self.func("REVERSE", _cast_to_varchar(expression.this))
         return _gen_with_cast_to_blob(self, expression, result_sql)
 

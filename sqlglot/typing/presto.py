@@ -3,7 +3,15 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.typing import EXPRESSION_METADATA, annotate_array_args, annotate_array_transform
+from sqlglot.helper import seq_get
+from sqlglot.typing import (
+    EXPRESSION_METADATA,
+    annotate_array_args,
+    annotate_array_of,
+    annotate_array_transform,
+    coerce_element_types,
+    element_type,
+)
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -28,6 +36,49 @@ def _annotate_approx_percentile(self: TypeAnnotator, expression: exp.ApproxQuant
             ),
         )
     return self._set_type(expression, value_type)
+
+
+def _array_depth(dtype: exp.DataType | exp.DType | None) -> int:
+    depth = 0
+    while isinstance(dtype, exp.DataType) and dtype.is_type(exp.DType.ARRAY):
+        dtype = seq_get(dtype.expressions, 0)
+        depth += 1
+    return depth
+
+
+def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
+    args = expression.expressions
+    if any(arg.is_type(exp.DType.ARRAY) for arg in args):
+        depth = _array_depth(args[0].type) - _array_depth(args[1].type) if len(args) == 2 else 0
+        if abs(depth) == 1:
+            # The two-argument overloads append or prepend an element, which may be a shallower
+            # array
+            arr, elem = args if depth == 1 else args[::-1]
+            annotate_array_of(
+                self,
+                expression,
+                coerce_element_types(self, element_type(arr), elem.type or exp.DType.UNKNOWN),
+            )
+        else:
+            annotate_array_args(self, expression, args)
+
+        # An element type that isn't fully known, including the NULL type of an empty array or
+        # untyped NULL, can hide array dimensions or nested types, so such a CONCAT keeps the
+        # untyped VARCHAR result and a typed COALESCE or CASE fallback supplies the full type
+        if expression.type and not any(
+            dtype.this in (exp.DType.UNKNOWN, exp.DType.NULL)
+            for dtype in expression.type.find_all(exp.DataType)
+        ):
+            return expression
+    if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
+        return self._set_type(expression, exp.DType.VARBINARY)
+    # Only the two-argument CHAR overload returns CHAR(x + y), the variadic one returns VARCHAR
+    if len(args) == 2 and all(arg.is_type(exp.DType.CHAR) for arg in args):
+        widths = [arg.type.find(exp.Literal) if arg.type else None for arg in args]
+        if all(w and w.is_int for w in widths):
+            width = sum(int(w.to_py()) for w in widths if w)
+            return self._set_type(expression, exp.DataType.build(f"CHAR({width})"))
+    return self._set_type(expression, exp.DType.VARCHAR)
 
 
 EXPRESSION_METADATA = {
@@ -59,6 +110,7 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_percentile},
     exp.CurrentTimestamp: {"returns": exp.DType.TIMESTAMPTZ},
+    exp.Concat: {"annotator": _annotate_concat},
     **{
         expr_type: {"annotator": lambda self, e: annotate_array_args(self, e, e.iter_expressions())}
         for expr_type in (exp.ArrayExcept, exp.ArrayIntersect)

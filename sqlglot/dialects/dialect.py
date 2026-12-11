@@ -2210,9 +2210,17 @@ def trim_sql(self: Generator, expression: exp.Trim, default_trim_type: str = "")
 
 
 def concat_to_dpipe_sql(self: Generator, expression: exp.Concat) -> str:
-    return self.sql(
-        reduce(lambda x, y: exp.DPipe(this=x, expression=y), self.convert_concat_args(expression))
+    result = reduce(
+        lambda x, y: exp.DPipe(this=x, expression=y), self.convert_concat_args(expression)
     )
+    # A subscript binds tighter than ||, so wrap the chain to subscript the whole concatenation
+    if (
+        isinstance(result, exp.DPipe)
+        and isinstance(expression.parent, exp.Bracket)
+        and expression.arg_key == "this"
+    ):
+        result = exp.paren(result, copy=False)
+    return self.sql(result)
 
 
 def concat_ws_to_dpipe_sql(self: Generator, expression: exp.ConcatWs) -> str:

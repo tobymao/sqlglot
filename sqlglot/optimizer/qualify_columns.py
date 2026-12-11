@@ -661,7 +661,31 @@ def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     if not group:
         return
 
-    group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
+    # A position names a projection whether it's listed directly or inside ROLLUP, CUBE or
+    # GROUPING SETS, e.g. ROLLUP (1), but not inside another expression, e.g. ROLLUP (1 + 0).
+    # Directly under GROUP BY, parentheses and tuples are left alone: Hive reads (1) as a
+    # constant, and ClickHouse reads the 0 in (a, 0) as a tuple element
+    positions = [
+        node
+        for node in group.walk(
+            prune=lambda node: (
+                not isinstance(node, GROUPING_CONTAINERS)
+                or (isinstance(node, (exp.Paren, exp.Tuple)) and node.parent is group)
+            )
+        )
+        if isinstance(node, exp.Literal) and node.is_int
+    ]
+    for position, expanded in zip(
+        positions, _expand_positional_references(scope, positions, dialect)
+    ):
+        # Nested in a grouping construct, a tuple is a composite key, e.g. ROLLUP ((a, b)) rolls
+        # a and b up together, so its total row holds (NULL, NULL) instead of NULL
+        if expanded is position or (
+            position.parent is not group and isinstance(expanded.unnest(), exp.Tuple)
+        ):
+            continue
+        position.replace(expanded)
+
     expression.set("group", group)
 
 
@@ -770,6 +794,11 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
+            # An unexpanded star before the position hides how many columns precede it
+            if any(s.is_star for s in expression.selects[: int(node.this) - 1]):
+                new_nodes.append(node)
+                continue
+
             select = _select_by_pos(expression, node)
 
             if alias_names is not None:
@@ -797,10 +826,11 @@ def _expand_positional_references(
                 else:
                     ambiguous = False
 
+                # A copied placeholder would need its value bound twice
                 if (
-                    isinstance(select_expr, exp.CONSTANTS)
-                    or select_expr.is_number
-                    or select_expr.find(exp.Explode, exp.Unnest)
+                    isinstance(select_expr.unnest(), exp.CONSTANTS)
+                    or select_expr.unnest().is_number
+                    or select_expr.find(exp.Explode, exp.Unnest, exp.Placeholder)
                     or ambiguous
                 ):
                     new_nodes.append(node)
@@ -813,10 +843,12 @@ def _expand_positional_references(
 
 
 def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
-    try:
-        select = expression.selects[int(node.this) - 1]
-    except IndexError:
+    position = int(node.this)
+    # Positions start at 1, so 0 would otherwise index the last projection
+    if position < 1 or position > len(expression.selects):
         raise OptimizeError(f"Unknown output column: {node.name}")
+
+    select = expression.selects[position - 1]
 
     if not isinstance(select, exp.Alias):
         raise OptimizeError(f"Cannot resolve positional reference {node.name} to {select.sql()}")

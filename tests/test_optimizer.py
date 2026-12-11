@@ -2109,6 +2109,31 @@ class TestOptimizer(unittest.TestCase):
         schema = MappingSchema(self.schema, {"x": {"a"}, "y": {"b"}, "z": {"b"}})
         self.check_file("qualify_columns__with_invisible", qualify_columns, schema=schema)
 
+    def test_qualify_columns_keeps_positions_after_unexpanded_star(self):
+        # Without a schema, t.* can't be counted, so a later position can't be resolved
+        for sql, expected in (
+            (
+                "SELECT t.*, t.a + t.b AS k FROM t GROUP BY t.a, 2",
+                "SELECT t.*, t.a + t.b AS k FROM t AS t GROUP BY t.a, 2",
+            ),
+            (
+                "SELECT t.*, t.a + t.b AS k FROM t GROUP BY t.a, ROLLUP (2)",
+                "SELECT t.*, t.a + t.b AS k FROM t AS t GROUP BY t.a, ROLLUP (2)",
+            ),
+            (
+                "SELECT t.*, t.a AS k FROM t ORDER BY 2",
+                "SELECT t.*, t.a AS k FROM t AS t ORDER BY 2",
+            ),
+            (
+                "SELECT t.* FROM t GROUP BY t.a, ROLLUP (2)",
+                "SELECT t.* FROM t AS t GROUP BY t.a, ROLLUP (2)",
+            ),
+        ):
+            with self.subTest(sql):
+                self.assertEqual(
+                    optimizer.qualify.qualify(parse_one(sql), identify=False).sql(), expected
+                )
+
     def test_pushdown_cte_alias_columns(self):
         self.check_file(
             "pushdown_cte_alias_columns",

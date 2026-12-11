@@ -62,17 +62,13 @@ def _annotate_concat(self: TypeAnnotator, expression: exp.Concat) -> exp.Expr:
         else:
             annotate_array_args(self, expression, args)
 
-        # An argument that isn't typed as an array, such as an unknown value, may hide dimensions,
-        # but the result has at least those of the deepest array argument
-        min_depth = max(_array_depth(arg.type) for arg in args)
-        if _array_depth(expression.type) < min_depth:
-            element: exp.DataType | exp.DType = exp.DType.UNKNOWN
-            for _ in range(min_depth - 1):
-                element = exp.DataType(
-                    this=exp.DType.ARRAY, expressions=[exp.DataType.build(element)], nested=True
-                )
-            annotate_array_of(self, expression, element)
-        return expression
+        # An element type that isn't fully known can hide array dimensions or nested types, so
+        # such a CONCAT keeps the untyped VARCHAR result and a typed COALESCE or CASE fallback
+        # supplies the full type
+        if expression.type and not any(
+            dtype.this == exp.DType.UNKNOWN for dtype in expression.type.find_all(exp.DataType)
+        ):
+            return expression
     if args and all(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in args):
         return self._set_type(expression, exp.DType.VARBINARY)
     # Only the two-argument CHAR overload returns CHAR(x + y), the variadic one returns VARCHAR

@@ -1027,12 +1027,11 @@ class TypeAnnotator:
                     return expression
 
                 if nested_type:
-                    # Only resolve ARRAY<NULL> and ARRAY<UNKNOWN>; preserve existing coercion for
-                    # other nested types.
+                    # Only resolve ARRAY<NULL>; preserve existing coercion for other nested types.
                     if (
                         nested_type.is_type(exp.DType.ARRAY)
                         and nested_type.expressions
-                        and nested_type.expressions[0].is_type(exp.DType.NULL, exp.DType.UNKNOWN)
+                        and nested_type.expressions[0].is_type(exp.DType.NULL)
                         and expr_type.is_type(exp.DType.ARRAY)
                         and expr_type.expressions
                     ):

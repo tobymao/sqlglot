@@ -48,16 +48,12 @@ class TestTrino(Validator):
                 for target, expected in targets.items():
                     self.assertEqual(bracket.sql(target), expected)
 
-        # CONCAT keeps the dimensions of its deepest array argument, and a COALESCE fallback
-        # supplies the element type that CONCAT leaves unknown
+        # A CONCAT whose element type isn't fully known stays VARCHAR, so the COALESCE fallback
+        # supplies the full type
         for source, expected in (
             (
                 "SELECT COALESCE(CONCAT(ARRAY[1], MAX_BY(ARRAY[2], 1), ARRAY[3]), ARRAY[0])[1]",
                 "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
-            ),
-            (
-                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[1, 2]], MAX_BY(ARRAY[ARRAY[3]], 1)), ARRAY[ARRAY[0]])[1][1]",
-                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
             ),
             (
                 "SELECT COALESCE(CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])], MAX_BY(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[30, 40]])], 1)), ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[0, 0]])])[1]['a'][1]",
@@ -72,13 +68,58 @@ class TestTrino(Validator):
                 "SELECT COALESCE(CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(30 AS BIGINT), CAST(40 AS BIGINT)))))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(0 AS BIGINT))))))[0]['a'][0]",
             ),
             (
-                "WITH t AS (SELECT ARRAY[ARRAY[1, 2]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1], CONCAT(t.a, t.a || t.a)[1][1] FROM t",
-                "WITH t AS (SELECT ARRAY(ARRAY(1, 2)) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0], CONCAT(t.a, t.a || t.a)[0][0] FROM t",
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[1, 2]], MAX_BY(ARRAY[ARRAY[3]], 1)), ARRAY[ARRAY[0]])[1][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]], MAX_BY(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[30, 40]])]], 1)), ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[0, 0]])]])[1][1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))), MAX_BY(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(30, 40))))), 1)), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(0, 0))))))[0][0]['a'][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[CAST(ROW(ARRAY[10, 20]) AS ROW(a ARRAY(INT)))]], MAX_BY(ARRAY[ARRAY[CAST(ROW(ARRAY[30, 40]) AS ROW(a ARRAY(INT)))]], 1)), ARRAY[ARRAY[CAST(ROW(ARRAY[0, 0]) AS ROW(a ARRAY(INT)))]])[1][1].a[1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(CAST(STRUCT(ARRAY(10, 20)) AS STRUCT<a: ARRAY<INT>>))), MAX_BY(ARRAY(ARRAY(CAST(STRUCT(ARRAY(30, 40)) AS STRUCT<a: ARRAY<INT>>))), 1)), ARRAY(ARRAY(CAST(STRUCT(ARRAY(0, 0)) AS STRUCT<a: ARRAY<INT>>))))[0][0].a[0]",
+            ),
+            (
+                "WITH t AS (SELECT ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1]['a'][1] FROM t",
+                "WITH t AS (SELECT ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0]['a'][0] FROM t",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]], ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(30 AS BIGINT), CAST(40 AS BIGINT)]])]]), ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(0 AS BIGINT)]])]])[1][1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(30 AS BIGINT), CAST(40 AS BIGINT))))))), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(0 AS BIGINT)))))))[0][0]['a'][0]",
+            ),
+            (
+                "WITH t AS (SELECT ARRAY[ARRAY[1, 2]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1] FROM t",
+                "WITH t AS (SELECT ARRAY(ARRAY(1, 2)) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0] FROM t",
             ),
         ):
             with self.subTest(source=source):
                 query = annotate_types(parse_one(source, read="trino"), dialect="trino")
                 self.assertEqual(query.sql("spark"), expected)
+
+        # MAP_VALUES of an unknown map has unknown elements, which the fallback doesn't narrow
+        query = annotate_types(
+            parse_one(
+                "WITH t AS (SELECT MAP(ARRAY['a'], ARRAY[DOUBLE '1.0']) AS m) SELECT COALESCE(MAP_VALUES(MAX_BY(m, 1)), ARRAY[1, 2])[1] / 2 FROM t",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(
+            query.sql("duckdb"),
+            "WITH t AS (SELECT MAP(['a'], [CAST('1.0' AS DOUBLE)]) AS m) SELECT COALESCE(MAP_VALUES(ARG_MAX(m, 1)), [1, 2])[1] / 2 FROM t",
+        )
+        query = optimize(
+            parse_one(
+                "WITH t AS (SELECT MAP(ARRAY['a'], ARRAY[BIGINT '3000000000']) AS m) SELECT TRY_CAST(COALESCE(MAP_VALUES(MAX_BY(m, 1)), ARRAY[1, 2]) AS ARRAY(INT)) FROM t",
+                read="trino",
+            ),
+            dialect="trino",
+            validate_qualify_columns=False,
+        )
+        self.assertEqual(
+            query.sql("trino"),
+            'WITH "t" AS (SELECT MAP(ARRAY[\'a\'], ARRAY[CAST(\'3000000000\' AS BIGINT)]) AS "m") SELECT TRY_CAST(COALESCE(MAP_VALUES(MAX_BY("t"."m", 1)), ARRAY[1, 2]) AS ARRAY(INTEGER)) AS "_col_0" FROM "t" AS "t"',
+        )
 
     def test_hash_inputs(self):
         self.validate_all(

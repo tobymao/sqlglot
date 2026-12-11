@@ -131,6 +131,7 @@ class DuckDBParser(parser.Parser):
     PIVOT_COLUMN_NAMING = "agg_name_if_aliased_or_multiple"
 
     SUPPORTS_DIRECTED_JOIN = False
+    SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS = False
 
     JOIN_KINDS = parser.Parser.JOIN_KINDS - {TokenType.STRAIGHT_JOIN}
 
@@ -531,13 +532,11 @@ class DuckDBParser(parser.Parser):
         return super()._parse_bracket_key_value(is_map=is_map, is_subscript=is_subscript)
 
     def _parse_bracket(self, this: exp.Expr | None = None) -> exp.Expr | None:
-        bracket = super()._parse_bracket(this)
-
-        if self.dialect.version < (1, 2) and isinstance(bracket, exp.Bracket):
+        if self.dialect.version < (1, 2) and isinstance(this, exp.Bracket):
             # https://duckdb.org/2025/02/05/announcing-duckdb-120.html#breaking-changes
-            bracket.set("returns_list_for_maps", True)
+            this.set("returns_list_for_maps", True)
 
-        return bracket
+        return super()._parse_bracket(this)
 
     def _parse_map(self) -> exp.ToMap | exp.Map:
         if self._match(TokenType.L_BRACE, advance=False):

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import re
 import typing as t
 from decimal import Decimal
@@ -38,8 +37,6 @@ from sqlglot.typing import TIMESTAMP_EXPRESSIONS
 
 if t.TYPE_CHECKING:
     from sqlglot.dialects.dialect import DialectType
-
-logger = logging.getLogger("sqlglot")
 
 JSON_EXTRACT_TYPE = t.Union[exp.JSONExtract, exp.JSONExtractScalar, exp.JSONExtractArray]
 
@@ -211,33 +208,6 @@ def _inline_value_window_order(window: exp.Window, inherited: exp.Window) -> boo
         and (not spec or spec.text("kind").upper() == "RANGE")
         and any(_nondefault_null_order(key) for key in order.expressions)
     )
-
-
-def _pushdown_cte_column_names(expression: exp.Expr) -> exp.Expr:
-    """BigQuery doesn't allow column names when defining a CTE, so we try to push them down."""
-    if isinstance(expression, exp.CTE) and expression.alias_column_names:
-        cte_query = expression.this
-
-        if cte_query.is_star:
-            logger.warning(
-                "Can't push down CTE column names for star queries. Run the query through"
-                " the optimizer or use 'qualify' to expand the star projections first."
-            )
-            return expression
-
-        column_names = expression.alias_column_names
-        expression.args["alias"].set("columns", None)
-
-        for name, select in zip(column_names, cte_query.selects):
-            to_replace = select
-
-            if isinstance(select, exp.Alias):
-                select = select.this
-
-            # Inner aliases are shadowed by the CTE column names
-            to_replace.replace(exp.alias_(select, name))
-
-    return expression
 
 
 def _unnest_explode_generate_series(expression: exp.Expr) -> exp.Expr:
@@ -583,7 +553,7 @@ class BigQueryGenerator(generator.Generator):
         exp.Commit: lambda *_: "COMMIT TRANSACTION",
         exp.CountIf: rename_func("COUNTIF"),
         exp.Create: _create_sql,
-        exp.CTE: transforms.preprocess([_pushdown_cte_column_names]),
+        exp.CTE: transforms.preprocess([transforms.pushdown_alias_column_names]),
         exp.DateFromParts: rename_func("DATE"),
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
@@ -678,6 +648,7 @@ class BigQueryGenerator(generator.Generator):
         ),
         exp.StrToDate: _str_to_datetime_sql,
         exp.StrToTime: _str_to_datetime_sql,
+        exp.Subquery: transforms.preprocess([transforms.pushdown_alias_column_names]),
         exp.SessionUser: lambda *_: "SESSION_USER()",
         exp.Table: transforms.preprocess([transforms.unnest_generate_series]),
         exp.TimeAdd: date_add_interval_sql("TIME", "ADD"),
@@ -1104,23 +1075,27 @@ class BigQueryGenerator(generator.Generator):
     def trycast_sql(self, expression: exp.TryCast) -> str:
         return self.cast_sql(expression, safe_prefix="SAFE_")
 
+    def concat_sql(self, expression: exp.Concat) -> str:
+        if expression.is_type(exp.DType.ARRAY) and not expression.args.get("coalesce"):
+            return self.func("ARRAY_CONCAT", *expression.expressions)
+        return super().concat_sql(expression)
+
     def bracket_sql(self, expression: exp.Bracket) -> str:
         this = expression.this
         expressions = expression.expressions
 
         if len(expressions) == 1 and this and this.is_type(exp.DType.STRUCT):
-            arg = expressions[0]
-            if arg.type is None:
-                from sqlglot.optimizer.annotate_types import annotate_types
-
-                arg = annotate_types(arg, dialect=self.dialect)
-
-            if arg.type and arg.type.this in exp.DataType.TEXT_TYPES:
+            arg = exp.unwrap_text_casts(expressions[0])
+            if arg.is_string:
                 # BQ doesn't support bracket syntax with string values for structs
-                return f"{self.sql(this)}.{arg.name}"
+                return f"{self.sql(this)}.{self.sql(exp.to_identifier(arg.name))}"
 
-        expressions_sql = self.expressions(expression, flat=True)
         offset = expression.args.get("offset")
+        if offset is None and expression.args.get("safe") is not None:
+            offset = expression.index_offset
+        if offset is None:
+            expressions = self.bracket_offset_expressions(expression)
+        expressions_sql = self.expressions(sqls=expressions, flat=True)
 
         if offset == 0:
             expressions_sql = f"OFFSET({expressions_sql})"

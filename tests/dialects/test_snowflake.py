@@ -417,15 +417,19 @@ class TestSnowflake(Validator):
             "SELECT REGR_VALX(y, x)",
             write={
                 "snowflake": "SELECT REGR_VALX(y, x)",
-                "duckdb": "SELECT CASE WHEN y IS NULL THEN CAST(NULL AS DOUBLE) ELSE x END",
+                "duckdb": "SELECT CASE WHEN y IS NULL THEN NULL ELSE x END",
             },
         )
         self.validate_all(
             "SELECT REGR_VALY(y, x)",
             write={
                 "snowflake": "SELECT REGR_VALY(y, x)",
-                "duckdb": "SELECT CASE WHEN x IS NULL THEN CAST(NULL AS DOUBLE) ELSE y END",
+                "duckdb": "SELECT CASE WHEN x IS NULL THEN NULL ELSE y END",
             },
+        )
+        self.validate_all(
+            "SELECT REGR_VALX(NULL, NULL)",
+            write={"duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE NULL END"},
         )
         self.validate_identity("SELECT REGR_AVGX(y, x)")
         self.validate_identity("SELECT REGR_AVGY(y, x)")
@@ -1487,7 +1491,7 @@ class TestSnowflake(Validator):
             write={
                 "snowflake": "SELECT ARRAY_INTERSECTION([1, 2], [2, 3])",
                 "starrocks": "SELECT ARRAY_INTERSECT([1, 2], [2, 3])",
-                "duckdb": "SELECT CASE WHEN [1, 2] IS NULL OR [2, 3] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2], GENERATE_SERIES(1, LENGTH([1, 2]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2][1:pair[2]], LAMBDA e : e IS NOT DISTINCT FROM pair[1])) <= LENGTH(LIST_FILTER([2, 3], LAMBDA e : e IS NOT DISTINCT FROM pair[1])))), LAMBDA pair : pair[1]) END",
+                "duckdb": "SELECT CASE WHEN [1, 2] IS NULL OR [2, 3] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2], GENERATE_SERIES(1, LENGTH([1, 2]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2][1:STRUCT_EXTRACT(pair, 2)], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1))) <= LENGTH(LIST_FILTER([2, 3], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1))))), LAMBDA pair : STRUCT_EXTRACT(pair, 1)) END",
             },
         )
         self.validate_all(
@@ -6039,6 +6043,10 @@ MATCH_RECOGNIZE (
             "SHOW TERSE DATABASES HISTORY LIKE 'foo' STARTS WITH 'bla' LIMIT 5 FROM 'bob' WITH PRIVILEGES USAGE, MODIFY"
         )
 
+        self.validate_identity(
+            "SHOW DATABASES LIMIT 1 ->> SELECT COUNT(*) AS c FROM $1", check_command_warning=True
+        ).assert_is(exp.Command)
+
         ast = parse_one("SHOW DATABASES IN ACCOUNT", read="snowflake")
         self.assertEqual(ast.this, "DATABASES")
         self.assertEqual(ast.args.get("scope_kind"), "ACCOUNT")
@@ -6234,6 +6242,43 @@ MATCH_RECOGNIZE (
 
         ast = parse_one("SHOW VIEWS IN db1.schema1", read="snowflake")
         self.assertEqual(ast.find(exp.Table).sql(dialect="snowflake"), "db1.schema1")
+
+    def test_show_semantic_views(self):
+        self.validate_identity("SHOW SEMANTIC VIEWS IN APPLICATION app").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC VIEWS IN APPLICATION PACKAGE pkg").assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW TERSE SEMANTIC VIEWS LIKE '%sales%' IN DATABASE db STARTS WITH 'sales' LIMIT 5 FROM 'sales_q1'"
+        ).assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW SEMANTIC VIEWS IN db.sch", "SHOW SEMANTIC VIEWS IN SCHEMA db.sch"
+        )
+        self.validate_identity(
+            "SHOW SEMANTIC VIEWS IN ACCOUNT ->> SELECT COUNT(*) AS c FROM $1",
+            check_command_warning=True,
+        ).assert_is(exp.Command)
+
+    def test_show_semantic_dimensions_metrics_facts(self):
+        self.validate_identity("SHOW SEMANTIC FACTS IN ACCOUNT").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC FACTS IN db.sch.my_view").assert_is(exp.Show)
+        self.validate_identity("SHOW SEMANTIC METRICS IN db.sch.my_view").assert_is(exp.Show)
+        self.validate_identity(
+            "SHOW SEMANTIC METRICS IN SCHEMA STARTS WITH 'sales' LIMIT 2"
+        ).assert_is(exp.Show)
+
+        ast = self.validate_identity("SHOW SEMANTIC DIMENSIONS IN db.sch.my_view")
+        self.assertEqual(ast.args["scope"], exp.to_table("db.sch.my_view"))
+
+        ast = self.validate_identity(
+            "SHOW SEMANTIC DIMENSIONS LIKE 'order%' "
+            'IN db.sch."Sales" FOR METRIC orders."Total Revenue" '
+            "STARTS WITH 'order' LIMIT 5"
+        )
+        self.assertEqual(ast.args["for_metric"], exp.to_column('orders."Total Revenue"'))
+
+        self.validate_identity(
+            "SHOW SEMANTIC DIMENSIONS IN db.sch.my_view FOR METRIC m ->> SELECT COUNT(*) AS c FROM $1",
+            check_command_warning=True,
+        ).assert_is(exp.Command)
 
     def test_show_unique_keys(self):
         self.validate_identity("SHOW UNIQUE KEYS")
@@ -7677,7 +7722,7 @@ FROM SEMANTIC_VIEW(
             "SELECT ARRAY_EXCEPT([1, 2, 3], [2])",
             write={
                 "snowflake": "SELECT ARRAY_EXCEPT([1, 2, 3], [2])",
-                "duckdb": "SELECT CASE WHEN [1, 2, 3] IS NULL OR [2] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2, 3], GENERATE_SERIES(1, LENGTH([1, 2, 3]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2, 3][1:pair[2]], LAMBDA e : e IS NOT DISTINCT FROM pair[1])) > LENGTH(LIST_FILTER([2], LAMBDA e : e IS NOT DISTINCT FROM pair[1])))), LAMBDA pair : pair[1]) END",
+                "duckdb": "SELECT CASE WHEN [1, 2, 3] IS NULL OR [2] IS NULL THEN NULL ELSE LIST_TRANSFORM(LIST_FILTER(LIST_ZIP([1, 2, 3], GENERATE_SERIES(1, LENGTH([1, 2, 3]))), LAMBDA pair : (LENGTH(LIST_FILTER([1, 2, 3][1:STRUCT_EXTRACT(pair, 2)], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1))) > LENGTH(LIST_FILTER([2], LAMBDA e : e IS NOT DISTINCT FROM STRUCT_EXTRACT(pair, 1))))), LAMBDA pair : STRUCT_EXTRACT(pair, 1)) END",
             },
         )
 

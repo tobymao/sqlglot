@@ -877,6 +877,10 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS": _show_parser("OBJECTS"),
         "TABLES": _show_parser("TABLES"),
         "VIEWS": _show_parser("VIEWS"),
+        "SEMANTIC VIEWS": _show_parser("SEMANTIC VIEWS"),
+        "SEMANTIC DIMENSIONS": _show_parser("SEMANTIC DIMENSIONS"),
+        "SEMANTIC METRICS": _show_parser("SEMANTIC METRICS"),
+        "SEMANTIC FACTS": _show_parser("SEMANTIC FACTS"),
         "INDEXES": _show_parser("INDEXES"),
         "PRIMARY KEYS": _show_parser("PRIMARY KEYS"),
         "IMPORTED KEYS": _show_parser("IMPORTED KEYS"),
@@ -896,6 +900,7 @@ class SnowflakeParser(parser.Parser):
         "TERSE OBJECTS": _show_parser("OBJECTS", terse=True),
         "TERSE TABLES": _show_parser("TABLES", terse=True),
         "TERSE VIEWS": _show_parser("VIEWS", terse=True),
+        "TERSE SEMANTIC VIEWS": _show_parser("SEMANTIC VIEWS", terse=True),
         "TERSE INDEXES": _show_parser("INDEXES", terse=True),
         "TERSE SEQUENCES": _show_parser("SEQUENCES", terse=True),
         "TERSE USERS": _show_parser("USERS", terse=True),
@@ -929,9 +934,17 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS",
         "TABLES",
         "VIEWS",
+        "SEMANTIC VIEWS",
         "SEQUENCES",
         "UNIQUE KEYS",
         "IMPORTED KEYS",
+    }
+
+    SEMANTIC_KINDS: t.ClassVar = {
+        "SEMANTIC VIEWS",
+        "SEMANTIC DIMENSIONS",
+        "SEMANTIC METRICS",
+        "SEMANTIC FACTS",
     }
 
     NON_TABLE_CREATABLES: t.ClassVar = {"STORAGE INTEGRATION", "TAG", "WAREHOUSE", "STREAMLIT"}
@@ -1279,6 +1292,15 @@ class SnowflakeParser(parser.Parser):
 
         return super()._parse_id_var(any_token=any_token, tokens=tokens)
 
+    def _parse_show(self) -> exp.Expr | None:
+        start = self._prev
+        show = self._try_parse(super()._parse_show)
+
+        if not show or self._curr:
+            return self._parse_as_command(start)
+
+        return show
+
     def _parse_show_snowflake(
         self, this: str, terse: bool = False, iceberg: bool = False
     ) -> exp.Show:
@@ -1299,6 +1321,13 @@ class SnowflakeParser(parser.Parser):
                 scope_kind = "APPLICATION"
                 if self._match_text_seq("PACKAGE"):
                     scope_kind += " PACKAGE"
+                scope = self._parse_table_parts()
+            elif this in self.SEMANTIC_KINDS and self._curr.token_type not in (
+                TokenType.DATABASE,
+                TokenType.SCHEMA,
+            ):
+                if this in self.SCHEMA_KINDS:
+                    scope_kind = "SCHEMA"
                 scope = self._parse_table_parts()
             elif self._match_set(self.DB_CREATABLES):
                 scope_kind = self._prev.text.upper()
@@ -1321,6 +1350,7 @@ class SnowflakeParser(parser.Parser):
                 like=like,
                 scope=scope,
                 scope_kind=scope_kind,
+                for_metric=self._match_text_seq("FOR", "METRIC") and self._parse_column(),
                 starts_with=self._match_text_seq("STARTS", "WITH") and self._parse_string(),
                 limit=self._parse_limit(),
                 from_=self._parse_string() if self._match(TokenType.FROM) else None,

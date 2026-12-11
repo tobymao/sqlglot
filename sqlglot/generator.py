@@ -3912,8 +3912,8 @@ class Generator:
         return apply_index_offset(
             expression.this,
             expression.expressions,
-            (index_offset or self.dialect.INDEX_OFFSET) - expression.args.get("offset", 0),
-            dialect=self.dialect,
+            (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
+            positional=expression.args.get("offset") is not None,
         )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:

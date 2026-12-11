@@ -16,6 +16,22 @@ MAX_PRECISION = 38
 MAX_SCALE = 37
 
 
+def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Expr:
+    # Values are VARIANTs, but arrays of parsed JSON or of arrays keep that element type, so that
+    # e.g. JSON's zero-based subscripts can be told apart from SQL arrays' at any nesting depth
+    types = {
+        exp.DataType.build(exp.DType.JSON if isinstance(v, exp.ParseJSON) else v.type)
+        for v in expression.expressions
+        if not v.is_type(exp.DType.NULL)
+    }
+    element = types.pop() if len(types) == 1 else None
+    if element and element.is_type(exp.DType.JSON, exp.DType.ARRAY):
+        return self._set_type(
+            expression, exp.DataType.build(exp.DType.ARRAY, expressions=[element], nested=True)
+        )
+    return self._set_type(expression, exp.DType.ARRAY)
+
+
 def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Reverse:
     expression = self._annotate_by_args(expression, "this")
     if expression.is_type(exp.DType.NULL):
@@ -326,7 +342,6 @@ EXPRESSION_METADATA = {
         for expr_type in (
             exp.ApproxTopK,
             exp.ApproxTopKEstimate,
-            exp.Array,
             exp.ArrayAgg,
             exp.ArrayAppend,
             exp.ArrayCompact,
@@ -601,6 +616,17 @@ EXPRESSION_METADATA = {
         for expr_type in (
             exp.Variance,
             exp.VariancePop,
+        )
+    },
+    exp.Array: {"annotator": _annotate_array},
+    exp.Bracket: {
+        "annotator": lambda self, e: (
+            self._set_type(e, exp.DType.VARIANT)
+            if e.this.is_type(exp.DType.VARIANT)
+            or (e.this.is_type(exp.DType.ARRAY) and not e.this.type.expressions)
+            else self._set_type(e, exp.DType.JSON)
+            if e.this.is_type(exp.DType.JSON)
+            else self._annotate_bracket(e)
         )
     },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},

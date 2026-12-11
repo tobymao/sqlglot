@@ -3,8 +3,10 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
+from sqlglot.helper import seq_get
 from sqlglot.typing import (
     EXPRESSION_METADATA,
+    annotate_array_transform,
     annotate_int_as_double,
     annotate_signed_integer_literal,
 )
@@ -111,6 +113,34 @@ def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp
     return expression
 
 
+def _annotate_dot(self: TypeAnnotator, expression: exp.Dot) -> exp.Expr:
+    this = expression.this
+    if isinstance(expression.expression, exp.Identifier):
+        if this.is_type(exp.DType.MAP):
+            return self._set_type(expression, seq_get(this.type.expressions, 1))
+        if this.is_type(exp.DType.JSON, exp.DType.VARIANT):
+            return self._set_type(expression, this.type)
+    return self._annotate_dot(expression)
+
+
+def _annotate_bracket(self: TypeAnnotator, expression: exp.Bracket) -> exp.Expr:
+    this = expression.this
+    index = expression.expressions[0]
+    if this.is_type(exp.DType.JSON):
+        if isinstance(index, exp.Slice):
+            return self._set_type(expression, exp.DType.VARCHAR)
+        if index.is_type(exp.DType.ARRAY):
+            return self._annotate_by_args(expression, "this", array=True)
+        return self._set_type(expression, this.type)
+    if this.is_type(exp.DType.VARIANT):
+        return self._set_type(expression, this.type)
+
+    self._annotate_bracket(expression)
+    if expression.args.get("returns_list_for_maps") and this.is_type(exp.DType.MAP):
+        return self._annotate_by_args(expression, expression, array=True)
+    return expression
+
+
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
     **{
@@ -174,6 +204,7 @@ EXPRESSION_METADATA = {
     **{
         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
         for expr_type in {
+            exp.ArrayFilter,
             exp.BitwiseAndAgg,
             exp.BitwiseOrAgg,
             exp.BitwiseXorAgg,
@@ -183,6 +214,10 @@ EXPRESSION_METADATA = {
     },
     exp.ApproxQuantile: {"annotator": _annotate_approx_quantile},
     exp.Add: {"annotator": _annotate_add_sub},
+    exp.Bracket: {"annotator": _annotate_bracket},
+    exp.Split: {"returns": exp.DataType.from_str("ARRAY<VARCHAR>")},
+    exp.Transform: {"annotator": annotate_array_transform},
+    exp.Dot: {"annotator": _annotate_dot},
     exp.Sub: {"annotator": _annotate_add_sub},
     exp.Literal: {"annotator": annotate_signed_integer_literal},
     exp.Neg: {"annotator": annotate_signed_integer_literal},

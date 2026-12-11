@@ -28,8 +28,10 @@ from sqlglot.expressions.core import (
     Neg,
     Not,
     Null,
+    Parameter,
     Paren,
     Placeholder,
+    Slice,
     TABLE_PARTS,
     Var,
     logger,
@@ -60,7 +62,9 @@ from sqlglot.expressions.query import (
 from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
 from sqlglot.expressions.functions import Case, Cast
-from sqlglot.expressions.array import Array
+from sqlglot.expressions.array import Array, ArraySort
+from sqlglot.expressions.string import RegexpExtractAll, RegexpSplit, Split
+from sqlglot.expressions.json import ParseJSON
 
 
 if t.TYPE_CHECKING:
@@ -1158,38 +1162,104 @@ def null() -> Null:
     return Null()
 
 
+def _is_parsed_json(this: Expr) -> bool:
+    while isinstance(this, (Bracket, Dot, Paren)):
+        this = this.this
+    return isinstance(this, ParseJSON)
+
+
+def _literal_type(expression: Expr) -> Expr:
+    """Annotates a copy of a column-free expression, e.g. a literal array or integer arithmetic."""
+    if expression.type is not None or expression.find(Column, Identifier, Placeholder, Parameter):
+        return expression
+
+    from sqlglot.optimizer.annotate_types import annotate_types
+
+    return annotate_types(expression.copy())
+
+
+def _is_shiftable_container(this: Expr) -> bool:
+    return (
+        this.is_type(DType.ARRAY)
+        or isinstance(this, (Array, ArraySort, Split, RegexpSplit, RegexpExtractAll))
+        or (this.is_type(DType.VARIANT, DType.STRUCT) and not _is_parsed_json(this))
+    )
+
+
+def unwrap_text_casts(expression: Expr) -> Expr:
+    """
+    Strips parentheses and casts to text types, e.g. so that `CAST('a' AS VARCHAR)` can be
+    recognized as the struct key 'a'.
+    """
+    expression = expression.unnest()
+    while isinstance(expression, Cast) and expression.is_type(*DataType.TEXT_TYPES):
+        expression = expression.this.unnest()
+    return expression
+
+
+@t.overload
 def apply_index_offset(
     this: Expr,
     expressions: list[E],
+    offset: t.Literal[0],
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+) -> list[E]: ...
+
+
+@t.overload
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[Expr],
     offset: int,
     dialect: DialectType = None,
-) -> list[E]:
+    *,
+    positional: bool = False,
+) -> list[Expr]: ...
+
+
+def apply_index_offset(
+    this: Expr,
+    expressions: Sequence[E],
+    offset: int,
+    dialect: DialectType = None,
+    *,
+    positional: bool = False,
+) -> list[E] | list[Expr]:
+    # `dialect` is unused and kept for backwards compatibility
     if not offset or len(expressions) != 1:
-        return expressions
+        return list(expressions)
 
-    expression = expressions[0]
+    index = expressions[0].unnest()
+    if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return list(expressions)
 
-    from sqlglot.optimizer.annotate_types import annotate_types
-    from sqlglot.optimizer.simplify import simplify
+    if isinstance(this, Paren) and this.type is None:
+        this = this.unnest()
 
-    if not this.type:
-        annotate_types(this, dialect=dialect)
+    if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
+        if len(this.this.selects) == 1:
+            this = this.this.selects[0].unalias().unnest()
 
-    if t.cast(DataType, this.type).this not in (
-        DType.UNKNOWN,
-        DType.ARRAY,
+    if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
+        return list(expressions)
+
+    if not positional and not (
+        (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
+        and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
     ):
-        return expressions
+        return list(expressions)
 
-    if not expression.type:
-        annotate_types(expression, dialect=dialect)
-
-    if t.cast(DataType, expression.type).this in DataType.INTEGER_TYPES:
-        logger.info("Applying array index offset (%s)", offset)
-        expression = simplify(expression + offset)
-        return [expression]
-
-    return expressions
+    logger.info("Applying array index offset (%s)", offset)
+    adjusted: list[Expr] = [
+        Literal.number(index.to_py() + offset)
+        if index.is_int
+        else index + offset
+        if offset > 0
+        else index - abs(offset)
+    ]
+    return adjusted
 
 
 NONNULL_CONSTANTS = (

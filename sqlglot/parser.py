@@ -19,7 +19,6 @@ from sqlglot.errors import (
     highlight_sql,
     merge_errors,
 )
-from sqlglot.expressions import apply_index_offset
 from sqlglot.helper import ensure_list, i64, seq_get
 from sqlglot.optimizer.scope import find_in_scope
 from sqlglot.time import format_time
@@ -46,6 +45,16 @@ TEXTS_TYPE = t.Union[tuple[str, ...], list[str], t.AbstractSet[str], t.Mapping[s
 
 # Used to detect alphabetical characters and +/- in timestamp literals
 TIME_ZONE_RE: Pattern[str] = re.compile(r":.*?[a-zA-Z\+\-]")
+
+
+def build_with_arity(expr_type: type[exp.Func], arity: int) -> t.Callable[[BuilderArgs], exp.Expr]:
+    # Other arities stay anonymous, e.g. a UDF that shares the function's name
+    def _builder(args: BuilderArgs) -> exp.Expr:
+        if len(args) == arity:
+            return expr_type.from_arg_list(args)
+        return exp.Anonymous(this=expr_type.sql_name(), expressions=args)
+
+    return _builder
 
 
 def build_var_map(args: BuilderArgs) -> exp.StarMap | exp.VarMap:
@@ -427,7 +436,10 @@ class Parser:
         "ARRAY_INTERSECTION": lambda args: exp.ArrayIntersect(expressions=args),
         "ARRAY_PREPEND": build_array_prepend,
         "ARRAY_REMOVE": build_array_remove,
+        "ARRAY_UNION": build_with_arity(exp.ArrayUnion, 2),
         "COUNT": lambda args: exp.Count(this=seq_get(args, 0), expressions=args[1:], big_int=True),
+        "MAP_VALUES": build_with_arity(exp.MapValues, 1),
+        "ZIP_WITH": build_with_arity(exp.ZipWith, 3),
         "CONCAT": lambda args, dialect: exp.Concat(
             expressions=args,
             safe=not dialect.STRICT_STRING_CONCAT,
@@ -8638,12 +8650,10 @@ class Parser:
                     dialect=self.dialect,
                 )
 
-            expressions = apply_index_offset(
-                this, expressions, -self.dialect.INDEX_OFFSET, dialect=self.dialect
-            )
-            this = self.expression(
-                exp.Bracket(this=this, expressions=expressions), comments=this.pop_comments()
-            )
+            bracket = exp.Bracket(this=this, expressions=expressions)
+            if self.dialect.INDEX_OFFSET:
+                bracket.set("source_offset", self.dialect.INDEX_OFFSET)
+            this = self.expression(bracket, comments=this.pop_comments())
 
         self._add_comments(this)
         return self._parse_bracket(this)

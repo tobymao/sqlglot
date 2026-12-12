@@ -28,7 +28,7 @@ from sqlglot.dialects.dialect import (
     var_map_sql,
 )
 from sqlglot.generator import unsupported_args
-from sqlglot.helper import find_new_name, flatten, seq_get
+from sqlglot.helper import csv, find_new_name, flatten, seq_get
 from sqlglot.optimizer.scope import build_scope, find_all_in_scope
 from sqlglot.parsers.snowflake import (
     RANKING_WINDOW_FUNCTIONS_WITH_FRAME,
@@ -772,15 +772,14 @@ class SnowflakeGenerator(generator.Generator):
     def trycast_sql(self, expression: exp.TryCast) -> str:
         value = expression.this
 
-        if value.type is None:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            value = annotate_types(value, dialect=self.dialect)
-
         # Snowflake requires that TRY_CAST's value be a string
         # If TRY_CAST is being roundtripped (since Snowflake is the only dialect that sets "requires_string") or
         # if we can deduce that the value is a string, then we can generate TRY_CAST
-        if expression.args.get("requires_string") or value.is_type(*exp.DataType.TEXT_TYPES):
+        if (
+            expression.args.get("requires_string")
+            or value.is_string
+            or self._with_inferred_type(value).is_type(*exp.DataType.TEXT_TYPES)
+        ):
             return super().trycast_sql(expression)
 
         return self.cast_sql(expression)
@@ -867,12 +866,11 @@ class SnowflakeGenerator(generator.Generator):
         like = self.sql(expression, "like")
         like = f" LIKE {like}" if like else ""
 
-        scope = self.sql(expression, "scope")
-        scope = f" {scope}" if scope else ""
+        scope = csv(self.sql(expression, "scope_kind"), self.sql(expression, "scope"), sep=" ")
+        scope = f" IN {scope}" if scope else ""
 
-        scope_kind = self.sql(expression, "scope_kind")
-        if scope_kind:
-            scope_kind = f" IN {scope_kind}"
+        for_metric = self.sql(expression, "for_metric")
+        for_metric = f" FOR METRIC {for_metric}" if for_metric else ""
 
         starts_with = self.sql(expression, "starts_with")
         if starts_with:
@@ -887,7 +885,7 @@ class SnowflakeGenerator(generator.Generator):
         privileges = self.expressions(expression, key="privileges", flat=True)
         privileges = f" WITH PRIVILEGES {privileges}" if privileges else ""
 
-        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope_kind}{scope}{starts_with}{limit}{from_}{privileges}"
+        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope}{for_metric}{starts_with}{limit}{from_}{privileges}"
 
     def rowaccessproperty_sql(self, expression: exp.RowAccessProperty) -> str:
         if not expression.this:
@@ -1115,12 +1113,9 @@ class SnowflakeGenerator(generator.Generator):
     def dot_sql(self, expression: exp.Dot) -> str:
         this = expression.this
 
-        if not this.type:
-            from sqlglot.optimizer.annotate_types import annotate_types
-
-            this = annotate_types(this, dialect=self.dialect)
-
-        if not isinstance(this, exp.Dot) and this.is_type(exp.DType.STRUCT):
+        if not isinstance(this, exp.Dot) and self._with_inferred_type(this).is_type(
+            exp.DType.STRUCT
+        ):
             # Generate colon notation for the top level STRUCT
             return f"{self.sql(this)}:{self.sql(expression, 'expression')}"
 

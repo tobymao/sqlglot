@@ -33,6 +33,7 @@ def qualify(
     canonicalize_table_aliases: bool = False,
     on_qualify: t.Callable[[exp.Table], None] | None = None,
     sql: str | None = None,
+    max_nodes: int = -1,
 ) -> E:
     """
     Rewrite sqlglot AST to have normalized and qualified tables and columns.
@@ -68,6 +69,7 @@ def qualify(
         on_qualify: Callback after a table has been qualified.
         sql: Original SQL string for error highlighting. If not provided, errors will not include
             highlighting. Requires that the expression has position metadata from parsing.
+        max_nodes: Maximum AST size allowed during alias expansion; -1 disables the limit.
 
     Returns:
         The qualified expression.
@@ -99,6 +101,7 @@ def qualify(
             expand_alias_refs=expand_alias_refs,
             expand_stars=expand_stars,
             allow_partial_qualification=allow_partial_qualification,
+            max_nodes=max_nodes,
         )
 
     if quote_identifiers:

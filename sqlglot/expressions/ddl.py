@@ -221,6 +221,7 @@ class Show(Expression):
         "position": False,
         "types": False,
         "privileges": False,
+        "for_metric": False,
         "for_table": False,
         "for_group": False,
         "for_user": False,

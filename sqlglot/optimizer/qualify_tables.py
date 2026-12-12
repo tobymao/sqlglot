@@ -172,6 +172,9 @@ def qualify_tables(
                         function_columns = ensure_list(
                             dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES.get(type(table_this))
                         )
+                        if not function_columns and isinstance(source.parent, exp.Pivot):
+                            # An alias would rename the output column the pivot refers to
+                            continue
                     elif columns := table_alias.columns:
                         function_columns = columns
                     elif type(table_this) in dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES:

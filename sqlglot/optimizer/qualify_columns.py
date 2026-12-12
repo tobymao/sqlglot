@@ -658,7 +658,7 @@ def _expand_alias_refs(
 def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     expression = scope.expression
     group = expression.args.get("group")
-    if not group:
+    if not group or not isinstance(expression, exp.Selectable):
         return
 
     group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))

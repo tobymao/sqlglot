@@ -370,12 +370,19 @@ def projection_reachability(
                 source = scopes_by_expression[id(source.expression)]
                 owner(table_column).dependencies.extend(output_nodes[source])
 
-    # DML/DDL can have several independent queries and CTEs referenced outside any query.
-    roots = (
-        [scopes[-1]]
-        if isinstance(expression, exp.Query)
-        else [scope for scope in scopes if scope.parent not in scope_nodes]
-    )
+    if isinstance(expression, exp.Query):
+        roots = [scopes[-1]]
+
+        # Independently bound queries, e.g. DuckDB's PIVOT ... IN (SELECT ...), have no parent
+        # scope, but the expression containing them still requires them.
+        for scope in scopes[:-1]:
+            if scope.parent is None:
+                owner(t.cast(exp.Expr, scope.expression.parent)).dependencies.extend(
+                    [scope_nodes[scope], *output_nodes[scope]]
+                )
+    else:
+        # DML/DDL can have several independent queries and CTEs referenced outside any query.
+        roots = [scope for scope in scopes if scope.parent not in scope_nodes]
     pending: deque[DependencyNode] = deque()
     for root in roots:
         root_outputs = output_nodes[root]

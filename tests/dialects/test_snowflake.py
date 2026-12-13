@@ -6207,6 +6207,10 @@ MATCH_RECOGNIZE (
         self.validate_identity("SHOW INDEXES IN TABLE")
         self.validate_identity("SHOW INDEXES IN TABLE STARTS WITH 'SYS_' LIMIT 10")
         self.validate_identity("SHOW INDEXES IN TABLE LIMIT 10")
+        self.validate_identity("SHOW INDEXES IN foo", "SHOW INDEXES IN SCHEMA foo")
+        self.validate_identity(
+            "SHOW TERSE INDEXES IN db1.schema1", "SHOW TERSE INDEXES IN SCHEMA db1.schema1"
+        )
 
     def test_show_primary_keys(self):
         self.validate_identity("SHOW PRIMARY KEYS")

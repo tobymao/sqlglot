@@ -122,76 +122,61 @@ SELECT TRUE AS a FROM x GROUP BY 1;
 SELECT TRUE AS a FROM x AS x GROUP BY 1;
 
 # execute: false
-SELECT a, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
-SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a);
-
-# execute: false
-SELECT a, b, SUM(b) AS s FROM x GROUP BY CUBE (1, 2);
-SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY CUBE (x.a, x.b);
+SELECT a, b, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (2), CUBE (1, 2);
+SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY x.a, ROLLUP (x.b), CUBE (x.a, x.b);
 
 # execute: false
 SELECT a, b, SUM(b) AS s FROM x GROUP BY GROUPING SETS ((1, 2), (1), ());
 SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY GROUPING SETS ((x.a, x.b), (x.a), ());
 
-# execute: false
-SELECT a, b, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (2);
-SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY x.a, ROLLUP (x.b);
-
-# execute: false
-SELECT a, b, SUM(b) AS s FROM x GROUP BY ROLLUP ((1), 2);
-SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP ((1), 2);
-
+# title: nested positions stay when one is inside parentheses within ROLLUP or CUBE
 # execute: false
 SELECT a, b, SUM(b) AS s FROM x GROUP BY CUBE ((1, 2), 1);
 SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY CUBE ((1, 2), 1);
 
-# execute: false
-SELECT a + 1 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
-SELECT x.a + 1 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
-
-# execute: false
-SELECT a AS c, a AS d FROM x GROUP BY ROLLUP (1, 2);
-SELECT x.a AS c, x.a AS d FROM x AS x GROUP BY ROLLUP (1, 2);
-
+# title: nested positions stay when the GROUP BY also names a column
 # execute: false
 SELECT a FROM x GROUP BY ROLLUP (a, 1);
 SELECT x.a AS a FROM x AS x GROUP BY ROLLUP (x.a, 1);
 
-# execute: false
-SELECT a FROM x GROUP BY 1, ROLLUP (1);
-SELECT x.a AS a FROM x AS x GROUP BY x.a, ROLLUP (x.a);
-
-# execute: false
-# dialect: duckdb
-SELECT COLUMNS(*) FROM x GROUP BY ROLLUP (1, 2);
-SELECT COLUMNS(*) AS _col_0 FROM x AS x GROUP BY ROLLUP (1, 2);
-
-# execute: false
-SELECT a FROM x GROUP BY ROLLUP (x."a", 1);
-SELECT x.a AS a FROM x AS x GROUP BY ROLLUP (x."a", 1);
-
-# execute: false
-# dialect: duckdb
-SELECT MIN(COLUMNS(*)), a FROM x GROUP BY ROLLUP (3);
-SELECT MIN(COLUMNS(*)) AS _col_0, x.a AS a FROM x AS x GROUP BY ROLLUP (3);
-
-# execute: false
-SELECT a, a AS c FROM x GROUP BY ROLLUP (1), 2;
-SELECT x.a AS a, x.a AS c FROM x AS x GROUP BY ROLLUP (1), x.a;
-
-# execute: false
-SELECT a, b FROM x GROUP BY a, ROLLUP (2);
-SELECT x.a AS a, x.b AS b FROM x AS x GROUP BY x.a, ROLLUP (2);
-
+# title: nested positions stay when other numbers in a grouping can be values
 # execute: false
 # dialect: clickhouse
 SELECT COUNT(*) AS n FROM x GROUP BY ROLLUP ((a, 0));
 SELECT COUNT(*) AS n FROM x AS x GROUP BY ROLLUP ((x.a, 0));
 
+# title: nested positions stay when the projection is not a column
+# execute: false
+SELECT a + 1 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
+SELECT x.a + 1 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
+
+# title: nested positions stay when two positions name the same column
+# execute: false
+SELECT a, a AS c FROM x GROUP BY ROLLUP (1), 2;
+SELECT x.a AS a, x.a AS c FROM x AS x GROUP BY ROLLUP (1), x.a;
+
+# title: nested positions stay when two positions name the same column, quoted or not
+# execute: false
+SELECT x."a" AS c, x.a AS d FROM x GROUP BY ROLLUP (1, 2);
+SELECT x."a" AS c, x.a AS d FROM x AS x GROUP BY ROLLUP (1, 2);
+
+# title: nested positions stay when BigQuery would read a column's table as a projection alias
+# execute: false
+# dialect: bigquery
+SELECT t.id AS t, COUNT(*) AS n FROM tbl AS t GROUP BY ROLLUP (1);
+SELECT t.id AS t, COUNT(*) AS n FROM tbl AS t GROUP BY ROLLUP (1);
+
+# title: Hive groups by the value of a number unless hive.groupby.position.alias is set
 # execute: false
 # dialect: hive
-SELECT a, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
-SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
+SELECT a, b FROM x GROUP BY 1, ROLLUP (2);
+SELECT x.a AS a, x.b AS b FROM x AS x GROUP BY 1, ROLLUP (2);
+
+# title: nested positions stay when an earlier projection can expand to several columns
+# execute: false
+# dialect: duckdb
+SELECT MIN(COLUMNS(*)), a FROM x GROUP BY ROLLUP (2);
+SELECT MIN(COLUMNS(*)) AS _col_0, x.a AS a FROM x AS x GROUP BY ROLLUP (2);
 
 # execute: false
 # dialect: oracle

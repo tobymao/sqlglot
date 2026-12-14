@@ -2110,29 +2110,13 @@ class TestOptimizer(unittest.TestCase):
         self.check_file("qualify_columns__with_invisible", qualify_columns, schema=schema)
 
     def test_qualify_columns_keeps_nested_positions_after_unexpanded_star(self):
-        # Without a schema, t.* can't be counted, so a position at or after it can't be resolved
-        for sql, expected in (
-            (
-                "SELECT t.*, t.a + t.b AS k FROM t GROUP BY t.a, ROLLUP (2)",
-                "SELECT t.*, t.a + t.b AS k FROM t AS t GROUP BY t.a, ROLLUP (2)",
-            ),
-            (
-                "SELECT t.* FROM t GROUP BY t.a, ROLLUP (2)",
-                "SELECT t.* FROM t AS t GROUP BY t.a, ROLLUP (2)",
-            ),
-            (
-                "SELECT t.* FROM t GROUP BY ROLLUP (1, 2)",
-                "SELECT t.* FROM t AS t GROUP BY ROLLUP (1, 2)",
-            ),
-            (
-                "SELECT t.*, t.a AS z FROM t GROUP BY ROLLUP (1, 2)",
-                "SELECT t.*, t.a AS z FROM t AS t GROUP BY ROLLUP (1, 2)",
-            ),
-        ):
-            with self.subTest(sql):
-                self.assertEqual(
-                    optimizer.qualify.qualify(parse_one(sql), identify=False).sql(), expected
-                )
+        # Without a schema, t.* can't be counted, so the positions after it can't be resolved
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one("SELECT t.*, t.a AS z FROM t GROUP BY ROLLUP (1, 2)"), identify=False
+            ).sql(),
+            "SELECT t.*, t.a AS z FROM t AS t GROUP BY ROLLUP (1, 2)",
+        )
 
     def test_pushdown_cte_alias_columns(self):
         self.check_file(

@@ -21,7 +21,6 @@ class Spark(Spark2):
         exp.Qualify: AliasPrecedence.SOURCE,
     }
     SUPPORTS_ORDER_BY_ALL = True
-    GROUP_BY_NESTED_POSITIONS = True
     SUPPORTS_LIMIT_ALL = True
     SUPPORTS_NULL_TYPE = True
     ARRAY_FUNCS_PROPAGATES_NULLS = True

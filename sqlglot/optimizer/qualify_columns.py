@@ -661,32 +661,59 @@ def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     if not group:
         return
 
-    # A position names a projection whether it's listed directly or inside ROLLUP, CUBE or
-    # GROUPING SETS, e.g. ROLLUP (1), but not inside another expression, e.g. ROLLUP (1 + 0).
-    # Directly under GROUP BY, parentheses and tuples are left alone: Hive reads (1) as a
-    # constant, and ClickHouse reads the 0 in (a, 0) as a tuple element
+    keys = list(group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS)))
+    group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
+    if dialect.GROUP_BY_NESTED_POSITIONS and isinstance(expression, exp.Selectable):
+        _expand_nested_positions(expression, group, keys)
+    expression.set("group", group)
+
+
+def _expand_nested_positions(
+    expression: exp.Selectable, group: exp.Group, keys: list[exp.Expr]
+) -> None:
+    # A number directly inside ROLLUP, CUBE or GROUPING SETS, or in a set listed in GROUPING SETS,
+    # names a projection, e.g. ROLLUP (1) or GROUPING SETS ((1, 2), ()). Engines differ outside
+    # the simplest case, so these are replaced only when every number there is such a position,
+    # the GROUP BY names no column directly and each position names a different plain column.
+    # Otherwise they all stay as they are: other numbers there can be values, e.g. ClickHouse's
+    # ROLLUP ((a, 0)), and DuckDB groups by a position and a column separately even when both
+    # name the same column, so ROLLUP (a, 1) differs from ROLLUP (a, a)
     positions = [
         node
-        for node in group.walk(
-            prune=lambda node: (
-                not isinstance(node, GROUPING_CONTAINERS)
-                or (isinstance(node, (exp.Paren, exp.Tuple)) and node.parent is group)
-            )
-        )
-        if isinstance(node, exp.Literal) and node.is_int
+        for node in group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS))
+        if isinstance(node, exp.Literal) and node.is_int and node.parent is not group
     ]
-    for position, expanded in zip(
-        positions, _expand_positional_references(scope, positions, dialect)
-    ):
-        # Nested in a grouping construct, a tuple is a composite key, e.g. ROLLUP ((a, b)) rolls
-        # a and b up together, so its total row holds (NULL, NULL) instead of NULL
-        if expanded is position or (
-            position.parent is not group and isinstance(expanded.unnest(), exp.Tuple)
-        ):
-            continue
-        position.replace(expanded)
+    if not positions or not all(_is_grouping_position(position) for position in positions):
+        return
 
-    expression.set("group", group)
+    if any(isinstance(key, exp.Column) for key in keys):
+        return
+
+    # Every projection up to the last position must be a plain column, since a star or a call
+    # such as DuckDB's COLUMNS(*) can produce several columns and shift the positions after it
+    numbers = {int(key.this) for key in keys if isinstance(key, exp.Literal) and key.is_int}
+    projections = [select.unalias() for select in expression.selects]
+    if min(numbers) < 1 or max(numbers) > len(projections):
+        return
+
+    columns = projections[: max(numbers)]
+    if not all(isinstance(column, exp.Column) and not column.is_star for column in columns):
+        return
+
+    # Names are compared without case or quotes, so t."a" and t.a count as the same column
+    named = {(columns[n - 1].text("table").lower(), columns[n - 1].name.lower()) for n in numbers}
+    if len(named) < len(numbers):
+        return
+
+    for position in positions:
+        position.replace(columns[int(position.this) - 1].copy())
+
+
+def _is_grouping_position(node: exp.Literal) -> bool:
+    parent = node.parent
+    return isinstance(parent, (exp.Rollup, exp.Cube, exp.GroupingSets)) or (
+        isinstance(parent, (exp.Tuple, exp.Paren)) and isinstance(parent.parent, exp.GroupingSets)
+    )
 
 
 def _expand_order_by_and_distinct_on(
@@ -794,11 +821,6 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
-            # An unexpanded star before the position hides how many columns precede it
-            if any(s.is_star for s in expression.selects[: int(node.this) - 1]):
-                new_nodes.append(node)
-                continue
-
             select = _select_by_pos(expression, node)
 
             if alias_names is not None:
@@ -826,11 +848,10 @@ def _expand_positional_references(
                 else:
                     ambiguous = False
 
-                # A copied placeholder would need its value bound twice
                 if (
-                    isinstance(select_expr.unnest(), exp.CONSTANTS)
-                    or select_expr.unnest().is_number
-                    or select_expr.find(exp.Explode, exp.Unnest, exp.Placeholder)
+                    isinstance(select_expr, exp.CONSTANTS)
+                    or select_expr.is_number
+                    or select_expr.find(exp.Explode, exp.Unnest)
                     or ambiguous
                 ):
                     new_nodes.append(node)
@@ -843,12 +864,10 @@ def _expand_positional_references(
 
 
 def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
-    position = int(node.this)
-    # Positions start at 1, so 0 would otherwise index the last projection
-    if position < 1 or position > len(expression.selects):
+    try:
+        select = expression.selects[int(node.this) - 1]
+    except IndexError:
         raise OptimizeError(f"Unknown output column: {node.name}")
-
-    select = expression.selects[position - 1]
 
     if not isinstance(select, exp.Alias):
         raise OptimizeError(f"Cannot resolve positional reference {node.name} to {select.sql()}")

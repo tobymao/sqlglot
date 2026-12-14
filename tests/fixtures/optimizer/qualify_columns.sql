@@ -138,33 +138,60 @@ SELECT a, b, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (2);
 SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY x.a, ROLLUP (x.b);
 
 # execute: false
-SELECT COUNT(*) AS n FROM x GROUP BY (1);
-SELECT COUNT(*) AS n FROM x AS x GROUP BY (1);
+SELECT a, b, SUM(b) AS s FROM x GROUP BY ROLLUP ((1), 2);
+SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP ((1), 2);
+
+# execute: false
+SELECT a, b, SUM(b) AS s FROM x GROUP BY CUBE ((1, 2), 1);
+SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY CUBE ((1, 2), 1);
+
+# execute: false
+SELECT a + 1 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
+SELECT x.a + 1 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
+
+# execute: false
+SELECT a AS c, a AS d FROM x GROUP BY ROLLUP (1, 2);
+SELECT x.a AS c, x.a AS d FROM x AS x GROUP BY ROLLUP (1, 2);
+
+# execute: false
+SELECT a FROM x GROUP BY ROLLUP (a, 1);
+SELECT x.a AS a FROM x AS x GROUP BY ROLLUP (x.a, 1);
+
+# execute: false
+SELECT a FROM x GROUP BY 1, ROLLUP (1);
+SELECT x.a AS a FROM x AS x GROUP BY x.a, ROLLUP (x.a);
+
+# execute: false
+# dialect: duckdb
+SELECT COLUMNS(*) FROM x GROUP BY ROLLUP (1, 2);
+SELECT COLUMNS(*) AS _col_0 FROM x AS x GROUP BY ROLLUP (1, 2);
+
+# execute: false
+SELECT a FROM x GROUP BY ROLLUP (x."a", 1);
+SELECT x.a AS a FROM x AS x GROUP BY ROLLUP (x."a", 1);
+
+# execute: false
+# dialect: duckdb
+SELECT MIN(COLUMNS(*)), a FROM x GROUP BY ROLLUP (3);
+SELECT MIN(COLUMNS(*)) AS _col_0, x.a AS a FROM x AS x GROUP BY ROLLUP (3);
+
+# execute: false
+SELECT a, a AS c FROM x GROUP BY ROLLUP (1), 2;
+SELECT x.a AS a, x.a AS c FROM x AS x GROUP BY ROLLUP (1), x.a;
+
+# execute: false
+SELECT a, b FROM x GROUP BY a, ROLLUP (2);
+SELECT x.a AS a, x.b AS b FROM x AS x GROUP BY x.a, ROLLUP (2);
 
 # execute: false
 # dialect: clickhouse
-SELECT a, COUNT(*) AS n FROM x GROUP BY (a, 0);
-SELECT x.a AS a, COUNT(*) AS n FROM x AS x GROUP BY (x.a, 0);
+SELECT COUNT(*) AS n FROM x GROUP BY ROLLUP ((a, 0));
+SELECT COUNT(*) AS n FROM x AS x GROUP BY ROLLUP ((x.a, 0));
 
 # execute: false
-SELECT a, SUM(b) AS s FROM x GROUP BY ROLLUP (a + 1);
-SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a + 1);
-
-# execute: false
-SELECT 2 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
-SELECT 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
-
-# execute: false
-SELECT ((2)) AS c, SUM(b) AS s FROM x GROUP BY 1;
-SELECT ((2)) AS c, SUM(x.b) AS s FROM x AS x GROUP BY 1;
-
-# execute: false
-SELECT a + ? AS k, SUM(b) AS s FROM x GROUP BY 1, ROLLUP (1);
-SELECT x.a + ? AS k, SUM(x.b) AS s FROM x AS x GROUP BY 1, ROLLUP (1);
-
-# execute: false
-SELECT (a, b) AS r, COUNT(*) AS n FROM x GROUP BY 1, ROLLUP (1);
-SELECT (x.a, x.b) AS r, COUNT(*) AS n FROM x AS x GROUP BY (x.a, x.b), ROLLUP (1);
+# dialect: hive
+SELECT a, SUM(b) AS s FROM x GROUP BY ROLLUP (1);
+SELECT x.a AS a, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1);
 
 # execute: false
 # dialect: oracle

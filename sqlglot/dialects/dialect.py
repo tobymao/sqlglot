@@ -562,6 +562,9 @@ class Dialect(metaclass=_Dialect):
     TABLE_PSEUDOCOLUMNS: set[str] = set()
     """Implicit base-table columns used when no explicit source column matches."""
 
+    GROUP_BY_NESTED_POSITIONS = True
+    """Whether a number inside ROLLUP, CUBE or GROUPING SETS names a projection, e.g. ROLLUP (1)."""
+
     SUPPORTS_POSITIONAL_COLUMN_REFS = False
     """Whether qualified `$N` references the Nth column of their source."""
 

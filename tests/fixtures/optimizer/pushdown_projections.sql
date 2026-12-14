@@ -322,7 +322,7 @@ SELECT t.a, t.s FROM (SELECT a, b, SUM(b) AS s FROM x GROUP BY (1), (2)) t;
 SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, x.b AS b, SUM(x.b) AS s FROM x AS x GROUP BY (1), (2)) AS t;
 
 SELECT t.a, t.s FROM (SELECT a, 2 AS c, SUM(b) AS s FROM x GROUP BY ROLLUP (1, 2)) t;
-SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (x.a, 2)) AS t;
+SELECT t.a AS a, t.s AS s FROM (SELECT x.a AS a, 2 AS c, SUM(x.b) AS s FROM x AS x GROUP BY ROLLUP (1, 2)) AS t;
 
 # title: recursive cte column list is kept by qualify, so its columns can't be pruned
 WITH RECURSIVE t(c, d) AS (SELECT a, b FROM x) SELECT c FROM t;

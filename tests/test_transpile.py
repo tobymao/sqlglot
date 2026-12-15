@@ -1117,18 +1117,6 @@ WHERE
             (
                 "spark",
                 "duckdb",
-                "SELECT a[size(a)-1] AS v FROM (SELECT array(10,20) AS a) t",
-                "SELECT a[(ARRAY_LENGTH(a) - 1) + 1] AS v FROM (SELECT [10, 20] AS a) AS t",
-            ),
-            (
-                "duckdb",
-                "spark",
-                "SELECT a[array_length(a)] AS v FROM (SELECT [10,20] AS a) t",
-                "SELECT a[SIZE(a) - 1] AS v FROM (SELECT ARRAY(10, 20) AS a) AS t",
-            ),
-            (
-                "spark",
-                "duckdb",
                 "SELECT SPLIT('a,b,c', ',')[0]",
                 "SELECT STR_SPLIT_REGEX('a,b,c', ',')[1]",
             ),
@@ -1252,6 +1240,82 @@ WHERE
                 query = qualify(parse_one(sql, read="trino"), dialect="trino", identify=False)
                 self.assertEqual(annotate_types(query, dialect="trino").sql("postgres"), expected)
 
+    def test_nonpositive_array_indexes_in_clickhouse(self):
+        for index in ("-1.5", "-1", "0", "0.49"):
+            with self.subTest(index=index):
+                self.validate(
+                    f"SELECT (ARRAY[10, 20, 30])[{index}]",
+                    "SELECT ([10, 20, 30])[CAST(NULL AS Nullable(Int64))]",
+                    read="postgres",
+                    write="clickhouse",
+                )
+
+        self.validate(
+            "SELECT (ARRAY[10, 20, 30])[0.5]",
+            "SELECT ([10, 20, 30])[1]",
+            read="postgres",
+            write="clickhouse",
+        )
+        for read in ("clickhouse", "duckdb"):
+            with self.subTest(read=read):
+                sql = "SELECT [10, 20, 30][-1]"
+                self.validate(sql, sql, read=read, write="clickhouse")
+
+    def test_postgres_array_index_arithmetic_in_clickhouse(self):
+        for index, expected in (
+            (
+                "(1.4999999999999999 + 0) * 1",
+                "CAST(ROUND(toDecimal128(toString("
+                "(CAST('1.4999999999999999' AS Nullable(Decimal(38, 16))) + 0) * 1), 1)) "
+                "AS Nullable(Int64))",
+            ),
+            (
+                "1.5 - (1e-20 * 1e-20)",
+                "CAST(ROUND(toDecimal128(toString(CAST('1.5' AS Nullable(Decimal(38, 1))) - "
+                "(CAST('1e-20' AS Nullable(Decimal(76, 20))) * "
+                "CAST('1e-20' AS Nullable(Decimal(38, 20))))), 1)) AS Nullable(Int64))",
+            ),
+            (
+                "CAST(2.5 AS DOUBLE PRECISION)",
+                "CAST(ROUND(CAST(2.5 AS Nullable(Float64))) AS Nullable(Int64))",
+            ),
+            (
+                "CAST(2.5 AS NUMERIC(2, 1))",
+                "CAST(ROUND(toDecimal128(toString(CAST(2.5 AS Nullable(Decimal(2, 1)))), 1)) "
+                "AS Nullable(Int64))",
+            ),
+            ("5 / 2", "intDiv(CAST(5 AS Nullable(Int64)), 2)"),
+            (
+                "9007199254740995 / 2 - 4503599627370495",
+                "intDiv(CAST(9007199254740995 AS Nullable(Int64)), 2) - 4503599627370495",
+            ),
+            ("-(255 / -127)", "-(intDiv(CAST(255 AS Nullable(Int64)), -127))"),
+        ):
+            with self.subTest(index=index):
+                self.validate(
+                    f"SELECT (ARRAY[10, 20, 30])[{index}]",
+                    f"SELECT ([10, 20, 30])[{expected}]",
+                    read="postgres",
+                    write="clickhouse",
+                )
+
+    def test_typed_postgres_cte_array_indexes_in_clickhouse(self):
+        source = "SELECT ARRAY[10, 20] AS a, CAST(0.5 AS NUMERIC(4, 1)) AS i"
+        for sql in (
+            f"WITH t AS ({source}) SELECT t.a[t.i], t.a[t.i + 1] FROM t",
+            f"WITH base AS ({source}), t AS (SELECT a, i FROM base) SELECT a[i], a[i + 1] FROM t",
+            f"WITH base AS ({source}), t AS (SELECT * FROM base) SELECT a[i], a[i + 1] FROM t",
+        ):
+            with self.subTest(sql=sql):
+                query = _typed(sql, "postgres")
+                self.assertEqual(
+                    [projection.unalias().sql("clickhouse") for projection in query.selects],
+                    [
+                        "t.a[CAST(ROUND(toDecimal128(toString(t.i), 1)) AS Nullable(Int64))]",
+                        "t.a[CAST(ROUND(toDecimal128(toString(t.i + 1), 1)) AS Nullable(Int64))]",
+                    ],
+                )
+
     def test_typed_index_offset(self):
         schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
         sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"
@@ -1267,6 +1331,38 @@ WHERE
 
     def test_typed_subscript_inputs(self):
         for source, target, sql, expected, dtype in (
+            (
+                "spark",
+                "duckdb",
+                "SELECT a[size(a)-1] AS v FROM (SELECT array(10,20) AS a) t",
+                "t.a[(ARRAY_LENGTH(t.a) - 1) + 1]",
+                "INT",
+            ),
+            (
+                "duckdb",
+                "spark",
+                "SELECT a[array_length(a)] AS v FROM (SELECT [10,20] AS a) t",
+                "t.a[SIZE(t.a) - 1]",
+                "INT",
+            ),
+            (
+                "postgres",
+                "clickhouse",
+                "SELECT t.a[(t.i + 0.24999999999999999) + 0.2500000000000000] AS v "
+                "FROM (SELECT ARRAY[11, 22, 33] AS a, CAST(1 AS DECIMAL(18, 0)) AS i) AS t",
+                "t.a[CAST(ROUND(toDecimal128(toString("
+                "(t.i + CAST('0.24999999999999999' AS Nullable(Decimal(38, 17)))) + "
+                "CAST('0.2500000000000000' AS Nullable(Decimal(38, 16)))), 1)) AS Nullable(Int64))]",
+                "INT",
+            ),
+            (
+                "postgres",
+                "clickhouse",
+                "SELECT t.a[t.i / 2] AS v FROM "
+                "(SELECT ARRAY[10, 20, 30] AS a, CAST(5 AS BIGINT) AS i) AS t",
+                "t.a[intDiv(t.i, 2)]",
+                "INT",
+            ),
             (
                 "spark",
                 "postgres",

@@ -3910,6 +3910,9 @@ class Generator:
             index = exp.Round(this=index.copy())
         return exp.cast(index, exp.DType.BIGINT)
 
+    # Opt in when the target can round floating-point subscripts with ties to even.
+    _cast_rounded_float_index: t.ClassVar[t.Callable[[Generator, exp.Expr], exp.Expr] | None] = None
+
     def bracket_offset_expressions(
         self, expression: exp.Bracket, index_offset: int | None = None
     ) -> list[exp.Expr]:
@@ -3925,6 +3928,7 @@ class Generator:
             cast_rounded_index=self._cast_rounded_index
             if expression.args.get("round_index")
             else None,
+            cast_rounded_float_index=self._cast_rounded_float_index,
         )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:

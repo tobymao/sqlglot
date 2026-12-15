@@ -24,6 +24,7 @@ from sqlglot.helper import (
     ensure_list,
     seq_get,
     to_bool,
+    to_int,
     trait,
 )
 from sqlglot.tokenizer_core import Token
@@ -2343,7 +2344,14 @@ def integer_literal_value(expression: Expr | None, rounded: bool = False) -> int
         value = int(expression.to_py())
     elif rounded:
         # Decimal keeps the literal's exact text, which a float round trip would not.
-        value = int(Decimal(expression.this).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        try:
+            rounded_value = Decimal(expression.this).to_integral_value(rounding=ROUND_HALF_UP)
+        except InvalidOperation:
+            return None
+        integral = to_int(rounded_value)
+        if integral is None:
+            return None
+        value = integral
     else:
         return None
     return -value if negative else value

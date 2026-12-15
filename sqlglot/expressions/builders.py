@@ -1176,16 +1176,31 @@ def _is_parsed_json(this: Expr) -> bool:
     return isinstance(this, ParseJSON)
 
 
-def _annotated_container(expression: Expr, *, allow_columns: bool = False) -> Expr:
-    references = (Column, Identifier, Placeholder, Parameter)
-    if expression.type is not None or isinstance(expression, references):
-        return expression
-    if not allow_columns and expression.find(*references):
+def _literal_type(expression: Expr) -> Expr:
+    """Annotates a copy of a column-free expression, e.g. a literal array or integer arithmetic."""
+    if expression.type is not None or expression.find(Column, Identifier, Placeholder, Parameter):
         return expression
 
     from sqlglot.optimizer.annotate_types import annotate_types
 
-    return annotate_types(expression.copy(), overwrite_types=False)
+    return annotate_types(expression.copy())
+
+
+def numeric_operands(expression: Expr) -> Iterable[Expr] | None:
+    """Return numeric value operands, excluding conditions and cast inputs."""
+    if isinstance(expression, Case):
+        # The selector and WHEN predicates do not contribute to the result type.
+        results = [
+            branch.args["true"]
+            for branch in expression.args.get("ifs") or []
+            if branch.args.get("true")
+        ]
+        if default := expression.args.get("default"):
+            results.append(default)
+        return results
+    if isinstance(expression, (Add, Sub, Mul, Div, Mod, Pos, Neg, Abs, Coalesce, Paren)):
+        return expression.iter_expressions()
+    return None
 
 
 def _is_decimal_index_expression(index: Expr) -> bool:
@@ -1197,20 +1212,8 @@ def _is_decimal_index_expression(index: Expr) -> bool:
         return False
 
     # A bare PostgreSQL fraction is NUMERIC even when generic inference reports DOUBLE.
-    # Only value operands contribute to the result type of a CASE.
-    operands: Iterable[Expr]
-    if isinstance(index, Case):
-        results = [
-            branch.args["true"] for branch in index.args.get("ifs") or [] if branch.args.get("true")
-        ]
-        if default := index.args.get("default"):
-            results.append(default)
-        operands = results
-    elif isinstance(index, (Add, Sub, Mul, Div, Mod, Pos, Neg, Abs, Coalesce)):
-        operands = index.iter_expressions()
-    else:
-        return False
-    return all(
+    operands = numeric_operands(index)
+    return operands is not None and all(
         arg.is_type(DType.NULL, *DataType.INTEGER_TYPES) or _is_decimal_index_expression(arg)
         for arg in operands
     )
@@ -1256,6 +1259,7 @@ def apply_index_offset(
     positional: bool = False,
     requires_integer_index: bool = False,
     cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
+    cast_rounded_float_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[Expr]: ...
 
 
@@ -1268,6 +1272,7 @@ def apply_index_offset(
     positional: bool = False,
     requires_integer_index: bool = False,
     cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
+    cast_rounded_float_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[E] | list[Expr]:
     if not offset and not requires_integer_index:
         return expressions if isinstance(expressions, list) else list(expressions)
@@ -1294,22 +1299,22 @@ def apply_index_offset(
     ):
         from sqlglot.optimizer.annotate_types import annotate_types
 
-        # Keep the parent and operand types when rendering an unshifted key across index bases.
-        # With the same base, probe a copy so inference alone cannot change the emitted SQL.
         index = annotate_types(
             index if offset else index.copy(), dialect=dialect, overwrite_types=False
         )
 
     index_type = index.type
-    decimal_index = (
-        not integer_literal
-        and index_type
-        and (
-            index_type.is_integral_decimal
-            or (cast_rounded_index and _is_decimal_index_expression(index))
-        )
+    round_index = None
+    if cast_rounded_index and not integer_literal:
+        if _is_decimal_index_expression(index):
+            round_index = cast_rounded_index
+        elif index.is_type(*DataType.FLOAT_TYPES):
+            round_index = cast_rounded_float_index
+
+    coerce_index = round_index is not None or (
+        not integer_literal and index_type and index_type.is_integral_decimal
     )
-    if not decimal_index and not (
+    if not coerce_index and not (
         offset
         and (
             positional
@@ -1317,52 +1322,30 @@ def apply_index_offset(
             or (index_type and index_type.is_type(*DataType.INTEGER_TYPES))
         )
     ):
+        # Typed division needs the inferred operand types even when the index base is unchanged.
+        if requires_integer_index and index.is_type(*DataType.INTEGER_TYPES) and index.find(Div):
+            return [index]
         return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
         this = this.unnest()
 
-    if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
-        if len(this.this.selects) == 1:
-            this = this.this.selects[0].unalias().unnest()
-
-    if isinstance(this, Column) and this.type is None:
-        # A single inline source can supply the container type without a schema.
-        query = this.find_ancestor(Select)
-        source = query.args["from_"].this if query and query.args.get("from_") else None
-        if (
-            isinstance(source, Subquery)
-            and isinstance(source.this, Select)
-            and query
-            and not (
-                query.args.get("joins") or query.args.get("laterals") or source.alias_column_names
-            )
-            and (not this.table or this.table == source.alias)
-        ):
-            projections = [p for p in source.this.selects if p.alias_or_name == this.name]
-            if len(projections) == 1:
-                this = projections[0].unalias().unnest()
-
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    if decimal_index:
-        if not (
-            positional
-            or isinstance(this, Array)
-            or _annotated_container(this, allow_columns=True).is_type(DType.ARRAY)
-        ):
+    if coerce_index:
+        if not (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY)):
             return list(expressions)
         # Round before shifting the index, since rounding across zero changes the position.
-        value = integer_literal_value(index, rounded=cast_rounded_index is not None)
+        value = integer_literal_value(index, rounded=round_index is not None)
         if value is not None:
             index = Literal.number(value)
-        elif cast_rounded_index:
-            index = cast_rounded_index(index)
+        elif round_index:
+            index = round_index(index)
         else:
             index = cast(index, DType.BIGINT)
     elif not positional and not (
-        _is_shiftable_container(this) or _is_shiftable_container(_annotated_container(this))
+        _is_shiftable_container(this) or _is_shiftable_container(_literal_type(this))
     ):
         return list(expressions)
 

@@ -141,9 +141,16 @@ def lineage(
 
     schema = ensure_schema(schema, dialect=dialect)
 
-    # Check for UNION BY NAME before qualification expands stars or pushes outer aliases into the operands.
-    has_by_name = _validate_by_name(expression, dialect)
-    if not scope:
+    if scope:
+        has_by_name = any(
+            isinstance(s.expression, exp.SetOperation) and s.expression.args.get("by_name")
+            for s in scope.traverse()
+        )
+        if has_by_name and scope.expression is not expression:
+            _validate_by_name(expression, dialect)
+    else:
+        # Qualification can expand stars or push outer aliases into the operands.
+        has_by_name = _validate_by_name(expression, dialect)
         expression = qualify.qualify(
             expression,
             dialect=dialect,
@@ -159,8 +166,8 @@ def lineage(
     if not isinstance(selectable, exp.Selectable):
         raise SqlglotError("Cannot build lineage, sql must be a query")
 
-    if has_by_name or selectable is not expression:
-        _validate_by_name(selectable, dialect)
+    if has_by_name:
+        _validate_by_name(selectable, dialect, scope)
 
     cache: dict[tuple, Node] = {}
     scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] = {}
@@ -224,30 +231,68 @@ def _by_name_projection_name(projection: exp.Expr, dialect: Dialect) -> str:
     return ""
 
 
-def _validate_by_name(expression: exp.Expr, dialect: DialectType) -> bool:
+def _by_name_aligned(op: exp.SetOperation, dialect: DialectType) -> bool:
+    left, right = op.this.unnest(), op.expression.unnest()
+    if not isinstance(left, exp.Query) or not isinstance(right, exp.Query):
+        return False
+
+    d = Dialect.get_or_raise(dialect)
+    names = [_by_name_projection_name(p, d) for p in left.selects]
+    on = op.args.get("on")
+    return (
+        bool(names)
+        and all(names)
+        and len(names) == len(set(names))
+        and names == [_by_name_projection_name(p, d) for p in right.selects]
+        and (not on or names == [_by_name_projection_name(p, d) for p in on])
+    )
+
+
+def _validate_by_name(
+    expression: exp.Expr, dialect: DialectType, scope: Scope | None = None
+) -> bool:
     has_by_name = False
     for op in expression.find_all(exp.SetOperation):
         if not op.args.get("by_name"):
             continue
         has_by_name = True
-        left, right = op.this.unnest(), op.expression.unnest()
-        if isinstance(left, exp.Query) and isinstance(right, exp.Query):
-            d = Dialect.get_or_raise(dialect)
-            names = [_by_name_projection_name(p, d) for p in left.selects]
-            on = op.args.get("on")
-            if (
-                names
-                and all(names)
-                and len(names) == len(set(names))
-                and names == [_by_name_projection_name(p, d) for p in right.selects]
-                and (not on or names == [_by_name_projection_name(p, d) for p in on])
-            ):
-                continue
+        if _by_name_aligned(op, dialect):
+            continue
+
+        if op.find_ancestor(exp.CTE) is not None:
+            # Only resolve CTE references when an unsafe operation might be unused.
+            if scope is None:
+                normalized = normalize_identifiers.normalize_identifiers(
+                    expression.copy(), dialect=dialect
+                )
+                scope = build_scope(normalized)
+            if scope and all(_by_name_aligned(op, dialect) for op in _reachable_by_name(scope)):
+                return True
+
         raise SqlglotError(
             "BY NAME lineage requires both operands to list the same unique column names "
             "explicitly and in the same order."
         )
     return has_by_name
+
+
+def _reachable_by_name(root: Scope) -> Iterator[exp.SetOperation]:
+    pending = [root]
+    visited: set[Scope] = set()
+    while pending:
+        scope = pending.pop()
+        if scope in visited:
+            continue
+        visited.add(scope)
+        op = scope.expression
+        if isinstance(op, exp.SetOperation) and op.args.get("by_name"):
+            yield op
+        pending.extend(scope.table_scopes)
+        pending.extend(scope.subquery_scopes)
+        pending.extend(scope.set_operation_scopes)
+        for table in scope.tables:
+            if not table.db and isinstance(source := scope.cte_sources.get(table.name), Scope):
+                pending.append(source)
 
 
 def to_node(

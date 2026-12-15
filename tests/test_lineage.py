@@ -335,20 +335,51 @@ class TestLineage(unittest.TestCase):
                     with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
                         lineage(column, sql, schema=schema, dialect="duckdb")
 
+    def test_lineage_union_by_name_unused_cte(self) -> None:
+        schema = {
+            "t1": {"a": "INT", "b": "INT"},
+            "t2": {"a": "INT", "b": "INT"},
+            "t3": {"a": "INT"},
+        }
+        cte = "WITH u AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, a FROM t2)"
+        chain = cte + ", v AS (SELECT b FROM u UNION ALL SELECT b FROM t1)"
+        nested = f"WITH v AS ({cte} SELECT b FROM u)"
+        for with_clause in (cte, chain, nested):
+            for column in ("a", None):
+                with self.subTest(with_clause=with_clause, column=column):
+                    result = lineage(
+                        column, f"{with_clause} SELECT a FROM t3", schema=schema, dialect="duckdb"
+                    )
+                    node = result["a"] if isinstance(result, dict) else result
+                    self.assertEqual(
+                        [leaf.name for leaf in node.walk() if not leaf.downstream], ["t3.a"]
+                    )
+
+        with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+            lineage(
+                "a", f"{chain} SELECT t3.a FROM t3 CROSS JOIN v", schema=schema, dialect="duckdb"
+            )
+
     def test_lineage_union_by_name_with_prebuilt_scope(self) -> None:
         from sqlglot.optimizer import build_scope, qualify
 
         sql = (
-            "WITH u(b, c) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, c FROM t2) "
-            "SELECT b FROM u"
+            "WITH U(b, x) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, x FROM t2) "
+            "SELECT x FROM u"
         )
-        schema = {"t1": {"a": "INT", "b": "INT"}, "t2": {"b": "INT", "c": "INT"}}
+        schema = {"t1": {"a": "INT", "b": "INT"}, "t2": {"a": "INT", "x": "INT"}}
         qualified = qualify.qualify(
             sqlglot.parse_one(sql, dialect="duckdb"), dialect="duckdb", schema=schema
         )
 
         with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
-            lineage("b", sql, schema=schema, dialect="duckdb", scope=build_scope(qualified))
+            lineage("x", sql, schema=schema, dialect="duckdb", scope=build_scope(qualified))
+
+        union = sqlglot.parse_one(
+            "SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, a FROM t2", dialect="duckdb"
+        )
+        with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+            lineage("a", union, schema={}, dialect="duckdb", scope=build_scope(union), copy=False)
 
     def test_lineage_lateral_flatten(self) -> None:
         node = lineage(

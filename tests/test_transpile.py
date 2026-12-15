@@ -1484,18 +1484,6 @@ WHERE
         typed = _typed("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", "presto", schema)
         self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
 
-    def test_snowflake_array_position_subscript_to_postgres(self):
-        self.validate(
-            "WITH t AS (SELECT [10, 20, 30]::ARRAY(INT) AS a) "
-            "SELECT a[ARRAY_POSITION(20, a)::NUMBER(4, 0)], a[1::NUMBER(4, 0)] FROM t",
-            "WITH t AS (SELECT CAST(ARRAY[10, 20, 30] AS INT[]) AS a) "
-            "SELECT a[CAST(ARRAY_POSITION(a, 20) AS DECIMAL(4, 0))], "
-            "a[CAST(CAST(1 AS DECIMAL(4, 0)) AS BIGINT) + 1] FROM t",
-            read="snowflake",
-            write="postgres",
-            schema={},
-        )
-
     def test_snowflake_half_to_even_subscript_to_postgres(self):
         self.validate(
             "SELECT ARRAY_CONSTRUCT(10, 20, 30, 40)[CAST(ROUND(n, 0, 'HALF_TO_EVEN') AS NUMBER(4, 0))] "

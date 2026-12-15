@@ -672,14 +672,6 @@ class PostgresGenerator(generator.Generator):
         if isinstance(expression.this, exp.Array):
             expression.set("this", exp.paren(expression.this, copy=False))
 
-        # PostgreSQL's ARRAY_POSITION already returns a one-based index, even through a cast.
-        if len(expression.expressions) == 1:
-            index = expression.expressions[0].unnest()
-            while isinstance(index, exp.Cast):
-                index = index.this.unnest()
-            if isinstance(index, exp.ArrayPosition) and index.args.get("zero_based"):
-                expression.set("source_offset", self.dialect.INDEX_OFFSET)
-
         return super().bracket_sql(expression)
 
     def matchagainst_sql(self, expression: exp.MatchAgainst) -> str:

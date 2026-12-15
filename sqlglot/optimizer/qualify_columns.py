@@ -658,11 +658,66 @@ def _expand_alias_refs(
 def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     expression = scope.expression
     group = expression.args.get("group")
-    if not group:
+    if not group or not dialect.GROUP_BY_POSITIONS:
         return
 
+    if isinstance(expression, exp.Selectable):
+        _expand_nested_positions(scope, expression, group, dialect)
     group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
     expression.set("group", group)
+
+
+def _expand_nested_positions(
+    scope: Scope, expression: exp.Selectable, group: exp.Group, dialect: Dialect
+) -> None:
+    # Numbers inside ROLLUP, CUBE and GROUPING SETS name projections, e.g. ROLLUP (1) or
+    # GROUPING SETS ((1, 2), ()). Engines disagree on anything less plain, so they are expanded
+    # only when the GROUP BY has no columns of its own and every number names a different column
+    # projection. For example, these are left as they are:
+    #   ROLLUP ((a, 0)): ClickHouse reads the 0 as a value
+    #   ROLLUP (a, 1): DuckDB groups by a and 1 separately, unlike ROLLUP (a, a)
+    def is_number(node: exp.Expr) -> bool:
+        return isinstance(node, exp.Literal) and node.is_int
+
+    def in_grouping(node: exp.Expr) -> bool:
+        parent = node.parent
+        return isinstance(parent, (exp.Rollup, exp.Cube, exp.GroupingSets)) or (
+            isinstance(parent, (exp.Tuple, exp.Paren))
+            and isinstance(parent.parent, exp.GroupingSets)
+        )
+
+    keys = list(group.walk(prune=lambda node: not isinstance(node, GROUPING_CONTAINERS)))
+    if any(isinstance(key, exp.Column) for key in keys):
+        return
+
+    positions = [key for key in keys if is_number(key) and key.parent is not group]
+    if not positions or not all(in_grouping(position) for position in positions):
+        return
+
+    # Every projection up to the last position must be a plain column, since a star or a call
+    # such as DuckDB's COLUMNS(*) can produce several columns and shift the positions after it
+    numbers = {int(key.to_py()) for key in keys if is_number(key)}
+    projections = [select.unalias() for select in expression.selects]
+    if min(numbers) < 1 or max(numbers) > len(projections):
+        return
+
+    columns = projections[: max(numbers)]
+    if not all(isinstance(column, exp.Column) and not column.is_star for column in columns):
+        return
+
+    if len({(columns[n - 1].text("table"), columns[n - 1].name) for n in numbers}) < len(numbers):
+        return
+
+    # Every number, nested or not, goes through the same checks as a plain GROUP BY 1, so that
+    # positions are expanded everywhere or nowhere
+    literals = [key for key in keys if is_number(key)]
+    expanded = _expand_positional_references(scope, literals, dialect)
+    if any(node is literal for node, literal in zip(expanded, literals)):
+        return
+
+    for literal, node in zip(literals, expanded):
+        if literal.parent is not group:
+            literal.replace(node)
 
 
 def _expand_order_by_and_distinct_on(

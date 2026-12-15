@@ -935,6 +935,7 @@ class SnowflakeParser(parser.Parser):
         "TABLES",
         "VIEWS",
         "SEMANTIC VIEWS",
+        "INDEXES",
         "SEQUENCES",
         "UNIQUE KEYS",
         "IMPORTED KEYS",

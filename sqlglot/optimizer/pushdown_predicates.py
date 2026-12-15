@@ -62,13 +62,6 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                 selected_sources: Sources = scope.selected_sources
                 source_positions: dict[str, int] = {}
 
-                # A RIGHT or FULL join null-extends everything joined before it, and an outer WHERE filter
-                # removes those rows, so a source can only be pushed into if no such join comes after it.
-                last_null_extending = max(
-                    (i for i, join in enumerate(joins) if join.side in ("RIGHT", "FULL")),
-                    default=-1,
-                )
-
                 # Presto, trino and athena don't support inner joins where the RHS is an UNNEST expression
                 pushdown_allowed = True
                 reachable: dict[str, tuple[exp.Selectable, exp.Table | Scope]] = {}
@@ -91,7 +84,11 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                     # Keep dependency positions even for sources we cannot safely push filters into.
                     source_positions[k] = position
 
-                    if position >= last_null_extending:
+                    # Keep LEFT/FULL joins visible so nodes_for_predicate can reject the
+                    # entire predicate, including references to other joins.
+                    if (
+                        isinstance(parent, exp.Join) and parent.side in ("LEFT", "FULL")
+                    ) or not scope.is_null_extended(k):
                         reachable[k] = (node, source)
 
                 selected_sources = reachable

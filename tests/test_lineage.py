@@ -219,6 +219,17 @@ class TestLineage(unittest.TestCase):
         self.assertEqual(downstream.source_name, "")
         self.assertEqual(downstream.reference_node_name, "")
 
+    def test_statement_unpivot_cte(self) -> None:
+        node = lineage(
+            "v",
+            "WITH p AS (UNPIVOT x ON a INTO NAME k VALUE v) SELECT p.v FROM p",
+            schema={"x": {"a": "INT"}},
+            dialect="duckdb",
+        )
+        (leaf,) = node.downstream
+        self.assertEqual(leaf.name, "p.v")
+        self.assertIsInstance(leaf.expression, sqlglot.exp.Placeholder)
+
     def test_lineage_values(self) -> None:
         node = lineage(
             "a",

@@ -71,7 +71,7 @@ def unnest_subqueries(expression: E) -> E:
             # a correlated set operation branch can't be hoisted out on its own
             if scope.scope_type != ScopeType.SET_OPERATION:
                 decorrelate(select, parent, scope.external_columns, next_alias_name)
-        elif scope.scope_type == ScopeType.SUBQUERY:
+        elif scope.scope_type == ScopeType.SUBQUERY and isinstance(select, exp.Selectable):
             unnest(select, parent, next_alias_name)
 
     return expression

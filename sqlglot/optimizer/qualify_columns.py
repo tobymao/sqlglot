@@ -229,7 +229,7 @@ def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
         if isinstance(derived_table.parent, exp.With) and derived_table.parent.recursive:
             continue
         table_alias = derived_table.args.get("alias")
-        if table_alias:
+        if table_alias and not isinstance(derived_table.this.unnest(), exp.Pivot):
             table_alias.set("columns", None)
 
 
@@ -658,11 +658,10 @@ def _expand_alias_refs(
 def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     expression = scope.expression
     group = expression.args.get("group")
-    if not group or not dialect.GROUP_BY_POSITIONS:
+    if not group or not dialect.GROUP_BY_POSITIONS or not isinstance(expression, exp.Selectable):
         return
 
-    if isinstance(expression, exp.Selectable):
-        _expand_nested_positions(scope, expression, group, dialect)
+    _expand_nested_positions(scope, expression, group, dialect)
     group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
     expression.set("group", group)
 
@@ -1718,6 +1717,12 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
     if not isinstance(expression, exp.Selectable):
         return
 
+    # UNPIVOT can expose implicit projection names as values, so don't alias them as _col_N.
+    # Best effort: qualifying columns inside an unaliased projection still changes its name.
+    pivot_input = scope.is_pivot_input
+    if pivot_input and not scope.outer_columns:
+        return
+
     new_selections = []
 
     for i, (selection, aliased_column) in enumerate(
@@ -1725,6 +1730,10 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
     ):
         if selection is None or isinstance(selection, exp.QueryTransform):
             break
+
+        if pivot_input and not aliased_column:
+            new_selections.append(selection)
+            continue
 
         if isinstance(selection, exp.Subquery):
             if not selection.output_name:

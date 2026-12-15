@@ -140,7 +140,8 @@ class Scope:
 
     def clear_cache(self) -> None:
         self._collected = False
-        self._scans_all_subscope_columns = False
+        # A statement pivot implicitly groups by or passes through remaining input columns.
+        self._scans_all_subscope_columns = isinstance(self.expression, exp.Pivot)
         self._raw_columns = []
         self._table_columns = []
         self._stars = []
@@ -220,6 +221,9 @@ class Scope:
                 and node.table
                 and node.meta_get("table_pseudocolumn")
             ):
+                if isinstance(node.parent, exp.UnpivotColumns):
+                    # INTO NAME / VALUE declares output names.
+                    continue
                 self._column_index.add(id(node))
 
                 if isinstance(node.this, exp.Star):
@@ -239,7 +243,7 @@ class Scope:
             elif isinstance(node, exp.JoinHint):
                 self._join_hints.append(node)
             elif type(node) is exp.Lateral or (
-                isinstance(node, exp.UDTF) and isinstance(node.parent, (exp.From, exp.Join))
+                isinstance(node, exp.UDTF) and _is_direct_source(node)
             ):
                 if _is_semi_or_anti_join_rhs(node):
                     self._semi_anti_join_tables.add(node.alias_or_name)
@@ -248,7 +252,7 @@ class Scope:
                 self._ordered_sources.append(node)
             elif isinstance(node, exp.CTE):
                 self._ctes.append(node)
-            elif _is_derived_table(node) and _is_from_or_join(node):
+            elif _is_derived_table(node) and _is_relation_source(node):
                 if _is_semi_or_anti_join_rhs(node):
                     self._semi_anti_join_tables.add(node.alias_or_name)
 
@@ -256,7 +260,7 @@ class Scope:
                 self._ordered_sources.append(node)
             elif (
                 isinstance(node, exp.UNWRAPPED_QUERIES)
-                and not _is_from_or_join(node)
+                and not _is_relation_source(node)
                 and node is not inner_query
             ):
                 self._subqueries.append(node)
@@ -509,13 +513,12 @@ class Scope:
                 if isinstance(expression, exp.Table):
                     self._references.append((expression.alias_or_name, expression))
                 else:
+                    node = expression.unnest()
+                    if expression.args.get("pivots") or isinstance(node, exp.Pivot):
+                        # A statement pivot's selectable reference is its subquery wrapper.
+                        node = expression
                     self._references.append(
-                        (
-                            _get_source_alias(expression),
-                            (
-                                expression if expression.args.get("pivots") else expression.unnest()
-                            ).assert_is(exp.Selectable),
-                        )
+                        (_get_source_alias(expression), node.assert_is(exp.Selectable))
                     )
 
         return self._references
@@ -614,6 +617,16 @@ class Scope:
     def is_derived_table(self) -> bool:
         """Determine if this scope is a derived table"""
         return self.scope_type == ScopeType.DERIVED_TABLE
+
+    @property
+    def is_pivot_input(self) -> bool:
+        """Whether this relation is an input to a statement PIVOT or UNPIVOT."""
+        parent = self.parent
+        return (
+            parent is not None
+            and isinstance(parent.expression, exp.Pivot)
+            and any(source is self for _, source in parent.selected_sources.values())
+        )
 
     @property
     def is_set_operation(self) -> bool:
@@ -737,7 +750,7 @@ def traverse_scope(expression: exp.Expr) -> list[Scope]:
     Returns:
         A list of the created scope instances
     """
-    if isinstance(expression, TRAVERSABLES):
+    if isinstance(expression, TRAVERSABLES) or _is_statement_pivot(expression):
         return list(_traverse_scope(Scope(expression)))
     return []
 
@@ -758,7 +771,10 @@ def build_scope(expression: exp.Expr) -> Scope | None:
 def _traverse_scope(scope: Scope) -> Iterator[Scope]:
     expression = scope.expression
 
-    if isinstance(expression, exp.Select):
+    # Set operation arms require a projection list, which statement pivots lack.
+    if isinstance(expression, exp.Select) or (
+        _is_statement_pivot(expression) and not scope.is_set_operation
+    ):
         yield from _traverse_select(scope)
     elif isinstance(expression, exp.SetOperation):
         yield from _traverse_ctes(scope)
@@ -806,7 +822,7 @@ def _traverse_scope(scope: Scope) -> Iterator[Scope]:
             if isinstance(query.parent, (exp.CTE, exp.Subquery)):
                 continue
 
-            if _is_from_or_join(query):
+            if _is_relation_source(query):
                 parent = query.parent
                 if isinstance(parent, exp.Join) and isinstance(
                     parent.parent, (exp.Subquery, exp.Table)
@@ -941,6 +957,11 @@ def _traverse_ctes(scope: Scope) -> Iterator[Scope]:
     scope.cte_sources.update(sources)
 
 
+def _is_statement_pivot(expression: exp.Expr) -> bool:
+    # Table-attached PIVOT clauses have no source of their own.
+    return isinstance(expression, exp.Pivot) and expression.this is not None
+
+
 def _is_derived_table(expression: exp.Expr) -> bool:
     """
     We represent (tbl1 JOIN tbl2) as a Subquery, but it's not really a "derived table",
@@ -951,6 +972,7 @@ def _is_derived_table(expression: exp.Expr) -> bool:
         expression.alias
         or expression.args.get("pivots")
         or isinstance(expression.this, exp.UNWRAPPED_QUERIES)
+        or _is_statement_pivot(expression.this)
     )
 
 
@@ -989,17 +1011,18 @@ def _get_join_nullability(expression: exp.Expr) -> dict[str, bool]:
     return sources
 
 
-def _is_from_or_join(expression: exp.Expr) -> bool:
-    """
-    Determine if `expression` is the FROM or JOIN clause of a SELECT statement.
-    """
+def _is_direct_source(expression: exp.Expr) -> bool:
     parent = expression.parent
+    return type(parent) in (exp.From, exp.Join) or (
+        isinstance(parent, exp.Pivot) and parent.this is expression
+    )
 
-    # Subqueries can be arbitrarily nested
-    while type(parent) is exp.Subquery:
-        parent = parent.parent
 
-    return type(parent) in (exp.From, exp.Join)
+def _is_relation_source(expression: exp.Expr) -> bool:
+    # Subqueries can be arbitrarily nested.
+    while isinstance(expression.parent, exp.Subquery):
+        expression = expression.parent
+    return _is_direct_source(expression)
 
 
 def _is_semi_or_anti_join_rhs(node: exp.Expr) -> bool:
@@ -1019,6 +1042,8 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
     from_ = scope.expression.args.get("from_")
     if from_:
         expressions.append(from_.this)
+    elif isinstance(scope.expression, exp.Pivot):
+        expressions.append(scope.expression.this)
 
     for join in scope.expression.args.get("joins") or []:
         expressions.append(join.this)
@@ -1108,6 +1133,11 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
 
 def _traverse_subqueries(scope: Scope) -> Iterator[Scope]:
     for subquery in scope.subqueries:
+        if isinstance(scope.expression, exp.Pivot):
+            # DuckDB binds IN queries independently of the statement's CTEs and columns.
+            yield from _traverse_scope(Scope(subquery))
+            continue
+
         top: Scope | None = None
         for child_scope in _traverse_scope(scope.branch(subquery, scope_type=ScopeType.SUBQUERY)):
             yield child_scope
@@ -1174,17 +1204,17 @@ def walk_in_scope(
 
         yield node
 
-        # Only CTEs and Queries can start child scopes; checking that first lets all
-        # other nodes (the vast majority) skip the rest of the boundary checks.
+        # Skip boundary checks for nodes that cannot introduce a scope.
         if (
             node is not expression
-            and isinstance(node, (exp.CTE, exp.Query))
+            and isinstance(node, (exp.CTE, exp.Query, exp.Pivot))
             and (
                 isinstance(node, exp.CTE)
-                or (isinstance(node.parent, (exp.From, exp.Join)) and _is_derived_table(node))
+                or _is_statement_pivot(node)
+                or (_is_direct_source(node) and _is_derived_table(node))
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
                 or isinstance(node.parent, exp.Lateral)
-                or (isinstance(node.parent, exp.Unnest) and _is_from_or_join(node.parent))
+                or (isinstance(node.parent, exp.Unnest) and _is_relation_source(node.parent))
                 or isinstance(node, exp.UNWRAPPED_QUERIES)
             )
         ):
@@ -1198,7 +1228,7 @@ def walk_in_scope(
             not include_udtfs
             and node is not expression
             and isinstance(node, exp.UDTF)
-            and (type(node) is exp.Lateral or isinstance(node.parent, (exp.From, exp.Join)))
+            and (type(node) is exp.Lateral or _is_direct_source(node))
         ):
             continue
 

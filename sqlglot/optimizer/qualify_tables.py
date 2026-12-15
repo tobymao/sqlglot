@@ -157,6 +157,10 @@ def qualify_tables(
             if parent and parent.sources.get(name) is source:
                 continue
 
+            # Aliasing an unnamed function or VALUES can change the pivot's input columns.
+            if not name and isinstance(scope.expression, exp.Pivot):
+                continue
+
             if isinstance(source, exp.Table):
                 # When the name is empty, it means that we have a non-table source, e.g. a pivoted cte
                 is_real_table_source = bool(name)

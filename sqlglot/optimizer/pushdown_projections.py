@@ -179,7 +179,9 @@ def projection_reachability(
     for scope in scopes:
         query = scope.expression
         if isinstance(query, exp.Select) and query.is_star:
-            raise OptimizeError("projection_reachability requires star-free selections")
+            # A pivot always retains its entire input, including an unexpanded star.
+            if not (whole_query and scope.is_pivot_input):
+                raise OptimizeError("projection_reachability requires star-free selections")
 
         scopes_by_expression[id(query)] = scope
         scope_node = scope_nodes[scope] = DependencyNode()
@@ -239,6 +241,12 @@ def projection_reachability(
 
             assert anchor is not None
             owner(anchor).dependencies.extend([scope_nodes[child], *output_nodes[child]])
+
+        # PIVOT's independently bound IN queries are roots, not correlated subqueries.
+        if isinstance(query, exp.Pivot):
+            for subquery in scope.subqueries:
+                child = scopes_by_expression[id(subquery)]
+                scope_node.dependencies.extend([scope_nodes[child], *output_nodes[child]])
 
         # A wrapper such as (SELECT ...) LIMIT 1 exposes its inner query's outputs.
         if isinstance(query, exp.Subquery):

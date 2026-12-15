@@ -75,6 +75,7 @@ class Spark2Parser(HiveParser):
         **HiveParser.FUNCTIONS,
         "AGGREGATE": exp.Reduce.from_arg_list,
         "ARRAY_SORT": build_array_sort_nulls_last,
+        "BIGINT": build_as_cast("bigint"),
         "BOOLEAN": build_as_cast("boolean"),
         "DATE": build_as_cast("date"),
         "DATE_TRUNC": lambda args: exp.TimestampTrunc(

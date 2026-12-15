@@ -62,6 +62,13 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                 selected_sources: Sources = scope.selected_sources
                 source_positions: dict[str, int] = {}
 
+                # A RIGHT or FULL join can supply unmatched rows for everything to its left.
+                # Filtering those inputs can also change which rows a RIGHT SEMI/ANTI join selects.
+                last_null_extending = max(
+                    (i for i, join in enumerate(joins) if join.side in ("RIGHT", "FULL")),
+                    default=-1,
+                )
+
                 # Presto, trino and athena don't support inner joins where the RHS is an UNNEST expression
                 pushdown_allowed = True
                 reachable: dict[str, tuple[exp.Selectable, exp.Table | Scope]] = {}
@@ -84,11 +91,9 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                     # Keep dependency positions even for sources we cannot safely push filters into.
                     source_positions[k] = position
 
-                    # Keep LEFT/FULL joins visible so nodes_for_predicate can reject the
-                    # entire predicate, including references to other joins.
-                    if (
-                        isinstance(parent, exp.Join) and parent.side in ("LEFT", "FULL")
-                    ) or not scope.is_null_extended(k):
+                    if position >= last_null_extending and not _has_nested_right_or_full_join(
+                        parent.this
+                    ):
                         reachable[k] = (node, source)
 
                 selected_sources = reachable
@@ -115,6 +120,16 @@ def pushdown_predicates(expression: E, dialect: DialectType = None) -> E:
                     )
 
     return expression
+
+
+def _has_nested_right_or_full_join(source: exp.Expr) -> bool:
+    # Parenthesized joins attach to the leftmost table or a wrapper, not the outer SELECT.
+    while isinstance(source, (exp.Subquery, exp.Table, exp.Final)):
+        for join in source.args.get("joins") or ():
+            if join.side in ("RIGHT", "FULL"):
+                return True
+        source = source.this
+    return False
 
 
 def pushdown(

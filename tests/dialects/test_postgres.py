@@ -2777,6 +2777,69 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
             },
         )
 
+    def test_extract_quoted_date_part(self):
+        sql = """SELECT EXTRACT("dec" FROM CAST('2024-01-01' AS DATE))"""
+        for identify in (False, True):
+            with self.subTest(identify=identify):
+                self.validate_identity(sql, identify=identify)
+
+        self.validate_all(
+            """SELECT EXTRACT("day" FROM CAST('2024-01-01' AS DATE))""",
+            write={
+                "clickhouse": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS Nullable(DATE)))",
+                "drill": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+                "mysql": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+                "presto": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+                "snowflake": "SELECT DATE_PART('day', CAST('2024-01-01' AS DATE))",
+                "trino": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+            },
+            identify=True,
+        )
+        self.validate_all(
+            """SELECT EXTRACT("years" FROM CURRENT_DATE), EXTRACT("d" FROM CURRENT_DATE)""",
+            write={
+                "clickhouse": "SELECT EXTRACT(YEARS FROM CURRENT_DATE()), EXTRACT(D FROM CURRENT_DATE())",
+            },
+        )
+        self.validate_all(
+            """SELECT EXTRACT("doy" FROM CURRENT_DATE)""",
+            write={"drill": "SELECT EXTRACT(DOY FROM CURRENT_DATE)"},
+        )
+        self.validate_all(
+            """SELECT EXTRACT("DaY" /* audit */ FROM DATE '2024-01-01')""",
+            write={
+                "snowflake": "SELECT DATE_PART('DaY' /* audit */, CAST('2024-01-01' AS DATE))",
+            },
+        )
+        self.validate_all(
+            sql,
+            write={
+                "clickhouse": UnsupportedError,
+                "drill": UnsupportedError,
+                "mysql": UnsupportedError,
+                "presto": UnsupportedError,
+                "trino": UnsupportedError,
+            },
+        )
+        self.validate_all(
+            sql,
+            write={
+                "clickhouse": """SELECT EXTRACT("dec" FROM CAST('2024-01-01' AS Nullable(DATE)))""",
+                "drill": "SELECT EXTRACT(`dec` FROM CAST('2024-01-01' AS DATE))",
+                "mysql": "SELECT EXTRACT(`dec` FROM CAST('2024-01-01' AS DATE))",
+                "oracle": sql,
+                "presto": sql,
+                "trino": sql,
+            },
+        )
+
+        sql = "SELECT EXTRACT(YEAR_OF_WEEK FROM CAST('2024-01-01' AS DATE))"
+        for part in ('"isoyear"', "'isoyear'"):
+            self.validate_all(
+                f"SELECT EXTRACT({part} FROM DATE '2024-01-01')",
+                write={"presto": sql, "trino": sql},
+            )
+
     def test_extract_date_parts(self):
         self.validate_all(
             "SELECT EXTRACT(ISODOW FROM CURRENT_DATE)",

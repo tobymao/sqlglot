@@ -4003,12 +4003,25 @@ class Generator:
 
     def extract_sql(self, expression: exp.Extract) -> str:
         this = self.extract_date_part(expression.this)
-        if self.EXTRACT_ALLOWS_QUOTES:
+        units = self.dialect.NATIVE_EXTRACT_UNITS
+        if units and (isinstance(this, exp.Identifier) or this.is_string):
+            unit = this.name.upper()
+            if unit in units:
+                this_sql = self.maybe_comment(unit, this)
+            else:
+                self.unsupported(
+                    f"{self.dialect.__class__.__name__} does not support EXTRACT unit {this.name!r}"
+                )
+                this_sql = self.sql(this)
+        elif self.EXTRACT_ALLOWS_QUOTES:
             this_sql = self.sql(this)
         elif isinstance(this, exp.WeekStart):
             this_sql = self.weekstart_name(this)
         else:
             this_sql = this.name
+            if not exp.SAFE_IDENTIFIER_RE.fullmatch(this_sql):
+                self.unsupported("EXTRACT date part cannot be emitted unquoted")
+                this_sql = self.sql(this)
         expression_sql = self.sql(expression, "expression")
 
         return f"EXTRACT({this_sql} FROM {expression_sql})"

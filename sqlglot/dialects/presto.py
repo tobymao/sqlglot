@@ -35,6 +35,25 @@ class Presto(Dialect):
     LEAST_GREATEST_IGNORES_NULLS = False
     UUID_IS_STRING_TYPE = False
     EXTRACT_DATE_PART_MAPPING = {"ISOWEEK": "WEEK", "ISOYEAR": "YEAR_OF_WEEK"}
+    NATIVE_EXTRACT_UNITS = {
+        "YEAR",
+        "QUARTER",
+        "MONTH",
+        "WEEK",
+        "DAY",
+        "DAY_OF_MONTH",
+        "DAY_OF_WEEK",
+        "DOW",
+        "DAY_OF_YEAR",
+        "DOY",
+        "YEAR_OF_WEEK",
+        "YOW",
+        "HOUR",
+        "MINUTE",
+        "SECOND",
+        "TIMEZONE_MINUTE",
+        "TIMEZONE_HOUR",
+    }
     ARRAY_REMOVE_PROPAGATES_NULLS = True
     INT_LITERAL_TYPES = (
         (2147483647, exp.DType.INT),

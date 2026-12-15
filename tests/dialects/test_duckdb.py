@@ -3753,6 +3753,7 @@ class TestDuckDB(Validator):
             "WEEKDAY(d)",
             "EXTRACT(DAYOFWEEK FROM d)",
             "EXTRACT(DOW FROM d)",
+            'EXTRACT("dow" FROM d)',
             "EXTRACT('weekday' FROM d)",
         ):
             dayofweek = self.validate_identity(sql, "DAYOFWEEK(d)").assert_is(exp.DayOfWeek)

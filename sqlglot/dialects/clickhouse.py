@@ -27,6 +27,24 @@ class ClickHouse(Dialect):
     NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = True
     IDENTIFIERS_CAN_START_WITH_DIGIT = True
     HEX_STRING_IS_INTEGER_TYPE = True
+    # https://github.com/ClickHouse/ClickHouse/blob/master/src/Parsers/parseIntervalKind.cpp
+    NATIVE_EXTRACT_UNITS = {
+        alias
+        for unit, aliases in (
+            ("YEAR", ("YYYY", "YY")),
+            ("QUARTER", ("QQ", "Q")),
+            ("MONTH", ("MM", "M")),
+            ("WEEK", ("WK", "WW")),
+            ("DAY", ("DD", "D")),
+            ("HOUR", ("HH", "H")),
+            ("MINUTE", ("MI", "N")),
+            ("SECOND", ("SS", "S")),
+            ("MILLISECOND", ("MS",)),
+            ("MICROSECOND", ()),
+            ("NANOSECOND", ("NS",)),
+        )
+        for alias in (unit, f"{unit}S", f"SQL_TSI_{unit}", *aliases)
+    }
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.DOUBLE),
         (-(2**31) - 1, exp.DType.BIGINT),

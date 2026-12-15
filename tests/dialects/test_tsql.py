@@ -1983,6 +1983,7 @@ WHERE
         for dow, doy, dtype in (
             ("EXTRACT(dow FROM x)", "EXTRACT(doy FROM x)", "NUMERIC"),
             ("EXTRACT('DoW' FROM x)", "EXTRACT('DoY' FROM x)", "NUMERIC"),
+            ('EXTRACT("DoW" FROM x)', 'EXTRACT("DoY" FROM x)', "NUMERIC"),
             ("DATE_PART('dow', x)", "DATE_PART('doy', x)", "FLOAT"),
         ):
             validate(

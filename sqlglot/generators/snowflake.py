@@ -486,9 +486,6 @@ class SnowflakeGenerator(generator.Generator):
         exp.DayOfYear: rename_func("DAYOFYEAR"),
         exp.DotProduct: rename_func("VECTOR_INNER_PRODUCT"),
         exp.Explode: rename_func("FLATTEN"),
-        exp.Extract: lambda self, e: self.func(
-            "DATE_PART", self.extract_date_part(e.this), e.expression
-        ),
         exp.Filter: no_filter_sql,
         exp.CosineDistance: rename_func("VECTOR_COSINE_SIMILARITY"),
         exp.EuclideanDistance: rename_func("VECTOR_L2_DISTANCE"),
@@ -1015,6 +1012,13 @@ class SnowflakeGenerator(generator.Generator):
             this = exp.cast(this, exp.DType.TIMESTAMP)
 
         return self.func("TO_CHAR", this, self.format_time(expression))
+
+    def extract_sql(self, expression: exp.Extract) -> str:
+        part = self.extract_date_part(expression.this)
+        if isinstance(part, exp.Identifier):
+            part = exp.Literal.string(part.name)
+            part.comments = expression.this.comments
+        return self.func("DATE_PART", part, expression.expression)
 
     def datesub_sql(self, expression: exp.DateSub) -> str:
         value = expression.expression

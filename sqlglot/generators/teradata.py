@@ -225,8 +225,7 @@ class TeradataGenerator(generator.Generator):
         return super().createable_sql(expression, locations)
 
     def extract_sql(self, expression: exp.Extract) -> str:
-        this = self.sql(expression, "this")
-        if this.upper() != "QUARTER":
+        if expression.name.upper() != "QUARTER":
             return super().extract_sql(expression)
 
         to_char = exp.func("to_char", expression.expression, exp.Literal.string("Q"))

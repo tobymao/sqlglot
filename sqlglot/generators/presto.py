@@ -519,7 +519,7 @@ class PrestoGenerator(generator.Generator):
         return self.sql(exp.paren(exp.DayOfWeekIso(this=expression.this) % 7, copy=False))
 
     def extract_sql(self, expression: exp.Extract) -> str:
-        date_part = expression.name
+        date_part = expression.name.upper()
 
         if not date_part.startswith("EPOCH"):
             return super().extract_sql(expression)
@@ -530,8 +530,10 @@ class PrestoGenerator(generator.Generator):
             scale = 10**6
         elif date_part == "EPOCH_NANOSECOND":
             scale = 10**9
-        else:
+        elif date_part == "EPOCH" or date_part in self.dialect.DATE_PART_MAPPING:
             scale = None
+        else:
+            return super().extract_sql(expression)
 
         value = expression.expression
 

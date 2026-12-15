@@ -1238,7 +1238,7 @@ class TypeAnnotator:
         return expression
 
     def _annotate_extract(self, expression: exp.Extract) -> exp.Extract:
-        part = expression.name
+        part = expression.name.upper()
         if part == "TIME":
             self._set_type(expression, exp.DType.TIME)
         elif part == "DATE":

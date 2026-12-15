@@ -71,8 +71,16 @@ class MySQL(Dialect):
         # %v (ISO week) is unmapped due to collision with %V (roundtrip issue)
     }
 
-    VALID_INTERVAL_UNITS = {
-        *Dialect.VALID_INTERVAL_UNITS,
+    NATIVE_EXTRACT_UNITS = {
+        "MICROSECOND",
+        "SECOND",
+        "MINUTE",
+        "HOUR",
+        "DAY",
+        "WEEK",
+        "MONTH",
+        "QUARTER",
+        "YEAR",
         "SECOND_MICROSECOND",
         "MINUTE_MICROSECOND",
         "MINUTE_SECOND",
@@ -85,6 +93,7 @@ class MySQL(Dialect):
         "DAY_HOUR",
         "YEAR_MONTH",
     }
+    VALID_INTERVAL_UNITS = {*Dialect.VALID_INTERVAL_UNITS, *NATIVE_EXTRACT_UNITS}
 
     UNESCAPED_SEQUENCES = {
         "\\0": "\0",

@@ -20,6 +20,19 @@ class Drill(Dialect):
     TYPED_DIVISION = True
     CONCAT_COALESCE = True
     CONCAT_WS_COALESCE = True
+    NATIVE_EXTRACT_UNITS = {
+        "YEAR",
+        "QUARTER",
+        "MONTH",
+        "WEEK",
+        "DAY",
+        "DOW",
+        "DOY",
+        "EPOCH",
+        "HOUR",
+        "MINUTE",
+        "SECOND",
+    }
 
     TIME_MAPPING = {
         "y": "%Y",

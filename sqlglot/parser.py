@@ -8695,13 +8695,17 @@ class Parser:
         )
 
     def _parse_extract(self) -> exp.Expr:
-        this = self._parse_function() or self._parse_var_or_string(upper=True)
+        this = (
+            self._parse_function()
+            or self._parse_identifier()
+            or self._parse_var_or_string(upper=True)
+        )
 
         if not self._match_set((TokenType.FROM, TokenType.COMMA)):
             self.raise_error("Expected FROM or comma after EXTRACT", self._prev)
 
         expression = self._parse_bitwise()
-        if expression and isinstance(this, (exp.Var, exp.Literal)):
+        if expression and isinstance(this, (exp.Var, exp.Literal, exp.Identifier)):
             func = self.EXTRACT_FUNCTIONS.get(this.name.upper())
             if func:
                 return self.expression(func([expression]), comments=this.pop_comments())

@@ -808,6 +808,18 @@ WHERE
             "EXTRACT(MINUTE FROM datetime1 - datetime2)",
         )
 
+    def test_extract_quoted_field_escaping(self):
+        sql = """EXTRACT("MiX-ed""Unit" FROM d)"""
+        self.validate(sql, sql)
+        self.validate(
+            sql,
+            'EXTRACT(`MiX-ed"Unit` FROM d)',
+            write="spark",
+            unsupported_level=ErrorLevel.IGNORE,
+        )
+        with self.assertRaises(UnsupportedError):
+            transpile(sql, write="spark", unsupported_level=ErrorLevel.RAISE)
+
     def test_if(self):
         self.validate(
             "SELECT IF(a > 1, 1, 0) FROM foo",

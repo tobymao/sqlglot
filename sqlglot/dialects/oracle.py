@@ -25,6 +25,18 @@ class Oracle(Dialect):
     ALTER_TABLE_ADD_REQUIRED_FOR_EACH_COLUMN = False
     DISABLES_ALIAS_REF_EXPANSION = True
     INTERSECT_BINDS_TIGHTER_THAN_UNION_AND_EXCEPT = False
+    NATIVE_EXTRACT_UNITS = {
+        "YEAR",
+        "MONTH",
+        "DAY",
+        "HOUR",
+        "MINUTE",
+        "SECOND",
+        "TIMEZONE_HOUR",
+        "TIMEZONE_MINUTE",
+        "TIMEZONE_REGION",
+        "TIMEZONE_ABBR",
+    }
 
     # See section 8: https://docs.oracle.com/cd/A97630_01/server.920/a96540/sql_elements9a.htm
     NORMALIZATION_STRATEGY = NormalizationStrategy.UPPERCASE

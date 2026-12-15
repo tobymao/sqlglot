@@ -8,6 +8,20 @@ from sqlglot.optimizer.qualify import qualify
 class TestOracle(Validator):
     dialect = "oracle"
 
+    def test_extract_quoted_date_part(self):
+        sql = "SELECT EXTRACT(YEAR FROM CURRENT_DATE)"
+        for part in ('"year"', "'year'"):
+            with self.subTest(part=part):
+                self.validate_all(
+                    sql,
+                    read={"postgres": f"SELECT EXTRACT({part} FROM CURRENT_DATE)"},
+                    identify=True,
+                )
+
+        expression = parse_one('SELECT EXTRACT("dec" FROM CURRENT_DATE)', read="postgres")
+        with self.assertRaisesRegex(UnsupportedError, "EXTRACT unit 'dec'"):
+            expression.sql("oracle", unsupported_level=ErrorLevel.RAISE)
+
     def test_create_table_tablespace(self):
         sql = "CREATE TABLE t (id NUMBER) TABLESPACE ts"
         create = self.validate_identity(sql).assert_is(exp.Create)

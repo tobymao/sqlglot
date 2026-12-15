@@ -242,6 +242,18 @@ EXTRACT(time from x);
 TIME;
 
 # dialect: bigquery
+EXTRACT(`date` FROM x);
+DATE;
+
+# dialect: bigquery
+EXTRACT(`time` FROM x);
+TIME;
+
+# dialect: bigquery
+EXTRACT(`DateTime` FROM x);
+DATETIME;
+
+# dialect: bigquery
 EXTRACT(day from x);
 INT;
 

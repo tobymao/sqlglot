@@ -8,6 +8,25 @@ from tests.dialects.test_dialect import Validator
 class TestPresto(Validator):
     dialect = "presto"
 
+    def test_extract_quoted_epoch(self):
+        sql = "SELECT TO_UNIXTIME(CAST('1970-01-02 00:00:00' AS TIMESTAMP))"
+        epoch = parse_one(
+            """SELECT EXTRACT("epoch" FROM TIMESTAMP '1970-01-02 00:00:00')""", read="postgres"
+        )
+        unknown = parse_one(
+            """SELECT EXTRACT("epoch_note" FROM TIMESTAMP '1970-01-02 00:00:00')""",
+            read="postgres",
+        )
+        for dialect in ("presto", "trino"):
+            with self.subTest(dialect=dialect):
+                self.assertEqual(epoch.sql(dialect), sql)
+                self.assertEqual(
+                    unknown.sql(dialect, unsupported_level=ErrorLevel.IGNORE),
+                    """SELECT EXTRACT("epoch_note" FROM CAST('1970-01-02 00:00:00' AS TIMESTAMP))""",
+                )
+                with self.assertRaisesRegex(UnsupportedError, "epoch_note"):
+                    unknown.sql(dialect, unsupported_level=ErrorLevel.RAISE)
+
     def test_approx_percentile(self):
         expression = self.validate_identity("APPROX_PERCENTILE(x, 0.5, 0.01)")
         self.assertEqual(expression.args["quantile"], exp.Literal.number("0.5"))

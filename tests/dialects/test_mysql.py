@@ -2408,6 +2408,16 @@ COMMENT='客户账户表'"""
             },
         )
 
+    def test_extract_quoted_interval_unit(self):
+        date = "CAST('2024-01-01' AS DATE)"
+        for part in ("`year_month`", "'year_month'"):
+            with self.subTest(part=part):
+                self.validate_identity(
+                    f"EXTRACT({part} FROM {date})",
+                    f"EXTRACT(YEAR_MONTH FROM {date})",
+                    identify=True,
+                )
+
     def test_valid_interval_units(self):
         for unit in (
             "SECOND_MICROSECOND",

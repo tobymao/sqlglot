@@ -1121,6 +1121,9 @@ class Dialect(metaclass=_Dialect):
     # Aliases used only when generating EXTRACT.
     EXTRACT_DATE_PART_MAPPING: t.ClassVar[dict[str, str]] = {}
 
+    # If set, only these quoted units can be rendered as bare EXTRACT keywords.
+    NATIVE_EXTRACT_UNITS: t.ClassVar[set[str]] = set()
+
     # Specifies what types a given type can be coerced into
     COERCES_TO: dict[exp.DType, set[exp.DType]] = {}
 

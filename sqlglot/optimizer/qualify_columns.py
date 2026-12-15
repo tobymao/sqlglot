@@ -824,7 +824,11 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
-            select = _select_by_pos(expression, node)
+            select = _select_by_pos(scope, expression, node)
+            if not isinstance(select, exp.Alias):
+                # Unaliased pivot input projections keep their implicit names, so keep the position
+                new_nodes.append(node)
+                continue
 
             if alias_names is not None:
                 new_nodes.append(
@@ -866,13 +870,13 @@ def _expand_positional_references(
     return new_nodes
 
 
-def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
+def _select_by_pos(scope: Scope, expression: exp.Selectable, node: exp.Literal) -> exp.Expr:
     try:
         select = expression.selects[int(node.this) - 1]
     except IndexError:
         raise OptimizeError(f"Unknown output column: {node.name}")
 
-    if not isinstance(select, exp.Alias):
+    if not isinstance(select, exp.Alias) and (select.is_star or not scope.is_pivot_input):
         raise OptimizeError(f"Cannot resolve positional reference {node.name} to {select.sql()}")
 
     return select

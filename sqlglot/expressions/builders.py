@@ -8,6 +8,7 @@ import typing as t
 from sqlglot.helper import seq_get, ensure_collection, split_num_words
 from sqlglot.errors import ParseError, TokenError
 from sqlglot.expressions.core import (
+    Add,
     Alias,
     Anonymous,
     AtTimeZone,
@@ -18,6 +19,7 @@ from sqlglot.expressions.core import (
     Bracket,
     Column,
     Condition,
+    Div,
     Dot,
     EQ,
     Expr,
@@ -25,18 +27,23 @@ from sqlglot.expressions.core import (
     Identifier,
     In,
     Literal,
+    Mod,
+    Mul,
     Neg,
     Not,
     Null,
     Parameter,
     Paren,
     Placeholder,
+    Pos,
     Slice,
+    Sub,
     TABLE_PARTS,
     Var,
     logger,
     SAFE_IDENTIFIER_RE,
     maybe_parse,
+    integer_literal_value,
     maybe_copy,
     to_identifier,
     convert,
@@ -61,7 +68,8 @@ from sqlglot.expressions.query import (
 )
 from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
-from sqlglot.expressions.functions import Case, Cast
+from sqlglot.expressions.functions import Case, Cast, Coalesce
+from sqlglot.expressions.math import Abs
 from sqlglot.expressions.array import Array, ArraySort
 from sqlglot.expressions.string import RegexpExtractAll, RegexpSplit, Split
 from sqlglot.expressions.json import ParseJSON
@@ -1168,14 +1176,44 @@ def _is_parsed_json(this: Expr) -> bool:
     return isinstance(this, ParseJSON)
 
 
-def _literal_type(expression: Expr) -> Expr:
-    """Annotates a copy of a column-free expression, e.g. a literal array or integer arithmetic."""
-    if expression.type is not None or expression.find(Column, Identifier, Placeholder, Parameter):
+def _annotated_container(expression: Expr, *, allow_columns: bool = False) -> Expr:
+    references = (Column, Identifier, Placeholder, Parameter)
+    if expression.type is not None or isinstance(expression, references):
+        return expression
+    if not allow_columns and expression.find(*references):
         return expression
 
     from sqlglot.optimizer.annotate_types import annotate_types
 
-    return annotate_types(expression.copy())
+    return annotate_types(expression.copy(), overwrite_types=False)
+
+
+def _is_decimal_index_expression(index: Expr) -> bool:
+    index = index.unnest()
+    if index.is_number or index.is_type(DType.DECIMAL, DType.BIGDECIMAL):
+        return True
+
+    if not index.is_type(*DataType.FLOAT_TYPES):
+        return False
+
+    # A bare PostgreSQL fraction is NUMERIC even when generic inference reports DOUBLE.
+    # Only value operands contribute to the result type of a CASE.
+    operands: Iterable[Expr]
+    if isinstance(index, Case):
+        results = [
+            branch.args["true"] for branch in index.args.get("ifs") or [] if branch.args.get("true")
+        ]
+        if default := index.args.get("default"):
+            results.append(default)
+        operands = results
+    elif isinstance(index, (Add, Sub, Mul, Div, Mod, Pos, Neg, Abs, Coalesce)):
+        operands = index.iter_expressions()
+    else:
+        return False
+    return all(
+        arg.is_type(DType.NULL, *DataType.INTEGER_TYPES) or _is_decimal_index_expression(arg)
+        for arg in operands
+    )
 
 
 def _is_shiftable_container(this: Expr) -> bool:
@@ -1216,6 +1254,8 @@ def apply_index_offset(
     dialect: DialectType = None,
     *,
     positional: bool = False,
+    requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[Expr]: ...
 
 
@@ -1226,15 +1266,57 @@ def apply_index_offset(
     dialect: DialectType = None,
     *,
     positional: bool = False,
+    requires_integer_index: bool = False,
+    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[E] | list[Expr]:
-    if not offset and isinstance(expressions, list):
-        return expressions
+    if not offset and not requires_integer_index:
+        return expressions if isinstance(expressions, list) else list(expressions)
 
-    if not offset or len(expressions) != 1:
+    if len(expressions) != 1:
         return list(expressions)
 
     index = expressions[0].unnest()
     if isinstance(index, Slice) or index.is_string or index.is_type(*DataType.TEXT_TYPES):
+        return list(expressions)
+
+    # With no base change, an untyped column lookup has no known element type to coerce.
+    if not offset and isinstance(index, Bracket) and index.type is None:
+        container = index.this
+        if isinstance(container, Column) and container.type is None:
+            return list(expressions)
+
+    integer_literal = index.is_int
+    if (
+        index.type is None
+        and not integer_literal
+        and not isinstance(index, Column)
+        and (not positional or requires_integer_index)
+    ):
+        from sqlglot.optimizer.annotate_types import annotate_types
+
+        # Keep the parent and operand types when rendering an unshifted key across index bases.
+        # With the same base, probe a copy so inference alone cannot change the emitted SQL.
+        index = annotate_types(
+            index if offset else index.copy(), dialect=dialect, overwrite_types=False
+        )
+
+    index_type = index.type
+    decimal_index = (
+        not integer_literal
+        and index_type
+        and (
+            index_type.is_integral_decimal
+            or (cast_rounded_index and _is_decimal_index_expression(index))
+        )
+    )
+    if not decimal_index and not (
+        offset
+        and (
+            positional
+            or integer_literal
+            or (index_type and index_type.is_type(*DataType.INTEGER_TYPES))
+        )
+    ):
         return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
@@ -1264,25 +1346,33 @@ def apply_index_offset(
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)
 
-    if not positional and index.type is None and not index.is_int:
-        from sqlglot.optimizer.annotate_types import annotate_types
-
-        annotate_types(index, dialect=dialect, overwrite_types=False)
-
-    if not positional and not (
-        (index.is_int or _literal_type(index).is_type(*DataType.INTEGER_TYPES))
-        and (_is_shiftable_container(this) or _is_shiftable_container(_literal_type(this)))
+    if decimal_index:
+        if not (
+            positional
+            or isinstance(this, Array)
+            or _annotated_container(this, allow_columns=True).is_type(DType.ARRAY)
+        ):
+            return list(expressions)
+        # Round before shifting the index, since rounding across zero changes the position.
+        value = integer_literal_value(index, rounded=cast_rounded_index is not None)
+        if value is not None:
+            index = Literal.number(value)
+        elif cast_rounded_index:
+            index = cast_rounded_index(index)
+        else:
+            index = cast(index, DType.BIGINT)
+    elif not positional and not (
+        _is_shiftable_container(this) or _is_shiftable_container(_annotated_container(this))
     ):
         return list(expressions)
 
-    logger.info("Applying array index offset (%s)", offset)
-    adjusted: list[Expr] = [
-        Literal.number(index.to_py() + offset)
-        if index.is_int
-        else index + offset
-        if offset > 0
-        else index - abs(offset)
-    ]
+    if offset:
+        logger.info("Applying array index offset (%s)", offset)
+        if index.is_int:
+            index = Literal.number(index.to_py() + offset)
+        else:
+            index = index + offset if offset > 0 else index - abs(offset)
+    adjusted: list[Expr] = [index]
     return adjusted
 
 

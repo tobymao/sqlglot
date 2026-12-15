@@ -14,7 +14,7 @@ from builtins import type as Type
 from collections import deque
 from collections.abc import Collection, Iterator, Mapping, MutableMapping, Sequence
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import reduce
 
 from sqlglot._typing import E, GeneratorNoDialectArgs, ParserNoDialectArgs, T
@@ -1985,6 +1985,7 @@ class Bracket(Expression, Condition):
         "this": True,
         "expressions": True,
         "offset": False,
+        "round_index": False,  # Numeric array subscripts round to the nearest integer.
         "source_offset": False,  # Array base of an unadjusted subscript in the source dialect.
         "safe": False,
         "returns_list_for_maps": False,
@@ -2323,6 +2324,29 @@ class Neg(Unary):
         if self.is_number:
             return self.this.to_py() * -1
         return super().to_py()
+
+
+def integer_literal_value(expression: Expr | None, rounded: bool = False) -> int | None:
+    """Return the value of a possibly parenthesized, signed integer literal.
+
+    With `rounded`, a fractional numeric literal is rounded half away from zero instead,
+    matching the assignment cast a dialect applies to a numeric array subscript.
+    """
+    negative = False
+    while isinstance(expression, (Paren, Pos, Neg)):
+        if isinstance(expression, Neg):
+            negative = not negative
+        expression = expression.this
+    if not isinstance(expression, Literal) or not expression.is_number:
+        return None
+    if expression.is_int:
+        value = int(expression.to_py())
+    elif rounded:
+        # Decimal keeps the literal's exact text, which a float round trip would not.
+        value = int(Decimal(expression.this).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    else:
+        return None
+    return -value if negative else value
 
 
 class AtIndex(Expression):

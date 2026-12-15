@@ -1597,6 +1597,7 @@ def _unqualify_pivot_columns(expression: exp.Expr) -> exp.Expr:
 
 
 class DuckDBGenerator(generator.Generator):
+    REQUIRES_INTEGER_ARRAY_INDEX = True
     DAYOFWEEK_NAME = "DAYOFWEEK"
     DAYOFWEEK_ZERO_BASED = True
     PARAMETER_TOKEN = "$"

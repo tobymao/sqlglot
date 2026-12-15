@@ -112,6 +112,7 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
 
 
 class PostgresParser(parser.Parser):
+    ROUNDS_NUMERIC_ARRAY_INDEX = True
     SUPPORTS_TABLE_QUERY = True
     SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS = False
 

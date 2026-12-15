@@ -247,6 +247,7 @@ def amend_exploded_column_table(expression: exp.Expr) -> exp.Expr:
 
 
 class PrestoGenerator(generator.Generator):
+    REQUIRES_INTEGER_ARRAY_INDEX = True
     DAYOFWEEK_ZERO_BASED = True
     SELECT_KINDS = ()
     SUPPORTS_EXECUTE_IMMEDIATE = False

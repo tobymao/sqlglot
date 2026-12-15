@@ -179,9 +179,7 @@ def projection_reachability(
     for scope in scopes:
         query = scope.expression
         if isinstance(query, exp.Select) and query.is_star:
-            # A pivot always retains its entire input, including an unexpanded star.
-            if not (whole_query and scope.is_pivot_input):
-                raise OptimizeError("projection_reachability requires star-free selections")
+            raise OptimizeError("projection_reachability requires star-free selections")
 
         scopes_by_expression[id(query)] = scope
         scope_node = scope_nodes[scope] = DependencyNode()

@@ -122,6 +122,11 @@ def eliminate_subqueries(expression: E) -> E:
 def _eliminate(
     scope: Scope, existing_ctes: ExistingCTEsMapping, taken: TakenNameMapping
 ) -> exp.Expr | None:
+    parent = scope.expression.parent
+    if isinstance(scope.expression, exp.Pivot) and parent and parent.alias_column_names:
+        # A statement pivot has no projections to carry its column aliases into a new CTE
+        return None
+
     if scope.is_derived_table:
         return _eliminate_derived_table(scope, existing_ctes, taken)
 

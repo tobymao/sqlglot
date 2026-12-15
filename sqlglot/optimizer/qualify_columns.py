@@ -228,6 +228,9 @@ def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
     for derived_table in derived_tables:
         if isinstance(derived_table.parent, exp.With) and derived_table.parent.recursive:
             continue
+        # A statement pivot has no projections to carry the alias names, so they must stay
+        if isinstance(derived_table.this, exp.Pivot):
+            continue
         table_alias = derived_table.args.get("alias")
         if table_alias:
             table_alias.set("columns", None)

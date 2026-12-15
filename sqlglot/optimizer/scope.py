@@ -1195,9 +1195,10 @@ def walk_in_scope(
         # other nodes (the vast majority) skip the rest of the boundary checks.
         if (
             node is not expression
-            and isinstance(node, (exp.CTE, exp.Query))
+            and isinstance(node, (exp.CTE, exp.Query, exp.Pivot))
             and (
                 isinstance(node, exp.CTE)
+                or _is_pivot_statement(node)
                 or (_is_derived_table(node) and _is_relation_source(node, through_subqueries=True))
                 # _traverse_udtfs handles direct subqueries of LATERAL and FROM/JOIN UNNEST.
                 or isinstance(node.parent, exp.Lateral)

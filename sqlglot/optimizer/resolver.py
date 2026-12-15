@@ -269,8 +269,10 @@ class Resolver:
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
             elif isinstance(source.expression, exp.Pivot):
-                # A statement pivot's output schema can depend on its input data.
-                columns = []
+                # A statement pivot's output schema can depend on its input data, and its column
+                # aliases may rename only a prefix of it, so they don't make it known either.
+                self._get_source_columns_cache[cache_key] = []
+                return []
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)

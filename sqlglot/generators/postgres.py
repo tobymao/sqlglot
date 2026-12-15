@@ -274,6 +274,17 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
         decimal_type = exp.DType.DECIMAL.into_expr(expressions=expression.expressions)
         this = exp.cast(this, decimal_type)
 
+    if decimals == "0" and expression.text("truncate") == "HALF_TO_EVEN":
+        # PostgreSQL rounds numeric ties away from zero. When the whole part is even,
+        # a tie has an absolute remainder of 0.5 modulo 2 and must round toward zero.
+        return self.sql(
+            exp.If(
+                this=exp.Abs(this=this % 2).eq(exp.Literal.number("0.5")),
+                true=exp.Trunc(this=this.copy()),
+                false=exp.Round(this=this.copy()),
+            )
+        )
+
     return self.func("ROUND", this, decimals)
 
 
@@ -660,6 +671,14 @@ class PostgresGenerator(generator.Generator):
         """Forms like ARRAY[1, 2, 3][3] aren't allowed; we need to wrap the ARRAY."""
         if isinstance(expression.this, exp.Array):
             expression.set("this", exp.paren(expression.this, copy=False))
+
+        # PostgreSQL's ARRAY_POSITION already returns a one-based index, even through a cast.
+        if len(expression.expressions) == 1:
+            index = expression.expressions[0].unnest()
+            while isinstance(index, exp.Cast):
+                index = index.this.unnest()
+            if isinstance(index, exp.ArrayPosition) and index.args.get("zero_based"):
+                expression.set("source_offset", self.dialect.INDEX_OFFSET)
 
         return super().bracket_sql(expression)
 

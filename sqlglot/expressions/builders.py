@@ -1322,13 +1322,31 @@ def apply_index_offset(
             or (index_type and index_type.is_type(*DataType.INTEGER_TYPES))
         )
     ):
-        # Typed division needs the inferred operand types even when the index base is unchanged.
-        if requires_integer_index and index.is_type(*DataType.INTEGER_TYPES) and index.find(Div):
-            return [index]
         return list(expressions)
 
     if isinstance(this, Paren) and this.type is None:
         this = this.unnest()
+
+    if this.type is None and isinstance(this, Subquery) and isinstance(this.this, Select):
+        if len(this.this.selects) == 1:
+            this = this.this.selects[0].unalias().unnest()
+
+    if offset and isinstance(this, Column) and this.type is None:
+        # A single inline source can supply the container type without a schema.
+        query = this.find_ancestor(Select)
+        source = query.args["from_"].this if query and query.args.get("from_") else None
+        if (
+            isinstance(source, Subquery)
+            and isinstance(source.this, Select)
+            and query
+            and not (
+                query.args.get("joins") or query.args.get("laterals") or source.alias_column_names
+            )
+            and (not this.table or this.table == source.alias)
+        ):
+            projections = [p for p in source.this.selects if p.alias_or_name == this.name]
+            if len(projections) == 1:
+                this = projections[0].unalias().unnest()
 
     if positional and this.is_type(DType.MAP, DType.JSON, DType.JSONB):
         return list(expressions)

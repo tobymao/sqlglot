@@ -552,46 +552,6 @@ class ClickHouseGenerator(generator.Generator):
 
         return strtodate_sql
 
-    def div_sql(self, expression: exp.Div) -> str:
-        left, right = expression.left, expression.right
-        if expression.args.get("typed") and all(
-            -(2**63) <= arg.to_py() < 2**63
-            if arg.is_int
-            else arg.is_type(*exp.DataType.INTEGER_TYPES)
-            for arg in (left, right)
-        ):
-            self.nullif_zero_divisor(expression)
-            # ClickHouse infers narrow unsigned types for positive literals. With a signed
-            # divisor, intDiv can reinterpret the dividend (e.g. UInt8 255 becomes -1).
-            same_cast = (
-                isinstance(left, exp.Cast) and isinstance(right, exp.Cast) and left.to == right.to
-            )
-            if left.is_int or (
-                not same_cast
-                and left.is_type(
-                    exp.DType.TINYINT, exp.DType.SMALLINT, exp.DType.MEDIUMINT, exp.DType.INT
-                )
-            ):
-                left = exp.cast(left, exp.DType.BIGINT)
-            return self.func("intDiv", left, expression.right)
-        return super().div_sql(expression)
-
-    def bracket_offset_expressions(
-        self, expression: exp.Bracket, index_offset: int | None = None
-    ) -> list[exp.Expr]:
-        indices = super().bracket_offset_expressions(expression, index_offset)
-        # PostgreSQL array constructors start at 1. ClickHouse counts negative indexes
-        # from the end and can return a default value for zero, so pass a typed NULL.
-        if (
-            expression.args.get("round_index")
-            and len(indices) == 1
-            and isinstance(expression.this.unnest(), exp.Array)
-            and (index := exp.integer_literal_value(indices[0])) is not None
-            and index <= 0
-        ):
-            return [exp.cast(exp.null(), exp.DType.BIGINT)]
-        return indices
-
     _cast_rounded_float_index = generator.Generator._cast_rounded_index
 
     def _cast_rounded_index(self, index: exp.Expr) -> exp.Expr:
@@ -602,7 +562,6 @@ class ClickHouseGenerator(generator.Generator):
         text = exp.func("toString", index)
         exact = text.copy()
         pending = [(operand, 38) for operand in exact.expressions]
-        converted = False
         while pending:
             node, precision = pending.pop()
             if isinstance(node, (exp.Div, exp.Mod)):
@@ -623,30 +582,24 @@ class ClickHouseGenerator(generator.Generator):
                 node.replace(
                     exp.cast(exp.Literal.string(node.name), f"DECIMAL({precision}, {scale})")
                 )
-                converted = True
+            elif isinstance(node, exp.Mul) and not node.right.is_int:
+                # Native multiplication adds scales. Widen one operand so two Decimal128
+                # values can use all 76 digits without truncating the product.
+                pending.extend(((node.left, 76), (node.right, 38)))
             elif operands := exp.numeric_operands(node):
-                if isinstance(node, exp.Mul) and all(
-                    arg.type
-                    and not (
-                        arg.type.is_integral_decimal or arg.is_type(*exp.DataType.INTEGER_TYPES)
-                    )
-                    for arg in (node.this, node.expression)
-                ):
-                    left, right = node.this.unnest(), node.expression.unnest()
-                    if left.is_number and right.is_number:
-                        # Native * adds scales. Two Decimal128 literals fit in one Decimal256.
-                        pending.extend(((left, 76), (right, 38)))
-                        continue
-                    # Keep 38 decimal places for products with runtime operands.
-                    node.replace(
-                        exp.func("multiplyDecimal", node.this, node.expression, 38, copy=False)
-                    )
                 pending.extend((operand, precision) for operand in operands)
             elif node.is_type(*exp.DataType.FLOAT_TYPES):
                 return super()._cast_rounded_index(index)
+            elif (
+                precision == 76
+                and (dtype := node.type)
+                and dtype.is_type(exp.DType.DECIMAL)
+                and len(dtype.expressions) == 2
+                and not dtype.is_integral_decimal
+            ):
+                node.replace(exp.func("toDecimal256", node, dtype.expressions[1].this))
         else:
-            if converted:
-                text = exact
+            text = exact
 
         # Convert through text to avoid Float64 scaling error. The tenths digit is enough
         # to determine the nearest integer.

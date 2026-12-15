@@ -434,18 +434,37 @@ def _mergeable(
             joins = node.parent.args.get("joins", [])[start:]
             node = node.parent
 
+        # A join can null-extend this source, so its filter must still apply before that
+        # join. Merging applies it too late if the filter lands in:
+        # - the ON that encloses the source's own nested RIGHT/FULL join, or
+        # - the outer WHERE: always for a FROM source, and for a JOIN source whenever
+        #   _merge_where can't keep it in ON (correlated, or containing a subquery).
+        if where and (
+            node is source
+            or isinstance(from_or_join, exp.From)
+            or inner_scope.external_columns
+            or where.find(exp.Query)
+        ):
+            return True
+
         referenced = {c.name for c in outer_scope.columns if c.table == inner_name}
         return any(
             name in referenced and not _is_null_propagating(projection)
             for name, projection in projections.items()
         )
 
+    inner_from = inner_select.args.get("from_")
+    joins = inner_select.args.get("joins")
+    where = inner_select.args.get("where")
     if (
         not isinstance(outer, exp.Select)
         or outer.is_star
         or not isinstance(inner_select, exp.Select)
         or any(v for k, v in inner_select.args.items() if k in UNMERGABLE_ARGS)
-        or inner_select.args.get("from_") is None
+        # A parenthesized join exposes its members, not a single source to lift.
+        or not inner_from
+        or inner_from.alias_or_name not in inner_scope.sources
+        or (joins and any(j.alias_or_name not in inner_scope.sources for j in joins))
         or outer_scope.pivots
         # Merging can move filters and projections across row pairing and padding.
         or any(
@@ -456,16 +475,14 @@ def _mergeable(
             for join in scope.find_all(exp.Join)
         )
         or (leave_tables_isolated and len(outer_scope.selected_sources) > 1)
-        or (isinstance(from_or_join, exp.Join) and inner_select.args.get("joins"))
+        # _merge_joins, and _merge_where's ON placement, assume the outer SELECT's join list.
         or (
-            isinstance(from_or_join, exp.Join)
-            and inner_select.args.get("where")
-            and from_or_join.side in ("FULL", "LEFT", "RIGHT")
+            (joins or (where and isinstance(from_or_join, exp.Join)))
+            and (source.parent is not from_or_join or from_or_join.parent is not outer)
         )
         or (
-            isinstance(from_or_join, exp.From)
-            and inner_select.args.get("where")
-            and any(j.side in ("FULL", "RIGHT") for j in outer_args.get("joins", []))
+            isinstance(from_or_join, exp.Join)
+            and (joins or (where and from_or_join.side in ("FULL", "LEFT", "RIGHT")))
         )
         or (inner_select.args.get("order") and outer_scope.is_set_operation)
         or isinstance(seq_get(inner_select.expressions, 0), exp.QueryTransform)

@@ -2,13 +2,24 @@ from unittest import mock
 
 from sqlglot import ErrorLevel, ParseError, UnsupportedError, exp, parse_one
 from sqlglot.generator import logger as generator_logger
-from sqlglot.helper import logger as helper_logger
 from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
 
 
 class TestDuckDB(Validator):
     dialect = "duckdb"
+
+    def test_list_append_types(self):
+        # Scalar types neither of which coerces into the other have no certain common type
+        for sql, expected in (
+            ("LIST_APPEND([1::INTEGER], 2::BIGINT)", "BIGINT[]"),
+            ("LIST_APPEND([1::INTEGER], 2::UINTEGER)", "UNKNOWN[]"),
+            ("LIST_APPEND([1::BOOLEAN], 2::INTEGER)", "UNKNOWN[]"),
+        ):
+            with self.subTest(sql=sql):
+                expr = annotate_types(self.parse_one(sql), dialect="duckdb")
+                self.assertEqual(expr.type.sql("duckdb"), expected)
 
     def test_json_path_bare_keys(self):
         for key, path in (
@@ -2511,44 +2522,31 @@ class TestDuckDB(Validator):
                 self.validate_all(sql, write={"postgres": UnsupportedError})
 
     def test_array_index(self):
-        with self.assertLogs(helper_logger) as cm:
-            self.validate_all(
-                "SELECT some_arr[1] AS first FROM blah",
-                read={
-                    "bigquery": "SELECT some_arr[0] AS first FROM blah",
-                },
-                write={
-                    "bigquery": "SELECT some_arr[0] AS first FROM blah",
-                    "duckdb": "SELECT some_arr[1] AS first FROM blah",
-                    "presto": "SELECT some_arr[1] AS first FROM blah",
-                },
-            )
-            self.validate_identity(
-                "[x.STRING_SPLIT(' ')[i] FOR x IN ['1', '2', 3] IF x.CONTAINS('1')]"
-            )
-            self.validate_identity("SELECT [4, 5, 6] AS l, [x FOR x, i IN l IF i = 2] AS filtered")
-            self.validate_identity(
-                """SELECT LIST_VALUE(1)[i]""",
-                """SELECT [1][i]""",
-            )
-            self.validate_identity(
-                """{'x': LIST_VALUE(1)[i]}""",
-                """{'x': [1][i]}""",
-            )
-            self.validate_identity(
-                """SELECT LIST_APPLY(RANGE(1, 4), i -> {'f1': LIST_VALUE(1, 2, 3)[i], 'f2': LIST_VALUE(1, 2, 3)[i]})""",
-                "SELECT LIST_APPLY(RANGE(1, 4), LAMBDA i : {'f1': [1, 2, 3][i], 'f2': [1, 2, 3][i]})",
-            )
-
-            self.assertEqual(
-                cm.output,
-                [
-                    "INFO:sqlglot:Applying array index offset (-1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                    "INFO:sqlglot:Applying array index offset (1)",
-                ],
-            )
+        self.validate_all(
+            "SELECT some_arr[1] AS first FROM blah",
+            read={
+                "bigquery": "SELECT some_arr[1] AS first FROM blah",
+            },
+            write={
+                "bigquery": "SELECT some_arr[1] AS first FROM blah",
+                "duckdb": "SELECT some_arr[1] AS first FROM blah",
+                "presto": "SELECT some_arr[1] AS first FROM blah",
+            },
+        )
+        self.validate_identity("[x.STRING_SPLIT(' ')[i] FOR x IN ['1', '2', 3] IF x.CONTAINS('1')]")
+        self.validate_identity("SELECT [4, 5, 6] AS l, [x FOR x, i IN l IF i = 2] AS filtered")
+        self.validate_identity(
+            """SELECT LIST_VALUE(1)[i]""",
+            """SELECT [1][i]""",
+        )
+        self.validate_identity(
+            """{'x': LIST_VALUE(1)[i]}""",
+            """{'x': [1][i]}""",
+        )
+        self.validate_identity(
+            """SELECT LIST_APPLY(RANGE(1, 4), i -> {'f1': LIST_VALUE(1, 2, 3)[i], 'f2': LIST_VALUE(1, 2, 3)[i]})""",
+            "SELECT LIST_APPLY(RANGE(1, 4), LAMBDA i : {'f1': [1, 2, 3][i], 'f2': [1, 2, 3][i]})",
+        )
 
     def test_array_slice(self):
         for sql in (
@@ -2603,6 +2601,73 @@ class TestDuckDB(Validator):
             exp.replace_placeholders(expression, path="f.parquet").sql("duckdb"),
             "SELECT * FROM READ_PARQUET(['f.parquet'])",
         )
+
+    def test_typed_subscripts(self):
+        schema = {"t": {"j": "JSON", "v": "VARIANT", "xs": "INT[]", "i": "INT"}}
+        for sql, dtype in (
+            ("t.j[0]", "JSON"),
+            ('t.j."Foo"', "JSON"),
+            ("t.j['Foo'][0]", "JSON"),
+            ('(t.j."Foo")[0]', "JSON"),
+            ("""CAST('{"Foo":[10,20]}' AS JSON)."Foo"[0]""", "JSON"),
+            ("t.v[1]", "VARIANT"),
+            ('t.v."Foo"[1]', "VARIANT"),
+            ("t.v['Foo']", "VARIANT"),
+            ("t.xs[t.i]", "INT"),
+        ):
+            with self.subTest(sql=sql):
+                query = self.parse_one(f"SELECT {sql} AS result FROM t")
+                qualified = qualify(query, schema=schema, dialect=self.dialect, identify=False)
+                annotated = annotate_types(qualified, schema=schema, dialect=self.dialect)
+                result = annotated.selects[0].this
+                self.assertTrue(result.is_type(dtype))
+                self.assertEqual(result.sql(self.dialect), sql)
+
+    def test_json_list_and_slice_subscripts(self):
+        query = self.parse_one(
+            """WITH t AS (SELECT JSON '{"a":10,"b":20}' AS j)
+            SELECT j[['a','b']], j[['a','b']][1], j[1:2] FROM t"""
+        )
+        query = qualify(query, dialect=self.dialect, identify=False)
+        paths, first, sliced = annotate_types(query, dialect=self.dialect).selects
+        self.assertEqual(paths.type, exp.DataType.build("ARRAY<JSON>"))
+        self.assertTrue(first.is_type(exp.DType.JSON))
+        self.assertTrue(sliced.is_type(exp.DType.VARCHAR))
+        self.assertEqual(first.this.sql("duckdb"), "t.j[['a', 'b']][1]")
+
+    def test_versioned_map_subscripts(self):
+        schema = {"t": {"m": "MAP(INTEGER, INTEGER)"}}
+        for dialect, selects, expected in (
+            ("duckdb", "m[1]", ["INT"]),
+            ("duckdb, version=1.1.3", "m[1], m[1][1]", ["ARRAY<INT>", "INT"]),
+        ):
+            with self.subTest(dialect=dialect):
+                query = parse_one(f"SELECT {selects} FROM t", read=dialect)
+                query = qualify(query, schema=schema, dialect=dialect)
+                values = annotate_types(query, schema=schema, dialect=dialect).selects
+                self.assertEqual(
+                    [v.type for v in values], [exp.DataType.build(t) for t in expected]
+                )
+                if len(values) == 2:
+                    self.assertEqual(values[1].this.sql("spark"), "`t`.`m`[1][0]")
+
+    def test_subscript_offset(self):
+        query = self.parse_one("SELECT t.x[1] FROM t")
+        bracket = query.find(exp.Bracket)
+        for dtype, target, expected in (
+            ("JSON", "bigquery", "t.x[1]"),
+            ("INT[]", "bigquery", "t.x[0]"),
+            ("VARIANT", "snowflake", "t.x[0]"),
+            ("MAP(INT, INT)", "spark", "t.x[1]"),
+        ):
+            with self.subTest(dtype=dtype):
+                annotated = annotate_types(
+                    query.copy(), schema={"t": {"x": dtype}}, dialect=self.dialect
+                )
+                self.assertEqual(annotated.selects[0].sql(target), expected)
+
+        bracket.set("safe", True)
+        self.assertEqual(bracket.sql("presto"), "ELEMENT_AT(t.x, 1)")
 
     def test_spark_array_slice(self):
         source = "SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars"

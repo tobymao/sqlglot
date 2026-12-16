@@ -685,6 +685,34 @@ def add_recursive_cte_column_names(expression: exp.Expr) -> exp.Expr:
     return expression
 
 
+def pushdown_alias_column_names(expression: exp.Expr) -> exp.Expr:
+    """
+    Pushes the column names of a CTE or subquery alias down to the projections of its query, e.g.
+
+        (SELECT 1 AS x) AS t(a) -> (SELECT 1 AS a) AS t
+    """
+    if isinstance(expression, (exp.CTE, exp.Subquery)) and expression.alias_column_names:
+        query = expression.this
+
+        if not isinstance(query, exp.Query):
+            return expression
+
+        if query.is_star:
+            raise UnsupportedError(
+                "Can't push down alias column names for star queries. Run the query through"
+                " the optimizer or use 'qualify' to expand the star projections first."
+            )
+
+        column_names = expression.alias_column_names
+        expression.args["alias"].set("columns", None)
+
+        for name, select in zip(column_names, query.selects):
+            # Inner aliases are shadowed by the alias column names
+            select.replace(exp.alias_(select.unalias(), name))
+
+    return expression
+
+
 def epoch_cast_to_ts(expression: exp.Expr) -> exp.Expr:
     """Replace 'epoch' in casts by the equivalent date literal."""
     if (

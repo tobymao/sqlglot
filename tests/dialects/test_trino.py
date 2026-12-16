@@ -2,11 +2,144 @@ from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, p
 from sqlglot.generator import logger as generator_logger
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer.qualify import qualify
 from tests.dialects.test_dialect import Validator
 
 
 class TestTrino(Validator):
     dialect = "trino"
+
+    def test_typed_array_subscripts(self):
+        schema = {
+            "t": {
+                "a": "ARRAY(INT)",
+                "b": "ARRAY(BIGINT)",
+                "m": "MAP(INT, VARCHAR)",
+                "n": "ARRAY(ARRAY(INT))",
+            }
+        }
+        for source, element_type, targets in (
+            ("ARRAY_UNION(a, b)", "BIGINT", {"spark": "ARRAY_UNION(t.a, t.b)[0]"}),
+            ("MAP_VALUES(m)", "VARCHAR", {"spark": "MAP_VALUES(t.m)[0]"}),
+            (
+                "CONCAT(a, a)",
+                "INT",
+                {
+                    "bigquery": "ARRAY_CONCAT(t.a, t.a)[0]",
+                    "duckdb": "(t.a || t.a)[1]",
+                    "spark": "CONCAT(t.a, t.a)[0]",
+                },
+            ),
+            ("CONCAT(a, 2)", "INT", {"trino": "CONCAT(t.a, 2)[1]"}),
+            ("CONCAT(2, a)", "INT", {"trino": "CONCAT(2, t.a)[1]"}),
+            ("CONCAT(n, a)", "ARRAY<INT>", {"trino": "CONCAT(t.n, t.a)[1]"}),
+            ("REVERSE(a)", "INT", {"duckdb": "LIST_REVERSE(t.a)[1]"}),
+        ):
+            with self.subTest(source=source):
+                query = qualify(
+                    parse_one(f"SELECT {source}[1] FROM t", read="trino"),
+                    dialect="trino",
+                    schema=schema,
+                    quote_identifiers=False,
+                )
+                annotate_types(query, schema=schema, dialect="trino", overwrite_types=False)
+                bracket = query.find(exp.Bracket)
+                self.assertEqual(bracket.this.type, exp.DataType.build(f"ARRAY<{element_type}>"))
+                for target, expected in targets.items():
+                    self.assertEqual(bracket.sql(target), expected)
+
+        # A CONCAT whose element type isn't fully known, or is the NULL type of an empty array,
+        # stays VARCHAR, so the COALESCE or CASE fallback supplies the full type
+        for source, expected in (
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[1], MAX_BY(ARRAY[2], 1), ARRAY[3]), ARRAY[0])[1]",
+                "SELECT COALESCE(CONCAT(ARRAY(1), MAX_BY(ARRAY(2), 1), ARRAY(3)), ARRAY(0))[0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])], MAX_BY(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[30, 40]])], 1)), ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[0, 0]])])[1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))), MAX_BY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(30, 40)))), 1)), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(0, 0)))))[0]['a'][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[CAST(ROW(ARRAY[10, 20]) AS ROW(a ARRAY(INT)))], MAX_BY(ARRAY[CAST(ROW(ARRAY[30, 40]) AS ROW(a ARRAY(INT)))], 1)), ARRAY[CAST(ROW(ARRAY[0, 0]) AS ROW(a ARRAY(INT)))])[1].a[1]",
+                "SELECT COALESCE(CONCAT(ARRAY(CAST(STRUCT(ARRAY(10, 20)) AS STRUCT<a: ARRAY<INT>>)), MAX_BY(ARRAY(CAST(STRUCT(ARRAY(30, 40)) AS STRUCT<a: ARRAY<INT>>)), 1)), ARRAY(CAST(STRUCT(ARRAY(0, 0)) AS STRUCT<a: ARRAY<INT>>)))[0].a[0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])], ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(30 AS BIGINT), CAST(40 AS BIGINT)]])]), ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(0 AS BIGINT)]])])[1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(30 AS BIGINT), CAST(40 AS BIGINT)))))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(0 AS BIGINT))))))[0]['a'][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[1, 2]], MAX_BY(ARRAY[ARRAY[3]], 1)), ARRAY[ARRAY[0]])[1][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(1, 2)), MAX_BY(ARRAY(ARRAY(3)), 1)), ARRAY(ARRAY(0)))[0][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]], MAX_BY(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[30, 40]])]], 1)), ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[0, 0]])]])[1][1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))), MAX_BY(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(30, 40))))), 1)), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(0, 0))))))[0][0]['a'][0]",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[CAST(ROW(ARRAY[10, 20]) AS ROW(a ARRAY(INT)))]], MAX_BY(ARRAY[ARRAY[CAST(ROW(ARRAY[30, 40]) AS ROW(a ARRAY(INT)))]], 1)), ARRAY[ARRAY[CAST(ROW(ARRAY[0, 0]) AS ROW(a ARRAY(INT)))]])[1][1].a[1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(CAST(STRUCT(ARRAY(10, 20)) AS STRUCT<a: ARRAY<INT>>))), MAX_BY(ARRAY(ARRAY(CAST(STRUCT(ARRAY(30, 40)) AS STRUCT<a: ARRAY<INT>>))), 1)), ARRAY(ARRAY(CAST(STRUCT(ARRAY(0, 0)) AS STRUCT<a: ARRAY<INT>>))))[0][0].a[0]",
+            ),
+            (
+                "WITH t AS (SELECT ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1]['a'][1] FROM t",
+                "WITH t AS (SELECT ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0]['a'][0] FROM t",
+            ),
+            (
+                "SELECT COALESCE(CONCAT(ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])]], ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(30 AS BIGINT), CAST(40 AS BIGINT)]])]]), ARRAY[ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[CAST(0 AS BIGINT)]])]])[1][1]['a'][1]",
+                "SELECT COALESCE(CONCAT(ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20))))), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(30 AS BIGINT), CAST(40 AS BIGINT))))))), ARRAY(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(CAST(0 AS BIGINT)))))))[0][0]['a'][0]",
+            ),
+            (
+                "WITH t AS (SELECT ARRAY[ARRAY[1, 2]] AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[1][1] FROM t",
+                "WITH t AS (SELECT ARRAY(ARRAY(1, 2)) AS a) SELECT COALESCE(CONCAT(t.a, t.a || t.a), t.a)[0][0] FROM t",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[]], ARRAY[ARRAY[]]) ELSE ARRAY[ARRAY[1, 2]] END)[1][1] / 2",
+                "SELECT CAST((CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY()), ARRAY(ARRAY())) ELSE ARRAY(ARRAY(1, 2)) END)[0][0] / 2 AS BIGINT)",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[NULL]], ARRAY[ARRAY[NULL]]) ELSE ARRAY[ARRAY[1, 2]] END)[1][1] / 2",
+                "SELECT CAST((CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY(NULL)), ARRAY(ARRAY(NULL))) ELSE ARRAY(ARRAY(1, 2)) END)[0][0] / 2 AS BIGINT)",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[]], ARRAY[ARRAY[]]) ELSE ARRAY[ARRAY[ARRAY[10, 20]]] END)[1][1][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY()), ARRAY(ARRAY())) ELSE ARRAY(ARRAY(ARRAY(10, 20))) END)[0][0][0]",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[ARRAY[NULL]], ARRAY[ARRAY[NULL]]) ELSE ARRAY[ARRAY[ARRAY[10, 20]]] END)[1][1][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(ARRAY(NULL)), ARRAY(ARRAY(NULL))) ELSE ARRAY(ARRAY(ARRAY(10, 20))) END)[0][0][0]",
+            ),
+            (
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY[MAP(ARRAY['a'], ARRAY[NULL])], ARRAY[MAP(ARRAY['a'], ARRAY[NULL])]) ELSE ARRAY[MAP(ARRAY['a'], ARRAY[ARRAY[10, 20]])] END)[1]['a'][1]",
+                "SELECT (CASE WHEN FALSE THEN CONCAT(ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(NULL))), ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(NULL)))) ELSE ARRAY(MAP_FROM_ARRAYS(ARRAY('a'), ARRAY(ARRAY(10, 20)))) END)[0]['a'][0]",
+            ),
+        ):
+            with self.subTest(source=source):
+                query = annotate_types(parse_one(source, read="trino"), dialect="trino")
+                self.assertEqual(query.sql("spark"), expected)
+
+        # MAP_VALUES of an unknown map has unknown elements, which the fallback doesn't narrow
+        query = annotate_types(
+            parse_one(
+                "WITH t AS (SELECT MAP(ARRAY['a'], ARRAY[DOUBLE '1.0']) AS m) SELECT COALESCE(MAP_VALUES(MAX_BY(m, 1)), ARRAY[1, 2])[1] / 2 FROM t",
+                read="trino",
+            ),
+            dialect="trino",
+        )
+        self.assertEqual(
+            query.sql("duckdb"),
+            "WITH t AS (SELECT MAP(['a'], [CAST('1.0' AS DOUBLE)]) AS m) SELECT COALESCE(MAP_VALUES(ARG_MAX(m, 1)), [1, 2])[1] / 2 FROM t",
+        )
+        query = optimize(
+            parse_one(
+                "WITH t AS (SELECT MAP(ARRAY['a'], ARRAY[BIGINT '3000000000']) AS m) SELECT TRY_CAST(COALESCE(MAP_VALUES(MAX_BY(m, 1)), ARRAY[1, 2]) AS ARRAY(INT)) FROM t",
+                read="trino",
+            ),
+            dialect="trino",
+            validate_qualify_columns=False,
+        )
+        self.assertEqual(
+            query.sql("trino"),
+            'WITH "t" AS (SELECT MAP(ARRAY[\'a\'], ARRAY[CAST(\'3000000000\' AS BIGINT)]) AS "m") SELECT TRY_CAST(COALESCE(MAP_VALUES(MAX_BY("t"."m", 1)), ARRAY[1, 2]) AS ARRAY(INTEGER)) AS "_col_0" FROM "t" AS "t"',
+        )
 
     def test_hash_inputs(self):
         self.validate_all(
@@ -26,10 +159,35 @@ class TestTrino(Validator):
         )
 
         binary_hash = self.validate_identity("MD5(CONCAT(x'00', x'FF'))")
-        self.assertEqual(
-            annotate_types(binary_hash, dialect="trino").sql("trino"),
-            "MD5(CAST(CONCAT(x'00', x'FF') AS VARBINARY))",
+        annotate_types(binary_hash, dialect="trino")
+        self.assertEqual(binary_hash.this.type, exp.DataType.build("VARBINARY"))
+        self.assertEqual(binary_hash.sql("trino"), "MD5(CONCAT(x'00', x'FF'))")
+        self.assertEqual(binary_hash.sql("duckdb"), "UNHEX(MD5(UNHEX('00') || UNHEX('FF')))")
+        self.assertEqual(binary_hash.sql("spark"), "UNHEX(MD5(CONCAT(X'00', X'FF')))")
+
+        char_cast = annotate_types(
+            self.parse_one(
+                "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INTEGER)"
+            ),
+            dialect="trino",
         )
+        self.assertEqual(char_cast.this.type, exp.DataType.build("CHAR(2)"))
+        self.assertEqual(
+            char_cast.sql("snowflake"),
+            "TRY_CAST(CONCAT(CAST('x' AS CHAR(1)), CAST('y' AS CHAR(1))) AS INT)",
+        )
+
+        self.assertEqual(
+            optimize(
+                self.parse_one("SELECT CAST(CONCAT(CHAR 'a', CHAR 'b') AS CHAR)"), dialect="trino"
+            ).sql("trino"),
+            "SELECT CAST(CONCAT(CAST('a' AS CHAR), CAST('b' AS CHAR)) AS CHAR) AS \"_col_0\"",
+        )
+
+        untyped_cast = annotate_types(
+            self.parse_one("TRY_CAST(CONCAT(s, 'y', 'z') AS INTEGER)"), dialect="trino"
+        )
+        self.assertEqual(untyped_cast.sql("snowflake"), "TRY_CAST(CONCAT(s, 'y', 'z') AS INT)")
         self.validate_all(
             "LOWER(TO_HEX(MD5(CAST(CAST((CAST('abc' AS CHAR(3))) AS VARCHAR) AS VARBINARY))))",
             read={"postgres": "MD5((CAST('abc' AS CHAR(3))))"},
@@ -95,6 +253,12 @@ class TestTrino(Validator):
             "INTERVAL -'+6' DAY",
             write={"trino": "INTERVAL '-6' DAY"},
         )
+        interval = self.validate_identity(
+            "INTERVAL -'6' /* sqlglot.meta interval_audited */ DAY",
+            "INTERVAL '-6' /* sqlglot.meta interval_audited */ DAY",
+        )
+        self.assertIs(interval.this.meta.get("interval_audited"), True)
+
         # A sign before a non-decimal or padded amount is left as a negation
         for sql in (
             "INTERVAL -'NaN' DAY",
@@ -277,6 +441,43 @@ class TestTrino(Validator):
             "SELECT ARRAY_REMOVE(ARRAY[1, 2, NULL, 2], -target) FROM (VALUES (2), (NULL)) AS t(target)",
             write={"clickhouse": UnsupportedError},
         )
+
+        # Trino coerces the elements and the removed value to a common type
+        for target, expected in (
+            (
+                "CAST(1.5 AS DOUBLE)",
+                "CASE WHEN CAST(1.5 AS DOUBLE) IS NULL THEN NULL ELSE LIST_FILTER([3, 4], LAMBDA _u : _u IS DISTINCT FROM CAST(1.5 AS DOUBLE)) END[1] / 2",
+            ),
+            (
+                "4",
+                "CAST(TRUNC(LIST_FILTER([3, 4], LAMBDA _u : _u IS DISTINCT FROM 4)[1] / 2) AS BIGINT)",
+            ),
+        ):
+            with self.subTest(target=target):
+                expr = self.parse_one(f"ARRAY_REMOVE(ARRAY[3, 4], {target})[1] / 2")
+                self.assertEqual(annotate_types(expr, dialect="trino").sql("duckdb"), expected)
+
+        # Element types that can't be coerced with certainty stay unknown
+        for sql, expected in (
+            (
+                "ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], CAST(1.5 AS DOUBLE))",
+                "ARRAY<UNKNOWN>",
+            ),
+            ("ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], x)", "ARRAY<UNKNOWN>"),
+            ("ARRAY_REMOVE(ARRAY[CAST(3 AS DECIMAL(8, 1))], 1)", "ARRAY<UNKNOWN>"),
+            (
+                "ARRAY_EXCEPT(ARRAY[ARRAY[3, 4]], ARRAY[ARRAY[CAST(1.5 AS DOUBLE)]])",
+                "ARRAY<ARRAY<DOUBLE>>",
+            ),
+            (
+                "ARRAY_EXCEPT(ARRAY[MAP(ARRAY[1], ARRAY[3])], ARRAY[MAP(ARRAY[1], ARRAY[CAST(1.5 AS DOUBLE)])])",
+                "ARRAY<UNKNOWN>",
+            ),
+            ("FLATTEN(ARRAY[ARRAY[3, 4], ARRAY[CAST(1.5 AS DOUBLE)]])", "ARRAY<DOUBLE>"),
+        ):
+            with self.subTest(sql=sql):
+                expr = annotate_types(self.parse_one(sql), dialect="trino")
+                self.assertEqual(expr.type.sql("trino"), exp.DataType.build(expected).sql("trino"))
 
     def test_table_query_function(self):
         self.validate_identity(

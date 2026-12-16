@@ -1985,10 +1985,16 @@ class Bracket(Expression, Condition):
         "this": True,
         "expressions": True,
         "offset": False,
+        "source_offset": False,  # Array base of an unadjusted subscript in the source dialect.
         "safe": False,
         "returns_list_for_maps": False,
         "json_access": False,
     }
+
+    @property
+    def index_offset(self) -> int:
+        offset = self.args.get("offset")
+        return (self.args.get("source_offset") or 0) if offset is None else offset
 
     @property
     def output_name(self) -> str:

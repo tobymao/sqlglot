@@ -104,6 +104,7 @@ def parse(
         read: the SQL dialect to apply during parsing (eg. "spark", "hive", "presto", "mysql").
             See `sqlglot.dialects.Dialects` for options.
         dialect: the SQL dialect (alias for read).
+        schema: optional source schema used to infer expression types.
         **opts: other `sqlglot.parser.Parser` options.
 
     Returns:
@@ -149,6 +150,7 @@ def parse_one(
             See `sqlglot.dialects.Dialects` for options.
         dialect: the SQL dialect (alias for read)
         into: the SQLGlot Expr to parse into.
+        schema: optional source schema used to infer expression types.
         **opts: other `sqlglot.parser.Parser` options.
 
     Returns:
@@ -174,6 +176,8 @@ def transpile(
     write: DialectType = None,
     identity: bool = True,
     error_level: ErrorLevel | None = None,
+    *,
+    schema: dict[str, object] | Schema | None = None,
     **opts: Unpack[GeneratorArgs],
 ) -> list[str]:
     """
@@ -189,6 +193,7 @@ def transpile(
         identity: if set to `True` and if the target dialect is not specified the source dialect will be used as both:
             the source and the target dialect.
         error_level: the desired error level of the parser.
+        schema: optional source schema used to infer expression types before generation.
         **opts: other `sqlglot.generator.Generator` options.
 
     Returns:
@@ -196,7 +201,10 @@ def transpile(
     """
     write = (read if write is None else write) if identity else write
     write = Dialect.get_or_raise(write)
+    parse_opts: ParserNoDialectArgs = {"error_level": error_level}
+    if schema is not None:
+        parse_opts["schema"] = schema
     return [
         write.generate(expression, copy=False, **opts) if expression else ""
-        for expression in parse(sql, read, error_level=error_level)
+        for expression in parse(sql, read, **parse_opts)
     ]

@@ -4170,6 +4170,26 @@ NORMAL(0, 1, RANDOM());
 DOUBLE;
 
 # dialect: snowflake
+NVL2(1, 2, 3);
+INT;
+
+# dialect: snowflake
+NVL2(col1, 'a', 'b');
+VARCHAR;
+
+# dialect: snowflake
+NVL2(NULL, 2, 3::DOUBLE);
+UNKNOWN;
+
+# dialect: snowflake
+NVL2(col1, 2::NUMBER(8, 2), 3::NUMBER(8, 2));
+NUMBER(8, 2);
+
+# dialect: snowflake
+NVL2(col1, 2::NUMBER(8, 2), 3::NUMBER(8, 3));
+UNKNOWN;
+
+# dialect: snowflake
 NVL2(col1, col2, col3);
 UNKNOWN;
 

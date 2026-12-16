@@ -1786,6 +1786,22 @@ class TestSQLite(Validator):
 
             self.assertIn("Named columns are not supported in table alias.", cm.output[0])
 
+        with self.assertLogs(helper_logger) as cm:
+            self.assertEqual(
+                parse_one("SELECT * FROM (t JOIN u ON t.x = u.y) AS c(a, b)", read="postgres").sql(
+                    "sqlite"
+                ),
+                "SELECT * FROM (t JOIN u ON t.x = u.y) AS c",
+            )
+
+            self.assertIn("Named columns are not supported in table alias.", cm.output[0])
+
+    def test_pushdown_alias_column_names(self):
+        self.validate_all(
+            "SELECT a FROM (SELECT 1 AS a, 2 AS b) AS c",
+            read={"duckdb": "SELECT a FROM (SELECT 1 AS x, 2 AS y) AS c(a, b)"},
+        )
+
     def test_trunc(self):
         # SQLite TRUNC only accepts one argument
         self.validate_identity("TRUNC(3.14)").assert_is(exp.Trunc)

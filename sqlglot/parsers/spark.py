@@ -105,7 +105,7 @@ class SparkParser(Spark2Parser):
         "TRY_ELEMENT_AT": lambda args: exp.Bracket(
             this=seq_get(args, 0),
             expressions=ensure_list(seq_get(args, 1)),
-            offset=1,
+            source_offset=1,
             safe=True,
         ),
         "LIKE": build_like(exp.Like),

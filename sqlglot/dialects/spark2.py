@@ -22,6 +22,7 @@ class Spark2(Hive):
         "MINUTE",
         "SECOND",
     }
+    LAMBDA_INDEX_TYPE = exp.DType.INT
     # Spark includes a direct minus in the literal and rejects precision above 38.
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.INT),
@@ -31,6 +32,7 @@ class Spark2(Hive):
         (None, exp.DType.INT),
     )
     ALTER_TABLE_SUPPORTS_CASCADE = False
+    GROUP_BY_POSITIONS = True
     COLUMN_ALIAS_PRECEDENCE = {
         **Hive.COLUMN_ALIAS_PRECEDENCE,
         exp.Having: AliasPrecedence.ALIAS,

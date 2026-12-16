@@ -113,6 +113,7 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
 
 class PostgresParser(parser.Parser):
     SUPPORTS_TABLE_QUERY = True
+    SUPPORTS_CROSS_NATURAL_JOIN_CONDITIONS = False
 
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
 

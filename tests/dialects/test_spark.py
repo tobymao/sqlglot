@@ -1992,3 +1992,55 @@ TBLPROPERTIES (
                 "duckdb": "SELECT CASE WHEN b <> 0 THEN a / b ELSE NULL END",
             },
         )
+
+    def test_keywords_as_identifiers(self):
+        self.validate_identity("SELECT TRANSFORM(arr, values -> values + 1) AS x FROM t")
+        self.validate_identity(
+            "SELECT AGGREGATE(arr, 0, (acc, values) -> acc + values) AS x FROM t"
+        )
+        self.validate_identity("SELECT values, insert FROM t WHERE insert > 0 AND values > 0")
+        self.validate_identity("SELECT COALESCE(values, 0), x IN (values + 1, 2) FROM t")
+        self.validate_identity("SELECT 5 AS insert, 6 AS values")
+        self.validate_identity(
+            "SELECT x insert FROM t insert", "SELECT x AS insert FROM t AS insert"
+        )
+        self.validate_identity(
+            "FROM x t INSERT OVERWRITE TABLE a SELECT k INSERT INTO b SELECT v",
+            "FROM x AS t INSERT OVERWRITE TABLE a SELECT k INSERT INTO b SELECT v",
+        )
+        self.validate_identity("VALUES -1, -2 LIMIT 1", "VALUES (-1), (-2) LIMIT 1")
+        self.validate_identity(
+            "SELECT EXISTS(VALUES -1), EXISTS(VALUES ARRAY(1)), 2 IN (VALUES -1) FROM t",
+            "SELECT EXISTS(VALUES (-1)), EXISTS(VALUES (ARRAY(1))), 2 IN (VALUES - 1) FROM t",
+        )
+        self.validate_identity(
+            "SELECT FIRST(values IGNORE NULLS) FROM t", "SELECT FIRST(values) IGNORE NULLS FROM t"
+        )
+        self.validate_identity(
+            "SELECT -1 IN (VALUES -1 UNION ALL SELECT 2), 2 IN (VALUES -1, 1 UNION ALL SELECT 2)",
+            "SELECT -1 IN (SELECT * FROM VALUES (-1) AS _values UNION ALL SELECT 2), "
+            "2 IN (SELECT * FROM VALUES (-1), (1) AS _values UNION ALL SELECT 2)",
+        )
+        self.validate_identity(
+            "SELECT 1 IN (VALUES CASE WHEN TRUE THEN 1 ELSE 0 END UNION ALL SELECT 2), "
+            "TRUE IN (VALUES NOT FALSE UNION ALL SELECT FALSE), "
+            "CURRENT_DATE IN (VALUES CURRENT_DATE UNION ALL SELECT DATE '2020-01-01'), "
+            "INTERVAL 1 DAY IN (VALUES INTERVAL 1 DAY UNION ALL SELECT INTERVAL 2 DAY), "
+            "-2 IN (VALUES ~1 UNION ALL SELECT 2), "
+            "1 IN (VALUES CAST(1 AS INT) UNION ALL SELECT 2), "
+            "DATE '2020-01-01' IN (VALUES DATE '2020-01-01' UNION ALL SELECT DATE '2020-01-02')",
+            "SELECT 1 IN (SELECT * FROM VALUES (CASE WHEN TRUE THEN 1 ELSE 0 END) AS _values UNION ALL SELECT 2), "
+            "TRUE IN (SELECT * FROM VALUES (NOT FALSE) AS _values UNION ALL SELECT FALSE), "
+            "CURRENT_DATE IN (SELECT * FROM VALUES (CURRENT_DATE) AS _values UNION ALL SELECT CAST('2020-01-01' AS DATE)), "
+            "INTERVAL '1' DAY IN (SELECT * FROM VALUES (INTERVAL '1' DAY) AS _values UNION ALL SELECT INTERVAL '2' DAY), "
+            "-2 IN (SELECT * FROM VALUES (~1) AS _values UNION ALL SELECT 2), "
+            "1 IN (SELECT * FROM VALUES (CAST(1 AS INT)) AS _values UNION ALL SELECT 2), "
+            "CAST('2020-01-01' AS DATE) IN (SELECT * FROM VALUES (CAST('2020-01-01' AS DATE)) AS _values UNION ALL SELECT CAST('2020-01-02' AS DATE))",
+        )
+        self.validate_identity(
+            "WITH a AS (VALUES ARRAY(1)) SELECT * FROM a",
+            "WITH a AS (SELECT * FROM VALUES (ARRAY(1)) AS _values) SELECT * FROM a",
+        )
+        self.validate_identity(
+            "FROM x INSERT OVERWRITE TABLE a SELECT k GROUP BY k WITH ROLLUP INSERT INTO b SELECT v"
+        )

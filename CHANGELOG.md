@@ -1,6 +1,30 @@
 Changelog
 =========
 
+## [v30.40.0] - 2026-12-10
+### :boom: BREAKING CHANGES
+- due to [`dcbcd06`](https://github.com/tobymao/sqlglot/commit/dcbcd067c8ff0e67add94e9e594ea2d63a043ba0) - preserve nullability across outer joins [CODEX] *(PR [#9545](https://github.com/tobymao/sqlglot/pull/9545) by [@georgesittas](https://github.com/georgesittas))*:
+
+  preserve nullability across outer joins [CODEX] (#9545)
+
+
+### :bug: Bug Fixes
+- [`dcbcd06`](https://github.com/tobymao/sqlglot/commit/dcbcd067c8ff0e67add94e9e594ea2d63a043ba0) - **optimizer**: preserve nullability across outer joins [CODEX] *(PR [#9545](https://github.com/tobymao/sqlglot/pull/9545) by [@georgesittas](https://github.com/georgesittas))*
+  - :arrow_lower_right: *fixes issue [#9542](https://github.com/tobymao/sqlglot/issues/9542) opened by [@zuhalsicim](https://github.com/zuhalsicim)*
+- [`a172c3b`](https://github.com/tobymao/sqlglot/commit/a172c3b84c8de94c4e517334fdb937975340a1d8) - **oracle**: generate TIMESTAMPLTZ as WITH LOCAL TIME ZONE *(commit by [@treysp](https://github.com/treysp))*
+- [`36eab06`](https://github.com/tobymao/sqlglot/commit/36eab06041c3cf48aa86d07ba712cbc5b1e07582) - **postgres**: parse column renames without COLUMN *(PR [#9557](https://github.com/tobymao/sqlglot/pull/9557) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9556](https://github.com/tobymao/sqlglot/issues/9556) opened by [@JYOuyang](https://github.com/JYOuyang)*
+- [`336130b`](https://github.com/tobymao/sqlglot/commit/336130bcd97d401b67010eb05f98f1a8fb0bd1a1) - **duckdb**: support DEFER_BINDING on CREATE VIEW *(PR [#9565](https://github.com/tobymao/sqlglot/pull/9565) by [@geooo109](https://github.com/geooo109))*
+  - :arrow_lower_right: *fixes issue [#9561](https://github.com/tobymao/sqlglot/issues/9561) opened by [@ultrabear](https://github.com/ultrabear)*
+- [`fe81049`](https://github.com/tobymao/sqlglot/commit/fe81049528532139d00495c27e45a64512e1c398) - **clickhouse**: parse GROUP_CONCAT separator argument *(PR [#9568](https://github.com/tobymao/sqlglot/pull/9568) by [@geooo109](https://github.com/geooo109))*
+  - :arrow_lower_right: *fixes issue [#9553](https://github.com/tobymao/sqlglot/issues/9553) opened by [@matanper](https://github.com/matanper)*
+- [`9108dcb`](https://github.com/tobymao/sqlglot/commit/9108dcb86867f33609f44546d93fe505fe3f5aca) - **databricks**: annotate CARDINALITY as INT via dedicated exp.Cardinality *(PR [#9541](https://github.com/tobymao/sqlglot/pull/9541) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`91bce77`](https://github.com/tobymao/sqlglot/commit/91bce77b0412d3d00f92420d291a983c416815dc) - **bigquery, sqlite**: push down subquery alias column names *(PR [#9569](https://github.com/tobymao/sqlglot/pull/9569) by [@geooo109](https://github.com/geooo109))*
+  - :arrow_lower_right: *fixes issue [#9566](https://github.com/tobymao/sqlglot/issues/9566) opened by [@driftwright](https://github.com/driftwright)*
+- [`0f60478`](https://github.com/tobymao/sqlglot/commit/0f60478b67d4fec8e34b1ed50c9feee4dc2c32c1) - **spark**: allow VALUES and INSERT as identifiers *(PR [#9585](https://github.com/tobymao/sqlglot/pull/9585) by [@tobymao](https://github.com/tobymao))*
+- [`dae69ec`](https://github.com/tobymao/sqlglot/commit/dae69ec17e687d62b2c811152435e2beca01769e) - **spark**: parse IN (VALUES ...) subqueries whose first row isn't a literal *(PR [#9587](https://github.com/tobymao/sqlglot/pull/9587) by [@tobymao](https://github.com/tobymao))*
+
+
 ## [v30.39.0] - 2026-12-08
 ### :sparkles: New Features
 - [`70922ad`](https://github.com/tobymao/sqlglot/commit/70922ad6e5a905c12b9ed91132ae45ff33eb4848) - **bigquery**: infer FLOAT64 for IEEE_DIVIDE *(PR [#9507](https://github.com/tobymao/sqlglot/pull/9507) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
@@ -17310,3 +17334,4 @@ pip install "sqlglot[c]"   # compiled — faster, but no subclassing
 [v30.37.0]: https://github.com/tobymao/sqlglot/compare/v30.36.0...v30.37.0
 [v30.38.0]: https://github.com/tobymao/sqlglot/compare/v30.37.0...v30.38.0
 [v30.39.0]: https://github.com/tobymao/sqlglot/compare/v30.38.0...v30.39.0
+[v30.40.0]: https://github.com/tobymao/sqlglot/compare/v30.39.0...v30.40.0

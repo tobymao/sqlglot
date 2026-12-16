@@ -16,6 +16,22 @@ MAX_PRECISION = 38
 MAX_SCALE = 37
 
 
+def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Expr:
+    # Values are VARIANTs, but arrays of parsed JSON or of arrays keep that element type, so that
+    # e.g. JSON's zero-based subscripts can be told apart from SQL arrays' at any nesting depth
+    types = {
+        exp.DataType.build(exp.DType.JSON if isinstance(v, exp.ParseJSON) else v.type)
+        for v in expression.expressions
+        if not v.is_type(exp.DType.NULL)
+    }
+    element = types.pop() if len(types) == 1 else None
+    if element and element.is_type(exp.DType.JSON, exp.DType.ARRAY):
+        return self._set_type(
+            expression, exp.DataType.build(exp.DType.ARRAY, expressions=[element], nested=True)
+        )
+    return self._set_type(expression, exp.DType.ARRAY)
+
+
 def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Reverse:
     expression = self._annotate_by_args(expression, "this")
     if expression.is_type(exp.DType.NULL):
@@ -79,6 +95,15 @@ def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
     if expression.left.is_type(exp.DType.DATE) and expression.right.is_type(exp.DType.DATE):
         self._set_type(expression, exp.DType.INT)
     return expression
+
+
+def _annotate_nvl2(self: TypeAnnotator, expression: exp.Nvl2) -> exp.Expr:
+    true_type = expression.args["true"].type
+    false = expression.args.get("false")
+    return self._set_type(
+        expression,
+        true_type if false is not None and true_type == false.type else exp.DType.UNKNOWN,
+    )
 
 
 def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.DecodeCase:
@@ -317,7 +342,6 @@ EXPRESSION_METADATA = {
         for expr_type in (
             exp.ApproxTopK,
             exp.ApproxTopKEstimate,
-            exp.Array,
             exp.ArrayAgg,
             exp.ArrayAppend,
             exp.ArrayCompact,
@@ -594,6 +618,17 @@ EXPRESSION_METADATA = {
             exp.VariancePop,
         )
     },
+    exp.Array: {"annotator": _annotate_array},
+    exp.Bracket: {
+        "annotator": lambda self, e: (
+            self._set_type(e, exp.DType.VARIANT)
+            if e.this.is_type(exp.DType.VARIANT)
+            or (e.this.is_type(exp.DType.ARRAY) and not e.this.type.expressions)
+            else self._set_type(e, exp.DType.JSON)
+            if e.this.is_type(exp.DType.JSON)
+            else self._annotate_bracket(e)
+        )
+    },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},
     exp.ArgMin: {"annotator": _annotate_arg_max_min},
     exp.ConcatWs: {"annotator": _annotate_concat_ws},
@@ -611,6 +646,7 @@ EXPRESSION_METADATA = {
         )
     },
     exp.Median: {"annotator": _annotate_median},
+    exp.Nvl2: {"annotator": _annotate_nvl2},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
     exp.Sub: {"annotator": _annotate_sub},

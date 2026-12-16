@@ -2109,6 +2109,15 @@ class TestOptimizer(unittest.TestCase):
         schema = MappingSchema(self.schema, {"x": {"a"}, "y": {"b"}, "z": {"b"}})
         self.check_file("qualify_columns__with_invisible", qualify_columns, schema=schema)
 
+    def test_qualify_columns_keeps_nested_positions_after_unexpanded_star(self):
+        # Without a schema, t.* can't be counted, so the positions after it can't be resolved
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one("SELECT t.*, t.a AS z FROM t GROUP BY ROLLUP (1, 2)"), identify=False
+            ).sql(),
+            "SELECT t.*, t.a AS z FROM t AS t GROUP BY ROLLUP (1, 2)",
+        )
+
     def test_pushdown_cte_alias_columns(self):
         self.check_file(
             "pushdown_cte_alias_columns",
@@ -4403,6 +4412,32 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         self.assertEqual(expressions[0].type.this, exp.DataType.Type.DOUBLE)
         self.assertEqual(expressions[0].this.type.this, exp.DataType.Type.DOUBLE)
         self.assertEqual(expressions[1].type.this, exp.DataType.Type.DECIMAL)
+
+    def test_duckdb_subscript_values(self):
+        sql = """
+            WITH t AS (
+                SELECT CAST('[10,20]' AS JSON) AS j,
+                       CAST('{"Foo":[10,20]}' AS JSON) AS obj,
+                       [10,20] AS xs, 1 AS i
+            )
+            SELECT CAST(j[0] AS INT), CAST((obj.Foo)[0] AS INT), xs[i] FROM t
+        """
+        optimized = optimizer.optimize(sql, dialect="duckdb").sql("duckdb")
+        self.assertEqual(self.conn.execute(optimized).fetchall(), [(10, 10, 10)])
+
+    def test_snowflake_parsed_json_array_subscript_values(self):
+        sql = """
+            WITH t AS (SELECT ARRAY_CONSTRUCT(PARSE_JSON('[10,20]')) AS a)
+            SELECT
+              a[0][0]::INT,
+              ARRAY_CONSTRUCT(PARSE_JSON('[10,20]'), NULL)[0][0]::INT,
+              ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(10, 20))[0][0]::INT,
+              ARRAY_CONSTRUCT(ARRAY_CONSTRUCT(PARSE_JSON('[10,20]')))[0][0][0]::INT
+            FROM t
+        """
+        query = qualify(parse_one(sql, read="snowflake"), dialect="snowflake")
+        duckdb_sql = annotate_types(query, dialect="snowflake").sql("duckdb")
+        self.assertEqual(self.conn.execute(duckdb_sql).fetchall(), [(10, 10, 10, 10)])
 
     def test_bracket_annotation(self):
         expression = annotate_types(parse_one("SELECT A[:]")).expressions[0]

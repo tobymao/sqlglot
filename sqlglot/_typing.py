@@ -30,6 +30,7 @@ class ParserNoDialectArgs(t.TypedDict, total=False):
     error_message_context: int
     max_errors: int
     max_nodes: int
+    schema: dict[str, object] | sqlglot.Schema | None
 
 
 class DataTypeArgs(ParserNoDialectArgs, total=False):

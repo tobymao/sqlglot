@@ -139,6 +139,10 @@ class ArrayIntersect(Expression, Func):
     _sql_names = ["ARRAY_INTERSECT", "ARRAY_INTERSECTION"]
 
 
+class ArrayUnion(Expression, Binary, Func):
+    pass
+
+
 class ArrayOverlaps(Expression, Binary, Predicate, Func):
     arg_types = {"this": True, "expression": True, "null_safe": False}
 
@@ -228,6 +232,10 @@ class Reduce(Expression, Func):
 
 class Transform(Expression, Func):
     arg_types = {"this": True, "expression": True}
+
+
+class ZipWith(Expression, Func):
+    arg_types = {"this": True, "expression": True, "function": True}
 
 
 # Table-valued / UDTF
@@ -345,6 +353,10 @@ class MapInsert(Expression, Func):
 
 
 class MapKeys(Expression, Func):
+    pass
+
+
+class MapValues(Expression, Func):
     pass
 
 

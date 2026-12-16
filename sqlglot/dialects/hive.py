@@ -52,6 +52,8 @@ class Hive(Dialect):
     IDENTIFIERS_CAN_START_WITH_DIGIT = True
     SUPPORTS_USER_DEFINED_TYPES = False
     SAFE_DIVISION = True
+    # hive.groupby.position.alias is off by default, so GROUP BY 1 groups by the value 1
+    GROUP_BY_POSITIONS = False
     COLUMN_ALIAS_PRECEDENCE = {
         exp.Having: AliasPrecedence.SOURCE,
         exp.Qualify: AliasPrecedence.SOURCE,

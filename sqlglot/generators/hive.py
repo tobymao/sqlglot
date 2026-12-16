@@ -239,7 +239,6 @@ class HiveGenerator(generator.Generator):
     QUERY_HINTS = False
     INDEX_ON = "ON TABLE"
     INT_DIV_OPERATOR: str | None = "DIV"
-    EXTRACT_ALLOWS_QUOTES = False
     NVL2_SUPPORTED = False
     LAST_DAY_SUPPORTS_DATE_PART = False
     JSON_PATH_SINGLE_QUOTE_ESCAPE = True

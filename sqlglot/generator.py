@@ -414,9 +414,6 @@ class Generator:
     # Whether to generate INSERT INTO ... RETURNING or INSERT INTO RETURNING ...
     RETURNING_END = True
 
-    # Whether to generate an unquoted value for EXTRACT's date part argument
-    EXTRACT_ALLOWS_QUOTES = True
-
     # Whether TIMETZ / TIMESTAMPTZ will be generated using the "WITH TIME ZONE" syntax
     TZ_TO_WITH_TIME_ZONE = False
 
@@ -4013,15 +4010,8 @@ class Generator:
                     f"{self.dialect.__class__.__name__} does not support EXTRACT unit {this.name!r}"
                 )
                 this_sql = self.sql(this)
-        elif self.EXTRACT_ALLOWS_QUOTES:
-            this_sql = self.sql(this)
-        elif isinstance(this, exp.WeekStart):
-            this_sql = self.weekstart_name(this)
         else:
-            this_sql = this.name
-            if not exp.SAFE_IDENTIFIER_RE.fullmatch(this_sql):
-                self.unsupported("EXTRACT date part cannot be emitted unquoted")
-                this_sql = self.sql(this)
+            this_sql = self.sql(this)
         expression_sql = self.sql(expression, "expression")
 
         return f"EXTRACT({this_sql} FROM {expression_sql})"

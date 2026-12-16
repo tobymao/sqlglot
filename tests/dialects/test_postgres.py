@@ -2787,11 +2787,11 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
             """SELECT EXTRACT("day" FROM CAST('2024-01-01' AS DATE))""",
             write={
                 "clickhouse": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS Nullable(DATE)))",
-                "drill": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
-                "mysql": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
-                "presto": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+                **dict.fromkeys(
+                    ("drill", "hive", "mysql", "presto", "spark2", "spark", "databricks", "trino"),
+                    "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
+                ),
                 "snowflake": "SELECT DATE_PART('day', CAST('2024-01-01' AS DATE))",
-                "trino": "SELECT EXTRACT(DAY FROM CAST('2024-01-01' AS DATE))",
             },
             identify=True,
         )
@@ -2803,7 +2803,21 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
         )
         self.validate_all(
             """SELECT EXTRACT("doy" FROM CURRENT_DATE)""",
-            write={"drill": "SELECT EXTRACT(DOY FROM CURRENT_DATE)"},
+            write={
+                "drill": "SELECT EXTRACT(DOY FROM CURRENT_DATE)",
+                "hive": UnsupportedError,
+                "spark2": UnsupportedError,
+                "spark": "SELECT EXTRACT(DOY FROM CURRENT_DATE)",
+                "databricks": "SELECT EXTRACT(DOY FROM CURRENT_DATE)",
+            },
+        )
+        self.validate_all(
+            "SELECT EXTRACT('years' FROM CURRENT_DATE)",
+            write={
+                "hive": "SELECT EXTRACT(YEARS FROM CURRENT_DATE)",
+                "spark2": UnsupportedError,
+                "spark": "SELECT EXTRACT(YEARS FROM CURRENT_DATE)",
+            },
         )
         self.validate_all(
             """SELECT EXTRACT("DaY" /* audit */ FROM DATE '2024-01-01')""",
@@ -2815,9 +2829,13 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
             sql,
             write={
                 "clickhouse": UnsupportedError,
+                "databricks": UnsupportedError,
                 "drill": UnsupportedError,
+                "hive": UnsupportedError,
                 "mysql": UnsupportedError,
                 "presto": UnsupportedError,
+                "spark2": UnsupportedError,
+                "spark": UnsupportedError,
                 "trino": UnsupportedError,
             },
         )
@@ -2825,8 +2843,10 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
             sql,
             write={
                 "clickhouse": """SELECT EXTRACT("dec" FROM CAST('2024-01-01' AS Nullable(DATE)))""",
-                "drill": "SELECT EXTRACT(`dec` FROM CAST('2024-01-01' AS DATE))",
-                "mysql": "SELECT EXTRACT(`dec` FROM CAST('2024-01-01' AS DATE))",
+                **dict.fromkeys(
+                    ("databricks", "drill", "hive", "mysql", "spark2", "spark"),
+                    "SELECT EXTRACT(`dec` FROM CAST('2024-01-01' AS DATE))",
+                ),
                 "oracle": sql,
                 "presto": sql,
                 "trino": sql,

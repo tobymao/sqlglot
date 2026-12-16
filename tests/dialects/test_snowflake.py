@@ -1736,9 +1736,9 @@ class TestSnowflake(Validator):
         self.validate_all(
             "SELECT DATE_PART('year', TIMESTAMP '2020-01-01')",
             write={
-                "hive": "SELECT EXTRACT(year FROM CAST('2020-01-01' AS TIMESTAMP))",
+                "hive": "SELECT EXTRACT(YEAR FROM CAST('2020-01-01' AS TIMESTAMP))",
                 "snowflake": "SELECT DATE_PART('year', CAST('2020-01-01' AS TIMESTAMP))",
-                "spark": "SELECT EXTRACT(year FROM CAST('2020-01-01' AS TIMESTAMP))",
+                "spark": "SELECT EXTRACT(YEAR FROM CAST('2020-01-01' AS TIMESTAMP))",
             },
         )
         self.validate_all(

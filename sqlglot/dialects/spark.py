@@ -26,6 +26,38 @@ class Spark(Spark2):
     ARRAY_FUNCS_PROPAGATES_NULLS = True
     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
     EXTRACT_DATE_PART_MAPPING = {"ISODOW": "DOW_ISO", "ISOWEEK": "WEEK", "ISOYEAR": "YEAROFWEEK"}
+    NATIVE_EXTRACT_UNITS = {
+        *Spark2.NATIVE_EXTRACT_UNITS,
+        "Y",
+        "YEARS",
+        "YR",
+        "YRS",
+        "YEAROFWEEK",
+        "QTR",
+        "MON",
+        "MONS",
+        "MONTHS",
+        "W",
+        "WEEKS",
+        "D",
+        "DAYS",
+        "DOW",
+        "DAYOFWEEK_ISO",
+        "DOW_ISO",
+        "DOY",
+        "H",
+        "HOURS",
+        "HR",
+        "HRS",
+        "M",
+        "MIN",
+        "MINS",
+        "MINUTES",
+        "S",
+        "SEC",
+        "SECONDS",
+        "SECS",
+    }
 
     # Spark 3+ parses MM/dd/HH/hh/mm/ss strictly, unlike Spark 2 (SimpleDateFormat)
     TIME_MAPPING = {

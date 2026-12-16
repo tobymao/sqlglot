@@ -94,6 +94,7 @@ EXPRESSION_METADATA = {
     },
     exp.Grouping: {"returns": exp.DType.BIGINT},
     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+    exp.IsNotNull: {"returns": exp.DType.BOOLEAN},
     exp.PercentileDisc: {"returns": exp.DType.DOUBLE},
     exp.Quantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<STRING>")},

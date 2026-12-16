@@ -355,25 +355,72 @@ class TestLineage(unittest.TestCase):
                         [leaf.name for leaf in node.walk() if not leaf.downstream], ["t3.a"]
                     )
 
+        for sql in (
+            f"{chain} SELECT t3.a, v.b AS extra FROM t3 CROSS JOIN v",
+            f"{cte} SELECT t3.a, (SELECT MAX(b) FROM u) AS extra FROM t3",
+        ):
+            with self.subTest(sql=sql):
+                node = lineage("a", sql, schema=schema, dialect="duckdb")
+                self.assertEqual(
+                    [leaf.name for leaf in node.walk() if not leaf.downstream], ["t3.a"]
+                )
+                for column in ("extra", None):
+                    with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+                        lineage(column, sql, schema=schema, dialect="duckdb")
+
+    def test_lineage_union_by_name_in_join_construct(self) -> None:
+        schema = {"t1": {"a": "INT"}, "t2": {"a": "INT"}, "t3": {"b": "INT"}}
+        sql = (
+            "SELECT j.a FROM ((SELECT {cols} FROM t1 UNION ALL BY NAME SELECT {cols} FROM t2) "
+            "AS u CROSS JOIN t3) AS j"
+        )
+        node = lineage("a", sql.format(cols="a"), schema=schema, dialect="duckdb")
+        self.assertEqual(
+            sorted(leaf.name for leaf in node.walk() if not leaf.downstream), ["t1.a", "t2.a"]
+        )
+
+        query = sqlglot.parse_one(sql.format(cols="*"), dialect="duckdb")
+        original = query.find(sqlglot.exp.Union)
+        assert original is not None
+        original.meta["source"] = "caller"
         with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
-            lineage(
-                "a", f"{chain} SELECT t3.a FROM t3 CROSS JOIN v", schema=schema, dialect="duckdb"
-            )
+            lineage("a", query, schema=schema, dialect="duckdb", copy=False)
+
+        for union in (original, query.find(sqlglot.exp.Union)):
+            assert union is not None
+            self.assertEqual(union.meta, {"source": "caller"})
+
+    def test_lineage_union_by_name_masked_alignment(self) -> None:
+        sql = (
+            "WITH U(b, x) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, x FROM t2), "
+            "v AS (SELECT a FROM t1 UNION ALL BY NAME SELECT a FROM t2) "
+            "SELECT v.a, u.x FROM v CROSS JOIN u"
+        )
+        schema = {"t1": {"a": "INT", "b": "INT"}, "t2": {"a": "INT", "x": "INT"}}
+        node = lineage("a", sql, schema=schema, dialect="duckdb")
+        self.assertEqual(
+            sorted(leaf.name for leaf in node.walk() if not leaf.downstream), ["t1.a", "t2.a"]
+        )
+        with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+            lineage("x", sql, schema=schema, dialect="duckdb")
 
     def test_lineage_union_by_name_with_prebuilt_scope(self) -> None:
         from sqlglot.optimizer import build_scope, qualify
 
-        sql = (
-            "WITH U(b, x) AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT a, x FROM t2) "
-            "SELECT x FROM u"
-        )
-        schema = {"t1": {"a": "INT", "b": "INT"}, "t2": {"a": "INT", "x": "INT"}}
+        sql = "SELECT * FROM t1 UNION ALL BY NAME SELECT * FROM t2"
+        schema = {table: {"a": "INT", "b": "INT"} for table in ("t1", "t2")}
         qualified = qualify.qualify(
-            sqlglot.parse_one(sql, dialect="duckdb"), dialect="duckdb", schema=schema
+            sqlglot.parse_one(sql, dialect="duckdb"),
+            dialect="duckdb",
+            schema=schema,
+            identify=False,
         )
-
+        node = lineage("b", sql, schema=schema, dialect="duckdb", scope=build_scope(qualified))
+        self.assertEqual(
+            sorted(leaf.name for leaf in node.walk() if not leaf.downstream), ["t1.b", "t2.b"]
+        )
         with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
-            lineage("x", sql, schema=schema, dialect="duckdb", scope=build_scope(qualified))
+            lineage("b", sql, schema=schema, dialect="duckdb")
 
         union = sqlglot.parse_one(
             "SELECT a, b FROM t1 UNION ALL BY NAME SELECT b, a FROM t2", dialect="duckdb"

@@ -140,23 +140,11 @@ def lineage(
         )
 
     schema = ensure_schema(schema, dialect=dialect)
+    by_name_alignment: dict[int, bool] = {}
 
-    if scope:
-        # A supplied scope can reference CTEs outside its own expression.
-        if _validate_by_name(scope, dialect) and scope.expression is not expression:
-            _validate_by_name(expression, dialect)
-    else:
-        # Qualification can expand stars or push outer aliases into the operands.
-        has_by_name = _validate_by_name(expression, dialect)
-        expression = qualify.qualify(
-            expression,
-            dialect=dialect,
-            schema=schema,
-            **{"validate_qualify_columns": False, "identify": False, **kwargs},  # type: ignore
-        )
+    if scope is None:
+        expression = _qualify_with_by_name(expression, schema, dialect, by_name_alignment, kwargs)
         scope = build_scope(expression)
-        if scope and has_by_name:
-            _validate_by_name(scope, dialect)
 
     if not scope:
         raise SqlglotError("Cannot build lineage, sql must be SELECT")
@@ -164,6 +152,10 @@ def lineage(
     selectable = scope.expression
     if not isinstance(selectable, exp.Selectable):
         raise SqlglotError("Cannot build lineage, sql must be a query")
+
+    # A BY NAME root may expose columns that are absent from its left operand.
+    if isinstance(selectable, exp.SetOperation) and selectable.args.get("by_name"):
+        _validate_by_name(selectable, dialect, by_name_alignment)
 
     cache: dict[tuple, Node] = {}
     scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] = {}
@@ -181,6 +173,7 @@ def lineage(
             schema=schema,
             _cache=cache,
             _scope_meta=scope_meta,
+            _by_name_alignment=by_name_alignment,
             on_node=on_node,
         )
 
@@ -200,6 +193,7 @@ def lineage(
             schema=schema,
             _cache=cache,
             _scope_meta=scope_meta,
+            _by_name_alignment=by_name_alignment,
             on_node=on_node,
         )
 
@@ -244,52 +238,54 @@ def _by_name_aligned(op: exp.SetOperation, dialect: DialectType) -> bool:
     )
 
 
-def _validate_by_name(source: exp.Expr | Scope, dialect: DialectType) -> bool:
-    operations = (
-        _reachable_by_name(source)
-        if isinstance(source, Scope)
-        else source.find_all(exp.SetOperation)
-    )
-    has_by_name = False
-    for op in operations:
-        if not op.args.get("by_name"):
-            continue
-        has_by_name = True
-        if _by_name_aligned(op, dialect):
-            continue
+def _qualify_with_by_name(
+    expression: exp.Expr,
+    schema: Schema,
+    dialect: DialectType,
+    by_name_alignment: dict[int, bool],
+    kwargs: dict[str, t.Any],
+) -> exp.Expr:
+    # Qualification can both copy operations and hide mismatches by expanding stars
+    # or pushing outer aliases into the operands. Metadata follows the copies.
+    unsafe = [
+        op
+        for op in expression.find_all(exp.SetOperation)
+        if op.args.get("by_name") and not _by_name_aligned(op, dialect)
+    ]
+    if unsafe:
+        marker = f"_lineage_unsafe_{id(by_name_alignment)}"
+        for op in unsafe:
+            op.meta[marker] = True
 
-        if not isinstance(source, Scope) and op.find_ancestor(exp.CTE) is not None:
-            # Only resolve CTE references when an unsafe operation might be unused.
-            normalized = normalize_identifiers.normalize_identifiers(source.copy(), dialect=dialect)
-            scope = build_scope(normalized)
-            if scope and all(_by_name_aligned(op, dialect) for op in _reachable_by_name(scope)):
-                return True
+    try:
+        return qualify.qualify(
+            expression,
+            dialect=dialect,
+            schema=schema,
+            **{"validate_qualify_columns": False, "identify": False, **kwargs},  # type: ignore
+        )
+    finally:
+        if unsafe:
+            for op in expression.find_all(exp.SetOperation):
+                if op.meta_get(marker):
+                    op.meta.pop(marker)
+                    by_name_alignment[id(op)] = False
+            # Replaced originals may still be held by the caller with copy=False.
+            for op in unsafe:
+                op.meta.pop(marker, None)
 
+
+def _validate_by_name(
+    op: exp.SetOperation, dialect: DialectType, by_name_alignment: dict[int, bool]
+) -> None:
+    aligned = by_name_alignment.get(id(op))
+    if aligned is None:
+        aligned = by_name_alignment[id(op)] = _by_name_aligned(op, dialect)
+    if not aligned:
         raise SqlglotError(
             "BY NAME lineage requires both operands to list the same unique column names "
             "explicitly and in the same order."
         )
-    return has_by_name
-
-
-def _reachable_by_name(root: Scope) -> Iterator[exp.SetOperation]:
-    pending = [root]
-    visited: set[Scope] = set()
-    while pending:
-        scope = pending.pop()
-        if scope in visited:
-            continue
-        visited.add(scope)
-        op = scope.expression
-        if isinstance(op, exp.SetOperation) and op.args.get("by_name"):
-            yield op
-        pending.extend(scope.table_scopes)
-        pending.extend(scope.subquery_scopes)
-        pending.extend(scope.set_operation_scopes)
-        if scope.cte_sources:
-            for table in scope.tables:
-                if not table.db and isinstance(source := scope.cte_sources.get(table.name), Scope):
-                    pending.append(source)
 
 
 def to_node(
@@ -305,6 +301,7 @@ def to_node(
     _cache: dict[tuple, Node] | None = None,
     _scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] | None = None,
     on_node: t.Callable[[Node], None] | None = None,
+    _by_name_alignment: dict[int, bool] | None = None,
 ) -> Node:
     if isinstance(scope.expression, exp.Subquery):
         # A parenthesized query exposes the projections of its inner derived table.
@@ -325,6 +322,11 @@ def to_node(
     # Find the specific select clause that is the source of the column we want.
     # This can either be a specific, named select or a generic `*` clause.
     selectable = t.cast(exp.Selectable, scope.expression)
+    if isinstance(selectable, exp.SetOperation) and selectable.args.get("by_name"):
+        if _by_name_alignment is None:
+            _by_name_alignment = {}
+        _validate_by_name(selectable, dialect, _by_name_alignment)
+
     if isinstance(column, int):
         if column >= len(selectable.selects):
             raise SqlglotError(
@@ -384,6 +386,7 @@ def to_node(
                 schema=schema,
                 _cache=_cache,
                 _scope_meta=_scope_meta,
+                _by_name_alignment=_by_name_alignment,
                 on_node=on_node,
             )
 
@@ -434,6 +437,7 @@ def to_node(
                 schema=schema,
                 _cache=_cache,
                 _scope_meta=_scope_meta,
+                _by_name_alignment=_by_name_alignment,
                 on_node=on_node,
             )
 
@@ -512,6 +516,7 @@ def to_node(
                 schema=schema,
                 _cache=_cache,
                 _scope_meta=_scope_meta,
+                _by_name_alignment=_by_name_alignment,
                 on_node=on_node,
             )
         elif pivots and pivots[-1].alias_or_name == c.table:
@@ -560,6 +565,7 @@ def to_node(
                         schema=schema,
                         _cache=_cache,
                         _scope_meta=_scope_meta,
+                        _by_name_alignment=_by_name_alignment,
                         on_node=on_node,
                     )
                 else:

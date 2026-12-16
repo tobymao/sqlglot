@@ -878,7 +878,9 @@ class TypeAnnotator:
 
             in_cols = in_src.expressions if isinstance(in_src, exp.Tuple) else [in_src]
             val_expr = seq_get(pivot.expressions, 0)
-            val_cols = val_expr.expressions if isinstance(val_expr, exp.Tuple) else [val_expr]
+            val_cols = (
+                val_expr.expressions if isinstance(val_expr, exp.Tuple) else pivot.expressions[:1]
+            )
             for val_col, in_col in zip(val_cols, in_cols):
                 # A chained operator's IN-list may name columns an earlier operator
                 # produced, which carry no annotation of their own

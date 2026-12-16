@@ -402,6 +402,12 @@ class Generator:
     # Whether the native integer division operator returns NULL for a zero divisor instead of raising
     SAFE_INT_DIVISION = False
 
+    # Whether an unparameterized DECIMAL cast preserves a value's precision and scale
+    SUPPORTS_UNCONSTRAINED_DECIMAL = False
+
+    # Whether a DECIMAL column can hold runtime integers that use integer division.
+    DECIMAL_USES_DYNAMIC_STORAGE = False
+
     # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
     INT_DIV_OPERATOR: str | None = None
 
@@ -4891,15 +4897,92 @@ class Generator:
             divisor = expression.right
             divisor.replace(exp.Nullif(this=divisor.copy(), expression=exp.Literal.number(0)))
 
+    def _preserve_unit_division(self, expression: exp.Div) -> bool:
+        # Division by ±1 is exact without widening the numerator to DOUBLE.
+        left = expression.left
+        dtype = left.type or left.unnest().type
+        if (
+            not self.SUPPORTS_UNCONSTRAINED_DECIMAL
+            and dtype
+            and dtype.is_type(exp.DType.DECIMAL, exp.DType.BIGINT)
+            and exp.integer_literal_value(expression.right) in (1, -1)
+        ):
+            if isinstance(left, exp.Binary):
+                left.replace(exp.paren(left))
+            return True
+        return False
+
+    def _ensure_fractional_division(self, expression: exp.Div) -> None:
+        if self._preserve_unit_division(expression):
+            return
+
+        left, right = expression.left, expression.right
+        decimal_operand = None
+        for arg in (left, right):
+            if not arg.is_type(*exp.DataType.REAL_TYPES):
+                continue
+            value = arg.unnest()
+            if (
+                not arg.is_type(exp.DType.DECIMAL)
+                or isinstance(value, exp.Cast)
+                or (
+                    not self.DECIMAL_USES_DYNAMIC_STORAGE
+                    and arg.type
+                    and arg.type.meta_get("declared_decimal")
+                )
+            ):
+                return
+            # A decimal-annotated integer literal can still emit as an integer.
+            if value.is_number:
+                if (
+                    not value.is_int
+                    or self.dialect.integer_type_for_value(value.to_py()) in exp.DataType.REAL_TYPES
+                ):
+                    return
+                if decimal_operand is None:
+                    decimal_operand = left
+            else:
+                decimal_operand = arg
+
+        operand = left
+        cast_type: exp.DType | exp.DataType = exp.DType.DOUBLE
+        if decimal_operand is not None and not self.DECIMAL_USES_DYNAMIC_STORAGE:
+            dtype = left.type
+            integral = dtype and dtype.is_integral_decimal
+            integer = exp.integer_literal_value(left) if integral else None
+            # PostgreSQL can choose scale zero for quotients with over 16 integer digits.
+            if self.SUPPORTS_UNCONSTRAINED_DECIMAL and abs(integer or 0) < 10**16:
+                operand, cast_type = decimal_operand, exp.DType.DECIMAL
+            elif dtype and (integral or left.is_type(*exp.DataType.INTEGER_TYPES)):
+                # Reserve at least 20 integer digits for 64-bit values. Presto needs
+                # a fractional scale even when both operands are integral.
+                params = dtype.expressions
+                precision = (
+                    len(str(abs(integer)))
+                    if integer is not None
+                    else (exp.integer_literal_value(params[0].this) if params else None)
+                )
+                scale = max(0, 38 - max(20, precision or 0))
+                cast_type = exp.DataType(
+                    this=exp.DType.DECIMAL,
+                    expressions=[
+                        exp.DataTypeParam(this=exp.Literal.number(n)) for n in (38, scale)
+                    ],
+                )
+
+        other = right if operand is left else left
+        operand.replace(exp.cast(operand, to=cast_type))
+        if isinstance(other, exp.Binary) and other.is_type(exp.DType.DECIMAL):
+            # A source function such as BITSHIFTLEFT can become a lower-precedence infix operator.
+            other.replace(exp.paren(other))
+
     def div_sql(self, expression: exp.Div) -> str:
         l, r = expression.left, expression.right
-        self.nullif_zero_divisor(expression)
-
         if self.dialect.TYPED_DIVISION and not expression.args.get("typed"):
-            if not l.is_type(*exp.DataType.REAL_TYPES) and not r.is_type(*exp.DataType.REAL_TYPES):
-                l.replace(exp.cast(l.copy(), to=exp.DType.DOUBLE))
+            self._ensure_fractional_division(expression)
 
-        elif not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
+        self.nullif_zero_divisor(expression)
+        if not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
             if l.is_type(*exp.DataType.INTEGER_TYPES) and r.is_type(*exp.DataType.INTEGER_TYPES):
                 # Native integer division depends on the target's operand types, which may differ
                 # from the source's (e.g. FLOOR(int) is DOUBLE in DuckDB), unless the operands are

@@ -165,6 +165,7 @@ def _has_aggregate_projection(select: exp.Select) -> bool:
 
 
 class SQLiteGenerator(generator.Generator):
+    DECIMAL_USES_DYNAMIC_STORAGE = True
     SELECT_KINDS = ()
     TRY_SUPPORTED = False
     SUPPORTS_UESCAPE = False
@@ -384,6 +385,41 @@ class SQLiteGenerator(generator.Generator):
                 return "'now'"
             return self.func("STRFTIME", "'%Y-%m-%d %H:%M:%f'", "'now'")
         return super().attimezone_sql(expression)
+
+    def _ensure_fractional_division(self, expression: exp.Div) -> None:
+        left, right = expression.left, expression.right
+        value = left.unnest()
+        dtype = left.type or value.type
+        # A computed expression can inherit a narrow literal's type despite a BIGINT operand.
+        if not dtype or not (dtype.is_integral_decimal or dtype.is_type(exp.DType.BIGINT)):
+            return super()._ensure_fractional_division(expression)
+
+        if value.is_number:
+            integer = exp.integer_literal_value(value)
+            if (
+                integer is None
+                or abs(integer) < 2**53
+                or self.dialect.integer_type_for_value(integer) == exp.DType.DOUBLE
+            ):
+                return super()._ensure_fractional_division(expression)
+        elif isinstance(value, exp.Cast) and dtype.is_integral_decimal:
+            # SQLite emits DECIMAL casts as REAL, losing precision even for division by ±1.
+            integer = exp.integer_literal_value(value.this)
+            if (
+                integer is not None
+                and self.dialect.integer_type_for_value(integer) == exp.DType.INT
+            ):
+                value.set("to", exp.DataType(this=exp.DType.BIGINT))
+
+        if expression.find(exp.Anonymous, *exp.NONDETERMINISTIC_FUNCTIONS):
+            return super()._ensure_fractional_division(expression)
+        if self._preserve_unit_division(expression):
+            return
+
+        # NUMERIC affinity can store wide decimals as exact integers. Widen only
+        # when integer division would discard a remainder.
+        exact = (left % right).eq(0)
+        left.replace(exp.case().when(exact, left.copy()).else_(exp.cast(left, exp.DType.DOUBLE)))
 
     def extract_sql(self, expression: exp.Extract) -> str:
         part = expression.name.upper()

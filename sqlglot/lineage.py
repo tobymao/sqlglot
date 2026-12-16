@@ -142,11 +142,8 @@ def lineage(
     schema = ensure_schema(schema, dialect=dialect)
 
     if scope:
-        has_by_name = any(
-            isinstance(s.expression, exp.SetOperation) and s.expression.args.get("by_name")
-            for s in scope.traverse()
-        )
-        if has_by_name and scope.expression is not expression:
+        # A supplied scope can reference CTEs outside its own expression.
+        if _validate_by_name(scope, dialect) and scope.expression is not expression:
             _validate_by_name(expression, dialect)
     else:
         # Qualification can expand stars or push outer aliases into the operands.
@@ -158,6 +155,8 @@ def lineage(
             **{"validate_qualify_columns": False, "identify": False, **kwargs},  # type: ignore
         )
         scope = build_scope(expression)
+        if scope and has_by_name:
+            _validate_by_name(scope, dialect)
 
     if not scope:
         raise SqlglotError("Cannot build lineage, sql must be SELECT")
@@ -165,9 +164,6 @@ def lineage(
     selectable = scope.expression
     if not isinstance(selectable, exp.Selectable):
         raise SqlglotError("Cannot build lineage, sql must be a query")
-
-    if has_by_name:
-        _validate_by_name(selectable, dialect, scope)
 
     cache: dict[tuple, Node] = {}
     scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] = {}
@@ -248,24 +244,24 @@ def _by_name_aligned(op: exp.SetOperation, dialect: DialectType) -> bool:
     )
 
 
-def _validate_by_name(
-    expression: exp.Expr, dialect: DialectType, scope: Scope | None = None
-) -> bool:
+def _validate_by_name(source: exp.Expr | Scope, dialect: DialectType) -> bool:
+    operations = (
+        _reachable_by_name(source)
+        if isinstance(source, Scope)
+        else source.find_all(exp.SetOperation)
+    )
     has_by_name = False
-    for op in expression.find_all(exp.SetOperation):
+    for op in operations:
         if not op.args.get("by_name"):
             continue
         has_by_name = True
         if _by_name_aligned(op, dialect):
             continue
 
-        if op.find_ancestor(exp.CTE) is not None:
+        if not isinstance(source, Scope) and op.find_ancestor(exp.CTE) is not None:
             # Only resolve CTE references when an unsafe operation might be unused.
-            if scope is None:
-                normalized = normalize_identifiers.normalize_identifiers(
-                    expression.copy(), dialect=dialect
-                )
-                scope = build_scope(normalized)
+            normalized = normalize_identifiers.normalize_identifiers(source.copy(), dialect=dialect)
+            scope = build_scope(normalized)
             if scope and all(_by_name_aligned(op, dialect) for op in _reachable_by_name(scope)):
                 return True
 
@@ -290,9 +286,10 @@ def _reachable_by_name(root: Scope) -> Iterator[exp.SetOperation]:
         pending.extend(scope.table_scopes)
         pending.extend(scope.subquery_scopes)
         pending.extend(scope.set_operation_scopes)
-        for table in scope.tables:
-            if not table.db and isinstance(source := scope.cte_sources.get(table.name), Scope):
-                pending.append(source)
+        if scope.cte_sources:
+            for table in scope.tables:
+                if not table.db and isinstance(source := scope.cte_sources.get(table.name), Scope):
+                    pending.append(source)
 
 
 def to_node(

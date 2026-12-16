@@ -381,6 +381,29 @@ class TestLineage(unittest.TestCase):
         with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
             lineage("a", union, schema={}, dialect="duckdb", scope=build_scope(union), copy=False)
 
+    def test_lineage_union_by_name_sibling_cte_scope(self) -> None:
+        from sqlglot.optimizer import build_scope, qualify
+
+        schema = {table: {"a": "INT", "b": "INT"} for table in ("t1", "t2")}
+
+        def sources(columns: str) -> list[str]:
+            sql = (
+                f"WITH u AS (SELECT a, b FROM t1 UNION ALL BY NAME SELECT {columns} FROM t2), "
+                "v AS (SELECT b FROM u) SELECT b FROM v"
+            )
+            query = sqlglot.parse_one(sql, dialect="duckdb")
+            root = build_scope(
+                qualify.qualify(query, dialect="duckdb", schema=schema, identify=False)
+            )
+            assert root is not None
+            v = root.cte_scopes[1]
+            node = lineage("b", v.expression, schema=schema, dialect="duckdb", scope=v)
+            return sorted(leaf.name for leaf in node.walk() if not leaf.downstream)
+
+        with self.assertRaisesRegex(sqlglot.errors.SqlglotError, "BY NAME"):
+            sources("b, a")
+        self.assertEqual(sources("a, b"), ["t1.b", "t2.b"])
+
     def test_lineage_lateral_flatten(self) -> None:
         node = lineage(
             "VALUE",

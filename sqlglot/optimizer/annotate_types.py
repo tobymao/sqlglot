@@ -648,7 +648,11 @@ class TypeAnnotator:
                 and dtype.is_type(exp.DType.DECIMAL)
                 and not dtype.meta_get("declared_decimal")
                 and any(
-                    arg.type and arg.type.meta_get("declared_decimal")
+                    arg.type
+                    and (
+                        arg.type.meta_get("declared_decimal")
+                        or (arg.is_type(exp.DType.DECIMAL) and isinstance(arg.unnest(), exp.Cast))
+                    )
                     for arg in expr.iter_expressions()
                 )
             ):

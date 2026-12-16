@@ -389,7 +389,7 @@ class SQLiteGenerator(generator.Generator):
     def _ensure_fractional_division(self, expression: exp.Div) -> None:
         left, right = expression.left, expression.right
         value = left.unnest()
-        dtype = left.type or value.type
+        dtype = value.left.type if isinstance(value, exp.Div) else left.type or value.type
         # A computed expression can inherit a narrow literal's type despite a BIGINT operand.
         if not dtype or not (dtype.is_integral_decimal or dtype.is_type(exp.DType.BIGINT)):
             return super()._ensure_fractional_division(expression)
@@ -402,7 +402,11 @@ class SQLiteGenerator(generator.Generator):
                 or self.dialect.integer_type_for_value(integer) == exp.DType.DOUBLE
             ):
                 return super()._ensure_fractional_division(expression)
-        elif isinstance(value, exp.Cast) and dtype.is_integral_decimal:
+
+        if expression.find(exp.Anonymous, exp.Placeholder, *exp.NONDETERMINISTIC_FUNCTIONS):
+            return super()._ensure_fractional_division(expression)
+
+        if isinstance(value, exp.Cast) and dtype.is_integral_decimal:
             # SQLite emits DECIMAL casts as REAL, losing precision even for division by ±1.
             integer = exp.integer_literal_value(value.this)
             if (
@@ -411,8 +415,6 @@ class SQLiteGenerator(generator.Generator):
             ):
                 value.set("to", exp.DataType(this=exp.DType.BIGINT))
 
-        if expression.find(exp.Anonymous, *exp.NONDETERMINISTIC_FUNCTIONS):
-            return super()._ensure_fractional_division(expression)
         if self._preserve_unit_division(expression):
             return
 

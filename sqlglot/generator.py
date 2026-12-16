@@ -4898,7 +4898,6 @@ class Generator:
             divisor.replace(exp.Nullif(this=divisor.copy(), expression=exp.Literal.number(0)))
 
     def _preserve_unit_division(self, expression: exp.Div) -> bool:
-        # Division by ±1 is exact without widening the numerator to DOUBLE.
         left = expression.left
         dtype = left.type or left.unnest().type
         if (
@@ -4907,7 +4906,10 @@ class Generator:
             and dtype.is_type(exp.DType.DECIMAL, exp.DType.BIGINT)
             and exp.integer_literal_value(expression.right) in (1, -1)
         ):
-            if isinstance(left, exp.Binary):
+            # BIGINT_MIN / -1 overflows, and an enclosing division needs a fractional type.
+            if dtype.is_type(exp.DType.BIGINT) and not self.DECIMAL_USES_DYNAMIC_STORAGE:
+                left.replace(exp.cast(left, "DECIMAL(38, 18)"))
+            elif isinstance(left, exp.Binary):
                 left.replace(exp.paren(left))
             return True
         return False
@@ -4922,6 +4924,12 @@ class Generator:
             if not arg.is_type(*exp.DataType.REAL_TYPES):
                 continue
             value = arg.unnest()
+            if isinstance(value, exp.Div):
+                # SQLite can return an integer at any level of a nested division.
+                if self.DECIMAL_USES_DYNAMIC_STORAGE:
+                    continue
+                if value.left.is_type(exp.DType.BIGINT):
+                    return
             if (
                 not arg.is_type(exp.DType.DECIMAL)
                 or isinstance(value, exp.Cast)

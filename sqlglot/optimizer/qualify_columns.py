@@ -595,7 +595,7 @@ def _expand_alias_refs(
     if parent_scope and on_right_sub_tree:
         if cte := parent_scope.expression.parent:
             with_ = cte.find_ancestor(exp.With)
-            if with_ and with_.recursive:
+            if with_ and with_.recursive and isinstance(cte.this, exp.Selectable):
                 for recursive_cte_column in cte.args["alias"].columns or cte.this.selects:
                     alias_to_expression.pop(recursive_cte_column.output_name, None)
 

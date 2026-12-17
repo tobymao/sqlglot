@@ -9,9 +9,7 @@ setup(
             "duckdb>=0.6",
             # mypy 2.4+ is the build dep for sqlglotc and only ships
             # for py3.10+; on py3.9 just use upstream mypy for type checking.
-            # Pinned, as sqlglotc's build is: mypy 2.5 can't infer the lambdas of a dict that
-            # mixes their arities, e.g. TRANSFORMS.
-            "mypy == 2.4.1; python_version >= '3.10'",
+            "mypy >= 2.4.0; python_version >= '3.10'",
             "mypy; python_version < '3.10'",
             "setuptools_scm >= 10.2",
             "pandas",

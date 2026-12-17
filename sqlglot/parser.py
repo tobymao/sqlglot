@@ -1404,7 +1404,9 @@ class Parser:
         "WHERE": lambda self, query: query.where(self._parse_where(), copy=False),
     }
 
-    PROPERTY_PARSERS: t.ClassVar[dict[str, t.Callable]] = {
+    # Any, not Callable: mypyc 2.5 compiles each lambda of a dict of Callables with the
+    # signature mypy infers for all of them, which drops `**kwargs` from those that take it.
+    PROPERTY_PARSERS: t.ClassVar[dict[str, t.Any]] = {
         "ALLOWED_VALUES": lambda self: self.expression(
             exp.AllowedValuesProperty(expressions=self._parse_csv(self._parse_primary))
         ),

@@ -144,10 +144,6 @@ class Greatest(Expression, Func):
     is_var_len_args = True
 
 
-class IsNotNull(Expression, Func):
-    _sql_names = ["ISNOTNULL"]
-
-
 class Least(Expression, Func):
     arg_types = {"this": True, "expressions": False, "ignore_nulls": True}
     is_var_len_args = True

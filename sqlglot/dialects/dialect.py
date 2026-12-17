@@ -2472,11 +2472,12 @@ def is_parse_json(expression: exp.Expr) -> bool:
     )
 
 
-def isnull_to_is_null(args: BuilderArgs) -> exp.Expr:
+def isnull_to_is_null(args: BuilderArgs, negate: bool = False) -> exp.Expr:
     this = seq_get(args, 0)
     if isinstance(this, (exp.Predicate, exp.Connector, exp.Not)):
         this = exp.Paren(this=this)
-    return exp.Paren(this=exp.Is(this=this, expression=exp.null()))
+    is_null = exp.Is(this=this, expression=exp.null())
+    return exp.Paren(this=exp.Not(this=is_null) if negate else is_null)
 
 
 def generatedasidentitycolumnconstraint_sql(

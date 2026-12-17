@@ -346,7 +346,6 @@ class ClickHouseGenerator(generator.Generator):
         exp.Final: lambda self, e: f"{self.sql(e, 'this')} FINAL",
         exp.IsInf: rename_func("isInfinite"),
         exp.IsNan: rename_func("isNaN"),
-        exp.IsNotNull: rename_func("isNotNull"),
         exp.JarowinklerSimilarity: jarowinkler_similarity("jaroWinklerSimilarity"),
         exp.JSONCast: _json_cast_sql,
         exp.JSONExtract: json_extract_segments("JSONExtractRaw", quoted_index=False),

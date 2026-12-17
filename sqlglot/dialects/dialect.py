@@ -1909,6 +1909,15 @@ def months_between_sql(self: Generator, expression: exp.MonthsBetween) -> str:
     date1 = expression.this
     date2 = expression.expression
 
+    if expression.args.get("honors_string_offsets"):
+        # Strings keep their UTC offset and are converted to the session time zone
+        date1, date2 = (
+            exp.cast(arg, exp.DType.TIMESTAMPTZ)
+            if arg.is_string or self._with_inferred_type(arg).is_type(*exp.DataType.TEXT_TYPES)
+            else arg
+            for arg in (date1, date2)
+        )
+
     date1_cast = exp.cast(date1, exp.DType.DATE)
     date2_cast = exp.cast(date2, exp.DType.DATE)
 

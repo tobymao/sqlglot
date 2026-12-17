@@ -111,6 +111,23 @@ def _datetime_operand(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
     return exp.cast(expression, exp.DType.DATETIME, dialect=dialect)
 
 
+def _week_start_unit(unit: exp.Expr) -> exp.Expr:
+    # A bare WEEK unit starts on Monday, but BigQuery's bare WEEK starts on Sunday
+    if isinstance(unit, (exp.Var, exp.Literal)) and unit.name.upper() == "WEEK":
+        return exp.WeekStart(this=exp.var("MONDAY"))
+    return unit
+
+
+def _trunc_sql(self: BigQueryGenerator, expression: exp.TimestampTrunc | exp.DatetimeTrunc) -> str:
+    unit = expression.unit
+    return self.func(
+        expression.sql_name(),
+        expression.this,
+        _week_start_unit(unit) if unit else None,
+        expression.args.get("zone"),
+    )
+
+
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
     if not expression.find_ancestor(exp.From, exp.Join):
         return self.values_sql(expression)
@@ -558,6 +575,7 @@ class BigQueryGenerator(generator.Generator):
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
         exp.DatetimeSub: date_add_interval_sql("DATETIME", "SUB"),
+        exp.DatetimeTrunc: _trunc_sql,
         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
         exp.Day: _extract_part("DAY"),
         exp.DayOfMonth: _extract_part("DAY"),
@@ -660,6 +678,7 @@ class BigQueryGenerator(generator.Generator):
             "TIMESTAMP_DIFF", e.this, e.expression, e.unit
         ),
         exp.TimestampSub: date_add_interval_sql("TIMESTAMP", "SUB"),
+        exp.TimestampTrunc: _trunc_sql,
         exp.TimeStrToTime: timestrtotime_sql,
         exp.Transaction: lambda *_: "BEGIN TRANSACTION",
         exp.TsOrDsAdd: _ts_or_ds_add_sql,
@@ -958,7 +977,7 @@ class BigQueryGenerator(generator.Generator):
 
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
         self._warn_unsupported_arg(expression, "century_from_zero")
-        unit = expression.unit
+        unit = _week_start_unit(expression.unit)
         if unit.is_string and unit.name.upper() in ("WEEK_OF_MONTH", "WEEK_OF_YEAR"):
             self.unsupported(f"Unexpected interval unit: {unit.name}")
         unit_sql = unit.name if unit.is_string else self.sql(unit)

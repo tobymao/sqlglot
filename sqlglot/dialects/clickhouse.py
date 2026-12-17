@@ -79,7 +79,13 @@ class ClickHouse(Dialect):
         exp.Union: None,
     }
 
-    def generate_values_aliases(self, expression: exp.Values) -> list[exp.Identifier]:
+    def generate_values_aliases(
+        self, expression: exp.Values, alias: exp.TableAlias | None = None
+    ) -> list[exp.Identifier]:
+        alias = alias or expression.args.get("alias")
+        if alias and alias.columns:
+            return []
+
         # Clickhouse allows VALUES to have an embedded structure e.g:
         # VALUES('person String, place String', ('Noah', 'Paris'), ...)
         # In this case, we don't want to qualify the columns

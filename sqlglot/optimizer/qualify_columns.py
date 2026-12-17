@@ -229,7 +229,7 @@ def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
         if isinstance(derived_table.parent, exp.With) and derived_table.parent.recursive:
             continue
         table_alias = derived_table.args.get("alias")
-        if table_alias:
+        if table_alias and not isinstance(derived_table.this.unnest(), (exp.Pivot, exp.Values)):
             table_alias.set("columns", None)
 
 
@@ -595,7 +595,7 @@ def _expand_alias_refs(
     if parent_scope and on_right_sub_tree:
         if cte := parent_scope.expression.parent:
             with_ = cte.find_ancestor(exp.With)
-            if with_ and with_.recursive:
+            if with_ and with_.recursive and isinstance(cte.this, exp.Selectable):
                 for recursive_cte_column in cte.args["alias"].columns or cte.this.selects:
                     alias_to_expression.pop(recursive_cte_column.output_name, None)
 
@@ -658,11 +658,10 @@ def _expand_alias_refs(
 def _expand_group_by(scope: Scope, dialect: Dialect) -> None:
     expression = scope.expression
     group = expression.args.get("group")
-    if not group or not dialect.GROUP_BY_POSITIONS:
+    if not group or not dialect.GROUP_BY_POSITIONS or not isinstance(expression, exp.Selectable):
         return
 
-    if isinstance(expression, exp.Selectable):
-        _expand_nested_positions(scope, expression, group, dialect)
+    _expand_nested_positions(scope, expression, group, dialect)
     group.set("expressions", _expand_positional_references(scope, group.expressions, dialect))
     expression.set("group", group)
 
@@ -825,7 +824,11 @@ def _expand_positional_references(
 
     for node in expressions:
         if node.is_int and isinstance(node, exp.Literal):
-            select = _select_by_pos(expression, node)
+            select = _select_by_pos(scope, expression, node)
+            if not isinstance(select, exp.Alias):
+                # Unaliased pivot input projections keep their implicit names, so keep the position
+                new_nodes.append(node)
+                continue
 
             if alias_names is not None:
                 new_nodes.append(
@@ -867,13 +870,13 @@ def _expand_positional_references(
     return new_nodes
 
 
-def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
+def _select_by_pos(scope: Scope, expression: exp.Selectable, node: exp.Literal) -> exp.Expr:
     try:
         select = expression.selects[int(node.this) - 1]
     except IndexError:
         raise OptimizeError(f"Unknown output column: {node.name}")
 
-    if not isinstance(select, exp.Alias):
+    if not isinstance(select, exp.Alias) and (select.is_star or not scope.is_pivot_input):
         raise OptimizeError(f"Cannot resolve positional reference {node.name} to {select.sql()}")
 
     return select
@@ -1377,6 +1380,16 @@ def _expand_struct_stars(expression: exp.Dot, dialect: Dialect) -> list[exp.Alia
     return new_selections
 
 
+def _in_statement_pivot(scope: Scope) -> bool:
+    # Follow scopes rather than AST parents: pivot IN queries are independent roots.
+    parent = scope.parent
+    while parent:
+        if isinstance(parent.expression, exp.Pivot):
+            return True
+        parent = parent.parent
+    return False
+
+
 def _expand_stars(
     scope: Scope,
     resolver: Resolver,
@@ -1507,6 +1520,39 @@ def _expand_stars(
                     break
 
             columns = source_resolver.get_source_columns(source_table, only_visible=True)
+            if scope.parent and _in_statement_pivot(scope):
+                # Aliases can rename just a prefix. An incomplete star changes implicit
+                # grouping keys, and outer aliases cannot be pushed into an unresolved star.
+                relation = source.expression if isinstance(source, Scope) else source
+                if isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Unnest):
+                    relation = relation.this
+
+                if isinstance(relation, (exp.Table, exp.Lateral)) and isinstance(
+                    relation.this, exp.GenerateSeries
+                ):
+                    # Both range and generate_series return one column plus optional ordinality.
+                    incomplete = len(columns) != (2 if relation.args.get("ordinality") else 1)
+                elif relation.args.get("ordinality"):
+                    incomplete = True
+                elif isinstance(relation, exp.Table):
+                    table_alias = relation.args.get("alias")
+                    incomplete = bool(
+                        table_alias
+                        and table_alias.columns
+                        and not source_resolver.schema.column_names(relation, only_visible=True)
+                    )
+                elif isinstance(relation, exp.Lateral):
+                    incomplete = isinstance(relation.this, exp.Func)
+                else:
+                    incomplete = (
+                        isinstance(relation, exp.Unnest) and relation.args.get("offset") is True
+                    )
+
+                if scope.outer_columns and (incomplete or not columns or "*" in columns):
+                    raise OptimizeError("Cannot expand a pivot input star from outer aliases alone")
+                if incomplete:
+                    return
+
             columns = columns or scope.outer_columns
 
             if pseudocolumns and dialect.EXCLUDES_PSEUDOCOLUMNS_FROM_STAR:
@@ -1718,6 +1764,12 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
     if not isinstance(expression, exp.Selectable):
         return
 
+    # UNPIVOT can expose implicit projection names as values, so don't alias them as _col_N.
+    # Best effort: qualifying columns inside an unaliased projection still changes its name.
+    pivot_input = scope.is_pivot_input
+    if pivot_input and not scope.outer_columns:
+        return
+
     new_selections = []
 
     for i, (selection, aliased_column) in enumerate(
@@ -1725,6 +1777,10 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr, dialect: Dialect) -> 
     ):
         if selection is None or isinstance(selection, exp.QueryTransform):
             break
+
+        if pivot_input and not aliased_column:
+            new_selections.append(selection)
+            continue
 
         if isinstance(selection, exp.Subquery):
             if not selection.output_name:

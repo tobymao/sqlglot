@@ -396,6 +396,10 @@ def to_node(
                 table, col_source = next(iter(named_sources.items()))
                 c.set("table", exp.to_identifier(table))
 
+        # Statement pivot outputs don't map to a static list of projections.
+        if isinstance(col_source, Scope) and isinstance(col_source.expression, exp.Pivot):
+            col_source = None
+
         if isinstance(col_source, Scope):
             reference_node_name = None
             if col_source.scope_type == ScopeType.DERIVED_TABLE and table not in source_names:
@@ -452,6 +456,8 @@ def to_node(
                     # A pivoted CTE reference maps to the raw table in `scope.sources`,
                     # so recover the CTE's scope to keep tracing through it
                     col_source = scope.cte_sources.get(col_source.name, col_source)
+                if isinstance(col_source, Scope) and isinstance(col_source.expression, exp.Pivot):
+                    col_source = None
                 if isinstance(col_source, Scope):
                     to_node(
                         downstream_column.name,

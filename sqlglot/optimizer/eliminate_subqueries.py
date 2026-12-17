@@ -56,6 +56,10 @@ def eliminate_subqueries(expression: E) -> E:
 
     # All table names are taken
     for scope in root.traverse():
+        # Hoisting across a statement pivot can lose positional aliases or correlated inputs.
+        if isinstance(scope.expression, exp.Pivot):
+            return expression
+
         taken.update(
             {
                 source.name: source

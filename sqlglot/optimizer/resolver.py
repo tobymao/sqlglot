@@ -76,7 +76,10 @@ class Resolver:
             not table_name
             and source_columns is None
             and column_name not in self.all_columns
-            and column.find_ancestor(exp.Select) is self.scope.expression
+            and (
+                isinstance(self.scope.expression, exp.Pivot)
+                or column.find_ancestor(exp.Select) is self.scope.expression
+            )
             and not (
                 self.dialect.TABLES_REFERENCEABLE_AS_COLUMNS
                 and column_name in self.scope.selected_sources
@@ -93,6 +96,17 @@ class Resolver:
                     else self._get_all_source_columns()
                 )
                 table_name = self._get_unknown_tvf_table(source_columns)
+                if (
+                    not table_name
+                    and len(source_columns) == 1
+                    and (isinstance(self.scope.expression, exp.Pivot) or self.scope.is_pivot_input)
+                    and self.has_unknown_sources
+                    and not self.scope.can_be_correlated
+                ):
+                    # Without a schema, an uncorrelated pivot can bind columns to its lone table.
+                    name = next(iter(source_columns))
+                    if isinstance(self.scope.sources.get(name), exp.Table):
+                        table_name = name
 
         if not table_name:
             return None
@@ -229,6 +243,8 @@ class Resolver:
                 source_expr := source.expression, (exp.Values, exp.Unnest, exp.Lateral)
             ):
                 columns = source_expr.named_selects
+                if isinstance(source_expr, exp.Values) and source.is_derived_table:
+                    columns = source.outer_columns or columns
 
                 # in bigquery, unnest structs are automatically scoped as tables, so you can directly select
                 # a struct field in a query. This handles the case where the unnest is statically defined.
@@ -268,6 +284,10 @@ class Resolver:
                     columns = source_expr.this.named_selects
             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
                 columns = self.get_source_columns_from_set_op(source.expression)
+            elif isinstance(source.expression, exp.Pivot):
+                # Outputs can depend on data, and aliases may rename only a prefix.
+                self._get_source_columns_cache[cache_key] = []
+                return self._get_source_columns_cache[cache_key]
             else:
                 selectable = source.expression.assert_is(exp.Selectable)
                 select = seq_get(selectable.selects, 0)

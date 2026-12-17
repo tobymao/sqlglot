@@ -219,6 +219,41 @@ class TestLineage(unittest.TestCase):
         self.assertEqual(downstream.source_name, "")
         self.assertEqual(downstream.reference_node_name, "")
 
+    def test_statement_unpivot_cte(self) -> None:
+        node = lineage(
+            "v",
+            "WITH p AS (UNPIVOT x ON a INTO NAME k VALUE v) SELECT p.v FROM p",
+            schema={"x": {"a": "INT"}},
+            dialect="duckdb",
+        )
+        (leaf,) = node.downstream
+        self.assertEqual(leaf.name, "p.v")
+        self.assertIsInstance(leaf.expression, sqlglot.exp.Placeholder)
+
+    def test_pivot_over_statement_unpivot(self) -> None:
+        node = lineage(
+            "a",
+            "SELECT p.a FROM (UNPIVOT (SELECT 1 AS a) ON a INTO NAME k VALUE v) AS t "
+            "PIVOT (SUM(v) FOR k IN ('a' AS a)) AS p",
+            schema={},
+            dialect="duckdb",
+        )
+        (leaf,) = node.downstream
+        self.assertEqual(leaf.name, "t.v")
+        self.assertIsInstance(leaf.expression, sqlglot.exp.Placeholder)
+
+    def test_statement_unpivot_in_recursive_with(self) -> None:
+        node = lineage(
+            "v",
+            "WITH RECURSIVE p AS (UNPIVOT (SELECT 1 AS a UNION ALL SELECT 2 AS a) "
+            "ON a INTO NAME k VALUE v) SELECT p.v FROM p",
+            schema={},
+            dialect="duckdb",
+        )
+        (leaf,) = node.downstream
+        self.assertEqual(leaf.name, "p.v")
+        self.assertIsInstance(leaf.expression, sqlglot.exp.Placeholder)
+
     def test_lineage_values(self) -> None:
         node = lineage(
             "a",

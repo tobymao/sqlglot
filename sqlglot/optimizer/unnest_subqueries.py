@@ -40,11 +40,9 @@ def unnest_subqueries(expression: E) -> E:
 
     for scope in scopes:
         select = scope.expression
-        parent = select.parent_select
-        if not parent:
-            continue
-
-        if isinstance(select.find_ancestor(exp.Anonymous, exp.Select), exp.Anonymous):
+        # A join in an outer SELECT cannot supply a subquery inside a pivot input.
+        parent = select.find_ancestor(exp.Anonymous, exp.Pivot, exp.Select)
+        if not isinstance(parent, exp.Select):
             continue
 
         if _is_post_aggregation(select, parent):
@@ -71,7 +69,7 @@ def unnest_subqueries(expression: E) -> E:
             # a correlated set operation branch can't be hoisted out on its own
             if scope.scope_type != ScopeType.SET_OPERATION:
                 decorrelate(select, parent, scope.external_columns, next_alias_name)
-        elif scope.scope_type == ScopeType.SUBQUERY:
+        elif scope.scope_type == ScopeType.SUBQUERY and isinstance(select, exp.Selectable):
             unnest(select, parent, next_alias_name)
 
     return expression

@@ -74,6 +74,10 @@ def qualify_tables(
             if isinstance(node, exp.Table) and node.name not in cte_names:
                 _qualify(node)
 
+    def _set_values_aliases(values: exp.Values, alias: exp.TableAlias) -> None:
+        for identifier in dialect.generate_values_aliases(values, alias):
+            alias.append("columns", normalize_identifiers(identifier, dialect=dialect))
+
     def _set_alias(
         expression: exp.Expr,
         canonical_aliases: dict[str, str],
@@ -145,6 +149,8 @@ def qualify_tables(
 
         for derived_table in scope.derived_tables:
             _set_alias(derived_table, canonical_aliases, scope=scope)
+            if isinstance(values := derived_table.unnest(), exp.Values):
+                _set_values_aliases(values, derived_table.args["alias"])
             if pivot := seq_get(derived_table.args.get("pivots") or [], -1):
                 _set_alias(pivot, canonical_aliases)
 
@@ -155,6 +161,10 @@ def qualify_tables(
             # propagated to inner scopes. Deferring to the parent scope when it contains the same source
             # ensures each source is processed once, in the outermost scope that contains it
             if parent and parent.sources.get(name) is source:
+                continue
+
+            # Aliasing an unnamed function or VALUES can change the pivot's input columns.
+            if not name and isinstance(scope.expression, exp.Pivot):
                 continue
 
             if isinstance(source, exp.Table):
@@ -210,12 +220,12 @@ def qualify_tables(
 
                 table_alias = udtf.args["alias"]
 
-                if isinstance(udtf, exp.Values) and not table_alias.columns:
-                    column_aliases = [
-                        normalize_identifiers(i, dialect=dialect)
-                        for i in dialect.generate_values_aliases(udtf)
-                    ]
-                    table_alias.set("columns", column_aliases)
+                if isinstance(udtf, exp.Values):
+                    _set_values_aliases(udtf, table_alias)
+                elif isinstance(udtf, exp.Lateral) and isinstance(
+                    values := udtf.this.unnest(), exp.Values
+                ):
+                    _set_values_aliases(values, table_alias)
                 elif (
                     isinstance(udtf, exp.TableFromRows)
                     or (isinstance(udtf, exp.Lateral) and isinstance(udtf.this, exp.UDTF))

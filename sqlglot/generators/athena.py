@@ -116,6 +116,7 @@ class _HiveGenerator(HiveGenerator):
 
 class AthenaTrinoGenerator(TrinoGenerator):
     SUPPORTS_EXECUTE_IMMEDIATE = False
+    SUPPORTS_CORRESPONDING = False
     RESERVED_KEYWORDS = PrestoGenerator.RESERVED_KEYWORDS | {"current_schema"}
     PROPERTIES_LOCATION = {
         **TrinoGenerator.PROPERTIES_LOCATION,

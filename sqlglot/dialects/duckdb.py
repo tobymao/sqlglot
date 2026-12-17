@@ -94,9 +94,11 @@ class DuckDB(Dialect):
         "%f_nine": "%n",
     }
 
-    def generate_values_aliases(self, expression: exp.Values) -> list[exp.Identifier]:
+    def generate_values_aliases(
+        self, expression: exp.Values, alias: exp.TableAlias | None = None
+    ) -> list[exp.Identifier]:
         width = len(expression.expressions[0].expressions)
-        alias = expression.args.get("alias")
+        alias = alias or expression.args.get("alias")
         columns = alias.columns if alias else []
         if len(columns) >= width:
             return []

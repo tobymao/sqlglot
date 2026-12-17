@@ -243,6 +243,8 @@ class Resolver:
                 source_expr := source.expression, (exp.Values, exp.Unnest, exp.Lateral)
             ):
                 columns = source_expr.named_selects
+                if isinstance(source_expr, exp.Values) and source.is_derived_table:
+                    columns = source.outer_columns or columns
 
                 # in bigquery, unnest structs are automatically scoped as tables, so you can directly select
                 # a struct field in a query. This handles the case where the unnest is statically defined.

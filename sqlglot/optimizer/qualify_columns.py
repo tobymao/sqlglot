@@ -229,7 +229,7 @@ def _pop_table_column_aliases(derived_tables: Iterable[exp.Expr]) -> None:
         if isinstance(derived_table.parent, exp.With) and derived_table.parent.recursive:
             continue
         table_alias = derived_table.args.get("alias")
-        if table_alias and not isinstance(derived_table.this.unnest(), exp.Pivot):
+        if table_alias and not isinstance(derived_table.this.unnest(), (exp.Pivot, exp.Values)):
             table_alias.set("columns", None)
 
 
@@ -1380,6 +1380,16 @@ def _expand_struct_stars(expression: exp.Dot, dialect: Dialect) -> list[exp.Alia
     return new_selections
 
 
+def _in_statement_pivot(scope: Scope) -> bool:
+    # Follow scopes rather than AST parents: pivot IN queries are independent roots.
+    parent = scope.parent
+    while parent:
+        if isinstance(parent.expression, exp.Pivot):
+            return True
+        parent = parent.parent
+    return False
+
+
 def _expand_stars(
     scope: Scope,
     resolver: Resolver,
@@ -1510,6 +1520,34 @@ def _expand_stars(
                     break
 
             columns = source_resolver.get_source_columns(source_table, only_visible=True)
+            if scope.parent and _in_statement_pivot(scope):
+                # Aliases can rename just a prefix. An incomplete star changes implicit
+                # grouping keys, and outer aliases cannot be pushed into an unresolved star.
+                relation = source.expression if isinstance(source, Scope) else source
+                if relation.args.get("ordinality"):
+                    incomplete = (
+                        not isinstance(relation.this, exp.GenerateSeries) or len(columns) != 2
+                    )
+                elif isinstance(relation, exp.Table):
+                    table_alias = relation.args.get("alias")
+                    incomplete = bool(
+                        table_alias
+                        and table_alias.columns
+                        and not isinstance(relation.this, exp.Func)
+                        and not source_resolver.schema.column_names(relation, only_visible=True)
+                    )
+                else:
+                    if isinstance(relation, exp.Lateral):
+                        relation = relation.this
+                    incomplete = (
+                        isinstance(relation, exp.Unnest) and relation.args.get("offset") is True
+                    )
+
+                if scope.outer_columns and (incomplete or not columns or "*" in columns):
+                    raise OptimizeError("Cannot expand a pivot input star from outer aliases alone")
+                if incomplete:
+                    return
+
             columns = columns or scope.outer_columns
 
             if pseudocolumns and dialect.EXCLUDES_PSEUDOCOLUMNS_FROM_STAR:

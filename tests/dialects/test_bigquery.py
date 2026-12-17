@@ -4565,6 +4565,21 @@ OPTIONS (
                 "snowflake": UnsupportedError,
             },
         )
+        # Other dialects' weeks start on Monday, unlike BigQuery's bare WEEK
+        self.validate_all(
+            "SELECT DATE_TRUNC(CAST(x AS DATE), WEEK(MONDAY))",
+            read={
+                "duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))",
+                "trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))",
+            },
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(CAST(x AS DATETIME), WEEK(MONDAY))",
+            read={
+                "duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))",
+                "trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))",
+            },
+        )
         self.validate_all(
             "SELECT TIMESTAMP_TRUNC(TIMESTAMP '2008-11-10 14:30:00', WEEK)",
             write={

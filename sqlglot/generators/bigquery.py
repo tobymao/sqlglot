@@ -119,10 +119,11 @@ def _week_start_unit(unit: exp.Expr) -> exp.Expr:
 
 
 def _trunc_sql(self: BigQueryGenerator, expression: exp.TimestampTrunc | exp.DatetimeTrunc) -> str:
+    unit = expression.unit
     return self.func(
         expression.sql_name(),
         expression.this,
-        _week_start_unit(expression.args["unit"]),
+        _week_start_unit(unit) if unit else None,
         expression.args.get("zone"),
     )
 

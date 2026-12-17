@@ -3059,6 +3059,13 @@ FROM OPENJSON(@json) WITH (
             },
         )
         self.validate_all(
+            "SELECT DATETRUNC(ww, x)",
+            write={
+                "bigquery": "SELECT TIMESTAMP_TRUNC(x, WEEK)",
+                "tsql": "SELECT DATETRUNC(WEEK, x)",
+            },
+        )
+        self.validate_all(
             "SELECT DATETRUNC(ISO_WEEK, CAST('2024-05-15' AS DATE))",
             read={
                 "bigquery": "SELECT DATE_TRUNC(CAST('2024-05-15' AS DATE), WEEK(MONDAY))",

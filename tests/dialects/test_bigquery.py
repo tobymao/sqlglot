@@ -4574,6 +4574,13 @@ OPTIONS (
             read={"duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))"},
         )
         self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(x, WEEK(MONDAY), 'America/New_York')",
+            read={"snowflake": "SELECT TIMESTAMP_TRUNC(x, WEEK, 'America/New_York')"},
+        )
+        self.assertEqual(
+            exp.TimestampTrunc(this=exp.column("x")).sql("bigquery"), "TIMESTAMP_TRUNC(x)"
+        )
+        self.validate_all(
             "SELECT DATETIME_TRUNC(x, WEEK(MONDAY))",
             read={"": "SELECT DATETIME_TRUNC(x, WEEK)"},
         )

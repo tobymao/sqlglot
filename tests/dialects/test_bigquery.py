@@ -4568,10 +4568,7 @@ OPTIONS (
         # Other dialects' weeks start on Monday, unlike BigQuery's bare WEEK
         self.validate_all(
             "SELECT DATE_TRUNC(CAST(x AS DATE), WEEK(MONDAY))",
-            read={
-                "duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))",
-                "trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))",
-            },
+            read={"trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))"},
         )
         self.validate_all(
             "SELECT TIMESTAMP_TRUNC(CAST(x AS DATETIME), WEEK(MONDAY))",
@@ -4579,6 +4576,10 @@ OPTIONS (
                 "duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))",
                 "trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))",
             },
+        )
+        self.validate_all(
+            "SELECT DATETIME_TRUNC(x, WEEK(MONDAY))",
+            read={"": "SELECT DATETIME_TRUNC(x, WEEK)"},
         )
         self.validate_all(
             "SELECT TIMESTAMP_TRUNC(TIMESTAMP '2008-11-10 14:30:00', WEEK)",

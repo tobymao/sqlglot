@@ -118,6 +118,15 @@ def _week_start_unit(unit: exp.Expr) -> exp.Expr:
     return unit
 
 
+def _trunc_sql(self: BigQueryGenerator, expression: exp.TimestampTrunc | exp.DatetimeTrunc) -> str:
+    return self.func(
+        expression.sql_name(),
+        expression.this,
+        _week_start_unit(expression.args["unit"]),
+        expression.args.get("zone"),
+    )
+
+
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
     if not expression.find_ancestor(exp.From, exp.Join):
         return self.values_sql(expression)
@@ -565,6 +574,7 @@ class BigQueryGenerator(generator.Generator):
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
         exp.DatetimeSub: date_add_interval_sql("DATETIME", "SUB"),
+        exp.DatetimeTrunc: _trunc_sql,
         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
         exp.Day: _extract_part("DAY"),
         exp.DayOfMonth: _extract_part("DAY"),
@@ -667,6 +677,7 @@ class BigQueryGenerator(generator.Generator):
             "TIMESTAMP_DIFF", e.this, e.expression, e.unit
         ),
         exp.TimestampSub: date_add_interval_sql("TIMESTAMP", "SUB"),
+        exp.TimestampTrunc: _trunc_sql,
         exp.TimeStrToTime: timestrtotime_sql,
         exp.Transaction: lambda *_: "BEGIN TRANSACTION",
         exp.TsOrDsAdd: _ts_or_ds_add_sql,
@@ -970,14 +981,6 @@ class BigQueryGenerator(generator.Generator):
             self.unsupported(f"Unexpected interval unit: {unit.name}")
         unit_sql = unit.name if unit.is_string else self.sql(unit)
         return self.func("DATE_TRUNC", expression.this, unit_sql, expression.args.get("zone"))
-
-    def timestamptrunc_sql(self, expression: exp.TimestampTrunc) -> str:
-        return self.func(
-            "TIMESTAMP_TRUNC",
-            expression.this,
-            _week_start_unit(expression.args["unit"]),
-            expression.args.get("zone"),
-        )
 
     def mod_sql(self, expression: exp.Mod) -> str:
         self.nullif_zero_divisor(expression)

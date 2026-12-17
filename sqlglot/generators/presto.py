@@ -527,7 +527,7 @@ class PrestoGenerator(generator.Generator):
         zone = expression.args.get("zone")
         if expression.args.get("with_tz") and zone:
             this = expression.this
-            if this.is_string:
+            if this.is_string or this.is_type(*exp.DataType.TEXT_TYPES, exp.DType.DATE):
                 this = exp.cast(this, exp.DType.TIMESTAMP)
             return self.func("WITH_TIMEZONE", this, zone)
         return no_timestamp_sql(self, expression)

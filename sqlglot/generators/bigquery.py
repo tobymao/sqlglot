@@ -1062,15 +1062,18 @@ class BigQueryGenerator(generator.Generator):
         # BigQuery allows CAST(.. AS {STRING|TIMESTAMP} [FORMAT <fmt> [AT TIME ZONE <tz>]]).
         # Only the TIMESTAMP one should use the below conversion, when AT TIME ZONE is included.
         if not isinstance(parent, exp.Cast) or not parent.to.is_type("text"):
-            this = expression.this
-            if expression.args.get("session_zone") and not isinstance(this, exp.Timestamp):
-                # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
-                # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
-                this = exp.cast(this, exp.DType.TIMESTAMPTZ)
-
-            return self.func("TIMESTAMP", self.func("DATETIME", this, expression.args.get("zone")))
+            return self.func("TIMESTAMP", self._datetime_at_zone_sql(expression))
 
         return super().attimezone_sql(expression)
+
+    def _datetime_at_zone_sql(self, expression: exp.AtTimeZone) -> str:
+        this = expression.this
+        if expression.args.get("session_zone") and not isinstance(this, exp.Timestamp):
+            # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
+            # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
+            this = exp.cast(this, exp.DType.TIMESTAMPTZ)
+
+        return self.func("DATETIME", this, expression.args.get("zone"))
 
     def trycast_sql(self, expression: exp.TryCast) -> str:
         return self.cast_sql(expression, safe_prefix="SAFE_")
@@ -1140,6 +1143,14 @@ class BigQueryGenerator(generator.Generator):
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         this = expression.this
+
+        # The wall clock of <ts> AT TIME ZONE <zone> is DATETIME(<ts>, <zone>)
+        if (
+            isinstance(this, exp.AtTimeZone)
+            and expression.to.this in ZONELESS_TYPES
+            and not expression.args.get("format")
+        ):
+            return self._datetime_at_zone_sql(this)
 
         # This ensures that inline type-annotated ARRAY literals like ARRAY<INT64>[1, 2, 3]
         # are roundtripped unaffected. The inner check excludes ARRAY(SELECT ...) expressions,

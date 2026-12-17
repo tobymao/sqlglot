@@ -4002,7 +4002,8 @@ class Generator:
         this = self.extract_date_part(expression.this)
         units = self.dialect.NATIVE_EXTRACT_UNITS
         if units and (
-            isinstance(this, (exp.Identifier, exp.RawString, exp.UnicodeString)) or this.is_string
+            isinstance(this, (exp.Identifier, exp.National, exp.RawString, exp.UnicodeString))
+            or this.is_string
         ):
             unit = this.name.upper()
             if unit in units:

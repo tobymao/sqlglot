@@ -45,7 +45,7 @@ class ClickHouse(Dialect):
         )
         for alias in (unit, f"{unit}S", f"SQL_TSI_{unit}", *aliases)
     } | {
-        # EXTRACT-only fields added in ClickHouse 26.4.
+        # See parseExtractOnlyUnit in ClickHouse's src/Parsers/ExpressionListParsers.cpp.
         "EPOCH",
         "DOW",
         "DOY",
@@ -54,6 +54,8 @@ class ClickHouse(Dialect):
         "CENTURY",
         "DECADE",
         "MILLENNIUM",
+        "TIMEZONE_HOUR",
+        "TIMEZONE_MINUTE",
     }
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.DOUBLE),

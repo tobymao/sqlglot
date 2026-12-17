@@ -14,7 +14,18 @@ class TestClickhouse(Validator):
     dialect = "clickhouse"
 
     def test_extract_quoted_date_parts(self):
-        units = ("epoch", "dow", "doy", "isodow", "isoyear", "century", "decade", "millennium")
+        units = (
+            "epoch",
+            "dow",
+            "doy",
+            "isodow",
+            "isoyear",
+            "century",
+            "decade",
+            "millennium",
+            "timezone_hour",
+            "timezone_minute",
+        )
         for unit in units:
             with self.subTest(unit=unit):
                 expression = parse_one(f'EXTRACT("{unit}" FROM ts)', read="postgres")

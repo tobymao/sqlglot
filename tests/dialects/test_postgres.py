@@ -2780,6 +2780,19 @@ CROSS JOIN JSON_ARRAY_ELEMENTS(CAST(JSON_EXTRACT_PATH(tbox, 'boxes') AS JSON)) A
                 write={"spark": "SELECT EXTRACT('dec' FROM CAST('2021-01-03' AS DATE))"},
             )
 
+    def test_date_part_national_string(self):
+        self.validate_all(
+            "SELECT DATE_PART(N'day', DATE '2021-01-03')",
+            write={"spark": "SELECT EXTRACT(DAY FROM CAST('2021-01-03' AS DATE))"},
+        )
+
+        sql = "SELECT DATE_PART(N'dec', DATE '2021-01-03')"
+        self.validate_all(sql, write={"spark": UnsupportedError})
+        self.validate_all(
+            sql,
+            write={"spark": "SELECT EXTRACT('dec' FROM CAST('2021-01-03' AS DATE))"},
+        )
+
     def test_extract_quoted_date_part(self):
         sql = """SELECT EXTRACT("dec" FROM CAST('2024-01-01' AS DATE))"""
         for identify in (False, True):

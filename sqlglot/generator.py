@@ -5130,6 +5130,56 @@ class Generator:
 
         return self.function_fallback_sql(expression)
 
+    def greatest_sql(self, expression: exp.Greatest) -> str:
+        return self._extremum_sql(expression)
+
+    def least_sql(self, expression: exp.Least) -> str:
+        return self._extremum_sql(expression)
+
+    def _extremum_sql(self, expression: exp.Greatest | exp.Least) -> str:
+        source = expression.args.get("ignore_nulls")
+        target = self.dialect.LEAST_GREATEST_IGNORES_NULLS
+        if source is None or target is None or source == target or not expression.expressions:
+            return self.function_fallback_sql(expression)
+
+        return self._rewrite_extremum_sql(expression, self.function_name(expression), source)
+
+    def _rewrite_extremum_sql(
+        self, expression: exp.Greatest | exp.Least, name: str, ignore_nulls: bool
+    ) -> str:
+        args = [expression.this, *expression.expressions]
+        for node in expression.walk():
+            if isinstance(node, exp.NONDETERMINISTIC_FUNCTIONS) or (
+                isinstance(node, exp.Placeholder) and not node.this
+            ):
+                self.unsupported(
+                    f"Cannot preserve {name} NULL behavior with potentially volatile arguments "
+                    "or positional parameters"
+                )
+                return self.func(name, *args)
+
+        if ignore_nulls:
+            # Each non-NULL argument survives as the first value of one COALESCE.
+            arg_sqls = [self.sql(arg) for arg in args]
+            return self.func(
+                name,
+                *(
+                    self._extremum_coalesce_sql(arg_sqls[i:] + arg_sqls[:i])
+                    for i in range(len(arg_sqls))
+                ),
+            )
+
+        case = exp.case().when(
+            exp.or_(*(arg.is_(exp.null()) for arg in args), copy=False),
+            exp.null(),
+            copy=False,
+        )
+        case.set("default", self.func(name, *args))
+        return self.sql(case)
+
+    def _extremum_coalesce_sql(self, args: list[str]) -> str:
+        return self.func("COALESCE", *args)
+
     def function_fallback_sql(self, expression: exp.Func) -> str:
         args = []
 

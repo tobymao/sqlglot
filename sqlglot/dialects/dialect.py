@@ -970,11 +970,15 @@ class Dialect(metaclass=_Dialect):
     lambda's second parameter, or None if the dialect doesn't specify it.
     """
 
-    LEAST_GREATEST_IGNORES_NULLS = True
+    LEAST_GREATEST_IGNORES_NULLS: bool | None = None
     """
-    Whether LEAST/GREATEST functions ignore NULL values, e.g:
-    - BigQuery, Snowflake, MySQL, Presto/Trino: LEAST(1, NULL, 2) -> NULL
-    - Spark, Postgres, DuckDB, TSQL: LEAST(1, NULL, 2) -> 1
+    Whether LEAST/GREATEST skip NULL arguments:
+    - True: NULLs are skipped, e.g. LEAST(1, NULL, 2) -> 1 (Postgres, Spark, DuckDB, T-SQL).
+    - False: any NULL makes the result NULL, e.g. LEAST(1, NULL, 2) -> NULL (BigQuery,
+      MySQL, Oracle, Snowflake, Presto/Trino).
+    - None: unknown, so the base generator leaves calls to or from this dialect unchanged.
+      The DuckDB, Presto, Snowflake and SQLite generators handle NULLs themselves and
+      treat a None source as True.
     """
 
     PRIORITIZE_NON_LITERAL_TYPES = False

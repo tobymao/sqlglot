@@ -17,6 +17,7 @@ class ClickHouse(Dialect):
     INDEX_OFFSET = 1
     NORMALIZE_FUNCTIONS: bool | str = False
     NULL_ORDERING = "nulls_are_last"
+    LEAST_GREATEST_IGNORES_NULLS = True
     SUPPORTS_ORDER_BY_ALL = True
     SUPPORTS_USER_DEFINED_TYPES = False
     LOG_BASE_FIRST: bool | None = None

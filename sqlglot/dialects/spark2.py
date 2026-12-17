@@ -12,6 +12,7 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
 class Spark2(Hive):
     DATE_INTERVAL_TYPE = exp.DType.DATE
     LAMBDA_INDEX_TYPE = exp.DType.INT
+    LEAST_GREATEST_IGNORES_NULLS = True
     # Spark includes a direct minus in the literal and rejects precision above 38.
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.INT),

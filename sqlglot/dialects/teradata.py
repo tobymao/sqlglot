@@ -12,6 +12,7 @@ class Teradata(Dialect):
     WEEK_OFFSET = -1
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
     TYPED_DIVISION = True
+    LEAST_GREATEST_IGNORES_NULLS = False
 
     TIME_MAPPING = {
         "YY": "%y",

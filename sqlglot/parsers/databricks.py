@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp, parser
 from sqlglot.dialects.dialect import build_date_delta, build_formatted_time
 from sqlglot.helper import seq_get
@@ -19,7 +21,7 @@ class DatabricksParser(SparkParser):
         TokenType.OPTIMIZE: lambda self: self._parse_optimize(),
     }
 
-    FUNCTIONS = {
+    FUNCTIONS: t.ClassVar[dict[str, t.Callable]] = {
         **SparkParser.FUNCTIONS,
         "IFF": exp.If.from_arg_list,
         "GETDATE": exp.CurrentTimestamp.from_arg_list,

@@ -2109,6 +2109,15 @@ class TestOptimizer(unittest.TestCase):
         schema = MappingSchema(self.schema, {"x": {"a"}, "y": {"b"}, "z": {"b"}})
         self.check_file("qualify_columns__with_invisible", qualify_columns, schema=schema)
 
+    def test_qualify_columns_keeps_nested_positions_after_unexpanded_star(self):
+        # Without a schema, t.* can't be counted, so the positions after it can't be resolved
+        self.assertEqual(
+            optimizer.qualify.qualify(
+                parse_one("SELECT t.*, t.a AS z FROM t GROUP BY ROLLUP (1, 2)"), identify=False
+            ).sql(),
+            "SELECT t.*, t.a AS z FROM t AS t GROUP BY ROLLUP (1, 2)",
+        )
+
     def test_pushdown_cte_alias_columns(self):
         self.check_file(
             "pushdown_cte_alias_columns",

@@ -22,6 +22,7 @@ class Spark2(Hive):
         (None, exp.DType.INT),
     )
     ALTER_TABLE_SUPPORTS_CASCADE = False
+    GROUP_BY_POSITIONS = True
     COLUMN_ALIAS_PRECEDENCE = {
         **Hive.COLUMN_ALIAS_PRECEDENCE,
         exp.Having: AliasPrecedence.ALIAS,

@@ -4365,7 +4365,7 @@ class DuckDBGenerator(generator.Generator):
         separator = seq_get(expression.expressions, 0)
         args = expression.expressions[1:]
 
-        if any(_is_binary(arg) for arg in [separator, *args]):
+        if any(_is_binary(arg) for arg in expression.expressions):
             result = args[0]
             for arg in args[1:]:
                 result = exp.DPipe(

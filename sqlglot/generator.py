@@ -17,7 +17,7 @@ from sqlglot.time import format_time
 from sqlglot.tokens import TokenType
 
 if t.TYPE_CHECKING:
-    from sqlglot._typing import E
+    from sqlglot._typing import E, Transform
     from sqlglot.dialects.dialect import DialectType
 
     G = t.TypeVar("G", bound="Generator")
@@ -68,13 +68,13 @@ AFTER_HAVING_MODIFIER_TRANSFORMS: dict[str, t.Any] = {
 }
 
 
-_DISPATCH_CACHE: dict[type[Generator], dict[type[exp.Expr], t.Callable[..., str]]] = {}
+_DISPATCH_CACHE: dict[type[Generator], dict[type[exp.Expr], Transform]] = {}
 
 
 def _build_dispatch(
     cls: type[Generator],
-) -> dict[type[exp.Expr], t.Callable[..., str]]:
-    dispatch: dict[type[exp.Expr], t.Callable[..., str]] = dict(cls.TRANSFORMS)
+) -> dict[type[exp.Expr], Transform]:
+    dispatch: dict[type[exp.Expr], Transform] = dict(cls.TRANSFORMS)
 
     for attr_name in dir(cls):
         if not attr_name.endswith("_sql") or attr_name.startswith("_"):
@@ -128,7 +128,7 @@ class Generator:
             Default: True
     """
 
-    TRANSFORMS: t.ClassVar[dict[type[exp.Expr], t.Callable[..., str]]] = {
+    TRANSFORMS: t.ClassVar[dict[type[exp.Expr], Transform]] = {
         **JSON_PATH_PART_TRANSFORMS,
         exp.Adjacent: lambda self, e: self.binary(e, "-|-"),
         exp.AllowedValuesProperty: lambda self, e: (

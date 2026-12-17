@@ -63,15 +63,6 @@ def _build_to_number(args: list, safe: bool = False) -> exp.ToNumber:
     )
 
 
-def _build_date_from_parts(args: list) -> exp.DateFromParts:
-    return exp.DateFromParts(
-        year=seq_get(args, 0),
-        month=seq_get(args, 1),
-        day=seq_get(args, 2),
-        allow_overflow=True,
-    )
-
-
 # Timestamp types used in _build_datetime
 TIMESTAMP_TYPES = {
     exp.DType.TIMESTAMP: "TO_TIMESTAMP",
@@ -539,8 +530,8 @@ class SnowflakeParser(parser.Parser):
         ),
         "COUNT_IF": lambda args: exp.CountIf(this=seq_get(args, 0), zero_on_all_null=True),
         "DATE": _build_datetime("DATE", exp.DType.DATE),
-        "DATEFROMPARTS": _build_date_from_parts,
-        "DATE_FROM_PARTS": _build_date_from_parts,
+        "DATEFROMPARTS": parser.build_date_from_parts,
+        "DATE_FROM_PARTS": parser.build_date_from_parts,
         "DATE_TRUNC": _date_trunc_to_time,
         "DATEADD": lambda args: exp.DateAdd(
             this=seq_get(args, 2),
@@ -935,6 +926,7 @@ class SnowflakeParser(parser.Parser):
         "TABLES",
         "VIEWS",
         "SEMANTIC VIEWS",
+        "INDEXES",
         "SEQUENCES",
         "UNIQUE KEYS",
         "IMPORTED KEYS",

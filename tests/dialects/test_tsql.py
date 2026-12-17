@@ -3051,9 +3051,7 @@ FROM OPENJSON(@json) WITH (
         # With the default DATEFIRST, weeks start on Sunday
         self.validate_all(
             "SELECT DATETRUNC(WEEK, x)",
-            read={
-                "tsql": "SELECT DATETRUNC(wk, x)",
-            },
+            read={"tsql": "SELECT DATETRUNC(wk, x)"},
             write={
                 "bigquery": "SELECT TIMESTAMP_TRUNC(x, WEEK)",
                 "duckdb": "SELECT DATE_TRUNC('WEEK', x + INTERVAL '1' DAY) + INTERVAL '-1' DAY",

@@ -106,7 +106,6 @@ def _annotate_by_args_with_coerce(self: TypeAnnotator, expression: exp.Expr) -> 
     """
     this_type = expression.this.type
     other = expression.expression
-    # The second argument can be absent, e.g. PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x)
     self._set_type(expression, self._maybe_coerce(this_type, other.type) if other else this_type)
     return expression
 

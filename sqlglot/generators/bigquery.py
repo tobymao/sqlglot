@@ -15,12 +15,14 @@ from sqlglot.dialects.dialect import (
     generate_series_sql,
     if_sql,
     inline_array_unless_query,
+    is_wall_clock_at_time_zone,
     max_or_greatest,
     min_or_least,
     no_filter_sql,
     no_ilike_sql,
     regexp_replace_sql,
     rename_func,
+    session_at_time_zone_sql,
     sha256_sql,
     timestrtotime_sql,
     ts_or_ds_add_cast,
@@ -1057,6 +1059,10 @@ class BigQueryGenerator(generator.Generator):
         return self.sql(exp.Extract(this=exp.var("DAYOFWEEK"), expression=expression.this))
 
     def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        unsupported = session_at_time_zone_sql(self, expression)
+        if unsupported is not None:
+            return unsupported
+
         parent = expression.parent
 
         # BigQuery allows CAST(.. AS {STRING|TIMESTAMP} [FORMAT <fmt> [AT TIME ZONE <tz>]]).
@@ -1150,6 +1156,7 @@ class BigQueryGenerator(generator.Generator):
             and expression.to.this in ZONELESS_TYPES
             and not expression.args.get("format")
             and not safe_prefix
+            and is_wall_clock_at_time_zone(this)
         ):
             return self._datetime_at_zone_sql(this)
 

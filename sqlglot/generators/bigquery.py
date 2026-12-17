@@ -1063,7 +1063,7 @@ class BigQueryGenerator(generator.Generator):
         # Only the TIMESTAMP one should use the below conversion, when AT TIME ZONE is included.
         if not isinstance(parent, exp.Cast) or not parent.to.is_type("text"):
             this = expression.this
-            if expression.args.get("session_zone"):
+            if expression.args.get("session_zone") and not isinstance(this, exp.Timestamp):
                 # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
                 # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
                 this = exp.cast(this, exp.DType.TIMESTAMPTZ)

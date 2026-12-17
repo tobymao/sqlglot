@@ -5148,15 +5148,31 @@ class Generator:
         self, expression: exp.Greatest | exp.Least, name: str, ignore_nulls: bool
     ) -> str:
         args = [expression.this, *expression.expressions]
-        for node in expression.walk():
-            if isinstance(node, exp.NONDETERMINISTIC_FUNCTIONS) or (
-                isinstance(node, exp.Placeholder) and not node.this
-            ):
-                self.unsupported(
-                    f"Cannot preserve {name} NULL behavior with potentially volatile arguments "
-                    "or positional parameters"
+        # COALESCE rotation repeats every argument, while the CASE guard only repeats nullable
+        # ones. Constants and volatile calls with constant arguments (e.g. RAND()) are never NULL.
+        repeated = (
+            args
+            if ignore_nulls
+            else [
+                arg
+                for arg in args
+                if not (arg.is_number or arg.is_string)
+                and not (
+                    isinstance(arg, exp.NONDETERMINISTIC_FUNCTIONS)
+                    and all(e.is_number or e.is_string for e in arg.iter_expressions())
                 )
-                return self.func(name, *args)
+            ]
+        )
+        for arg in repeated:
+            for node in arg.walk():
+                if isinstance(node, exp.NONDETERMINISTIC_FUNCTIONS) or (
+                    isinstance(node, exp.Placeholder) and not node.this
+                ):
+                    self.unsupported(
+                        f"Cannot preserve {name} NULL behavior with potentially volatile "
+                        "arguments or positional parameters"
+                    )
+                    return self.func(name, *args)
 
         if ignore_nulls:
             # Each non-NULL argument survives as the first value of one COALESCE.
@@ -5169,8 +5185,11 @@ class Generator:
                 ),
             )
 
+        if not repeated:
+            return self.func(name, *args)
+
         case = exp.case().when(
-            exp.or_(*(arg.is_(exp.null()) for arg in args), copy=False),
+            exp.or_(*(arg.is_(exp.null()) for arg in repeated), copy=False),
             exp.null(),
             copy=False,
         )

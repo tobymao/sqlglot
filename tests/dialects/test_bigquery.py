@@ -1016,7 +1016,7 @@ LANGUAGE js AS
                 "clickhouse": UnsupportedError,
                 "databricks": UnsupportedError,
                 "drill": UnsupportedError,
-                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
+                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
                 "hive": UnsupportedError,
                 "postgres": "LEVENSHTEIN_LESS_EQUAL(col1, col2, 3)",
                 "presto": UnsupportedError,
@@ -2715,7 +2715,7 @@ WHERE
         self.validate_all(
             "SELECT GREATEST(1, NULL, 3)",
             write={
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR NULL IS NULL OR 3 IS NULL THEN NULL ELSE GREATEST(1, NULL, 3) END",
+                "duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE GREATEST(1, NULL, 3) END",
                 "bigquery": "SELECT GREATEST(1, NULL, 3)",
             },
         )
@@ -2723,7 +2723,7 @@ WHERE
         self.validate_all(
             "SELECT LEAST(1, NULL, 3)",
             write={
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR NULL IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(1, NULL, 3) END",
+                "duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE LEAST(1, NULL, 3) END",
                 "bigquery": "SELECT LEAST(1, NULL, 3)",
             },
         )

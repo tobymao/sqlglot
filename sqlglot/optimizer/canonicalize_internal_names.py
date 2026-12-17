@@ -71,7 +71,9 @@ def canonicalize_internal_names(expression: E) -> E:
 
     for scope in traverse_scope(expression):
         scope_expr = scope.expression
-        is_output_scope = id(scope_expr) in output_scope_exprs
+        # A statement pivot can pass input names through or expose them as UNPIVOT values.
+        is_pivot_input = scope.is_pivot_input
+        is_output_scope = id(scope_expr) in output_scope_exprs or is_pivot_input
 
         columns_by_source: dict[str, list[exp.Column | exp.TableColumn]] = {}
         for col in scope.columns:
@@ -153,6 +155,7 @@ def canonicalize_internal_names(expression: E) -> E:
             table_map[source_name] = (canon_t, ref_alias)
 
             declared_columns = udtf_aliases.get(id(source.expression))
+            preserve_source = is_base_source or isinstance(source.expression, exp.Pivot)
 
             for src_col in source_cols:
                 # BigQuery whole-row struct ref (`SELECT t FROM t`): the identifier
@@ -162,10 +165,12 @@ def canonicalize_internal_names(expression: E) -> E:
                     continue
 
                 old_name = src_col.name
-                preserve_col = is_base_source or (
-                    declared_columns is not None
-                    and old_name not in declared_columns
-                    and old_name not in child_output
+                preserve_col = preserve_source or (
+                    old_name not in child_output
+                    and (
+                        isinstance(scope_expr, exp.Pivot)
+                        or (declared_columns is not None and old_name not in declared_columns)
+                    )
                 )
                 canon_col = name_map.get(old_name)
 
@@ -184,6 +189,15 @@ def canonicalize_internal_names(expression: E) -> E:
                 table_id = src_col.args.get("table")
                 if table_id:
                     _canon(table_id, ref_alias)
+
+                if (
+                    is_pivot_input
+                    and canon_col != old_name
+                    and src_col.parent is scope_expr
+                    and src_col.arg_key == "expressions"
+                ):
+                    # Keep the implicit output name when the underlying column was renamed.
+                    src_col.replace(exp.alias_(src_col, old_name, quoted=True))
 
             if alias_holder:
                 if alias := alias_holder.args.get("alias"):

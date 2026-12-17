@@ -1524,21 +1524,26 @@ def _expand_stars(
                 # Aliases can rename just a prefix. An incomplete star changes implicit
                 # grouping keys, and outer aliases cannot be pushed into an unresolved star.
                 relation = source.expression if isinstance(source, Scope) else source
-                if relation.args.get("ordinality"):
-                    incomplete = (
-                        not isinstance(relation.this, exp.GenerateSeries) or len(columns) != 2
-                    )
+                if isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Unnest):
+                    relation = relation.this
+
+                if isinstance(relation, (exp.Table, exp.Lateral)) and isinstance(
+                    relation.this, exp.GenerateSeries
+                ):
+                    # Both range and generate_series return one column plus optional ordinality.
+                    incomplete = len(columns) != (2 if relation.args.get("ordinality") else 1)
+                elif relation.args.get("ordinality"):
+                    incomplete = True
                 elif isinstance(relation, exp.Table):
                     table_alias = relation.args.get("alias")
                     incomplete = bool(
                         table_alias
                         and table_alias.columns
-                        and not isinstance(relation.this, exp.Func)
                         and not source_resolver.schema.column_names(relation, only_visible=True)
                     )
+                elif isinstance(relation, exp.Lateral):
+                    incomplete = isinstance(relation.this, exp.Func)
                 else:
-                    if isinstance(relation, exp.Lateral):
-                        relation = relation.this
                     incomplete = (
                         isinstance(relation, exp.Unnest) and relation.args.get("offset") is True
                     )

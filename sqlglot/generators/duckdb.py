@@ -31,6 +31,7 @@ from sqlglot.dialects.dialect import (
     no_make_interval_sql,
     no_time_sql,
     no_timestamp_sql,
+    session_at_time_zone_sql,
     rename_func,
     remove_from_array_using_filter,
     strposition_sql,
@@ -3217,6 +3218,9 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        return session_at_time_zone_sql(self, expression) or super().attimezone_sql(expression)
 
     def timestamp_sql(self, expression: exp.Timestamp) -> str:
         zone = expression.args.get("zone")

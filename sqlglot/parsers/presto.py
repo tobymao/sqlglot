@@ -121,6 +121,9 @@ class PrestoParser(parser.Parser):
         "APPROX_DISTINCT": exp.ApproxDistinct.from_arg_list,
         "APPROX_PERCENTILE": _build_approx_percentile,
         "ARRAY_SORT": build_array_sort_nulls_last,
+        "AT_TIMEZONE": lambda args: exp.AtTimeZone(
+            this=seq_get(args, 0), zone=seq_get(args, 1), session_zone=True
+        ),
         "BITWISE_AND": binary_from_function(exp.BitwiseAnd),
         "BITWISE_NOT": lambda args: exp.BitwiseNot(this=seq_get(args, 0)),
         "BITWISE_OR": binary_from_function(exp.BitwiseOr),
@@ -188,6 +191,9 @@ class PrestoParser(parser.Parser):
             this=seq_get(args, 0), length=exp.Literal.number(512)
         ),
         "WEEK": exp.WeekOfYear.from_arg_list,
+        "WITH_TIMEZONE": lambda args: exp.Timestamp(
+            this=seq_get(args, 0), zone=seq_get(args, 1), with_tz=True
+        ),
     }
 
     FUNCTION_PARSERS = {k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "TRIM"}

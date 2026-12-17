@@ -1182,7 +1182,7 @@ def _arg_max_or_min_sql(self: DuckDBGenerator, expression: exp.ArgMax | exp.ArgM
     if not expression.args.get("include_nulls"):
         return self.function_fallback_sql(expression)
 
-    return self._arg_max_or_min_with_count_sql(expression) or self.func(
+    return self._wrapped_aggregate_sql(expression) or self.func(
         f"{expression.sql_name()}_NULL", expression.this, expression.expression
     )
 
@@ -5044,13 +5044,9 @@ class DuckDBGenerator(generator.Generator):
         )
 
     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
-        result = self.func("APPROX_QUANTILE", expression.this, expression.args.get("quantile"))
-
-        # DuckDB returns the input's type, e.g. an integer or DECIMAL, so cast when a float is expected
-        if expression.is_type(*exp.DataType.FLOAT_TYPES):
-            result = f"CAST({result} AS DOUBLE)"
-
-        return result
+        return self._wrapped_aggregate_sql(expression) or self.func(
+            "APPROX_QUANTILE", expression.this, expression.args.get("quantile")
+        )
 
     def approxquantiles_sql(self, expression: exp.ApproxQuantiles) -> str:
         """
@@ -5123,16 +5119,25 @@ class DuckDBGenerator(generator.Generator):
         ):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().window_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().window_sql(expression)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         if isinstance(expression.this, exp.Corr):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().filter_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().filter_sql(expression)
 
-    def _arg_max_or_min_with_count_sql(self, expression: exp.Expr) -> str | None:
+    def _wrapped_aggregate_sql(self, expression: exp.Expr) -> str | None:
         agg = _unwrap_aggregate_modifiers(expression)
+        if isinstance(agg, exp.ApproxQuantile) and agg.is_type(*exp.DataType.FLOAT_TYPES):
+            # Ensure a DOUBLE result when a floating-point type is expected.
+            # Cast after FILTER and OVER, and clear the copied aggregate's type
+            # to prevent recursively applying the same cast.
+            cast = exp.cast(expression, exp.DType.DOUBLE)
+            cast.this.comments = None
+            _unwrap_aggregate_modifiers(cast.this).type = None
+            return self.sql(cast)
+
         if not (
             isinstance(agg, (exp.ArgMax, exp.ArgMin))
             and agg.args.get("count")

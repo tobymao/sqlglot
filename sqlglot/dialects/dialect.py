@@ -1442,6 +1442,10 @@ class Dialect(metaclass=_Dialect):
         return self.generator_class(**args)
 
     def generate_values_aliases(self, expression: exp.Values) -> list[exp.Identifier]:
+        """Return column aliases to append to the VALUES table alias."""
+        if (alias := expression.args.get("alias")) and alias.columns:
+            return []
+
         return [
             exp.to_identifier(f"_col_{i}")
             for i, _ in enumerate(expression.expressions[0].expressions)

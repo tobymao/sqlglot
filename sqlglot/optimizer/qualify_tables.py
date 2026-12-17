@@ -214,12 +214,11 @@ def qualify_tables(
 
                 table_alias = udtf.args["alias"]
 
-                if isinstance(udtf, exp.Values) and not table_alias.columns:
-                    column_aliases = [
-                        normalize_identifiers(i, dialect=dialect)
-                        for i in dialect.generate_values_aliases(udtf)
-                    ]
-                    table_alias.set("columns", column_aliases)
+                if isinstance(udtf, exp.Values):
+                    for identifier in dialect.generate_values_aliases(udtf):
+                        table_alias.append(
+                            "columns", normalize_identifiers(identifier, dialect=dialect)
+                        )
                 elif (
                     isinstance(udtf, exp.TableFromRows)
                     or (isinstance(udtf, exp.Lateral) and isinstance(udtf.this, exp.UDTF))

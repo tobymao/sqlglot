@@ -94,6 +94,29 @@ class DuckDB(Dialect):
         "%f_nine": "%n",
     }
 
+    def generate_values_aliases(self, expression: exp.Values) -> list[exp.Identifier]:
+        width = len(expression.expressions[0].expressions)
+        alias = expression.args.get("alias")
+        columns = alias.columns if alias else []
+        if len(columns) >= width:
+            return []
+
+        # DuckDB deduplicates names in order, including the explicit prefix.
+        taken: set[str] = set()
+        aliases = []
+        for i in range(width):
+            base = columns[i].name.lower() if i < len(columns) else f"col{i}"
+            name = base
+            suffix = 1
+            while name in taken:
+                name = f"{base}_{suffix}"
+                suffix += 1
+            if i < len(columns):
+                taken.add(name)
+            else:
+                aliases.append(exp.to_identifier(name))
+        return aliases
+
     def column_alias_precedence(
         self, clause: exp.Expr, expression: exp.Expr | None = None
     ) -> AliasPrecedence:

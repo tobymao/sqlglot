@@ -4001,7 +4001,9 @@ class Generator:
     def extract_sql(self, expression: exp.Extract) -> str:
         this = self.extract_date_part(expression.this)
         units = self.dialect.NATIVE_EXTRACT_UNITS
-        if units and (isinstance(this, exp.Identifier) or this.is_string):
+        if units and (
+            isinstance(this, (exp.Identifier, exp.RawString, exp.UnicodeString)) or this.is_string
+        ):
             unit = this.name.upper()
             if unit in units:
                 this_sql = self.maybe_comment(unit, this)

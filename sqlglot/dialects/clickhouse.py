@@ -44,6 +44,16 @@ class ClickHouse(Dialect):
             ("NANOSECOND", ("NS",)),
         )
         for alias in (unit, f"{unit}S", f"SQL_TSI_{unit}", *aliases)
+    } | {
+        # EXTRACT-only fields added in ClickHouse 26.4.
+        "EPOCH",
+        "DOW",
+        "DOY",
+        "ISODOW",
+        "ISOYEAR",
+        "CENTURY",
+        "DECADE",
+        "MILLENNIUM",
     }
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.DOUBLE),

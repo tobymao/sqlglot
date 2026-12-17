@@ -13,6 +13,16 @@ from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
 class TestClickhouse(Validator):
     dialect = "clickhouse"
 
+    def test_extract_quoted_date_parts(self):
+        units = ("epoch", "dow", "doy", "isodow", "isoyear", "century", "decade", "millennium")
+        for unit in units:
+            with self.subTest(unit=unit):
+                expression = parse_one(f'EXTRACT("{unit}" FROM ts)', read="postgres")
+                self.assertEqual(
+                    expression.sql(self.dialect, unsupported_level=ErrorLevel.RAISE),
+                    f"EXTRACT({unit.upper()} FROM ts)",
+                )
+
     def test_signed_literals(self):
         self.validate_identity("SELECT -128, -(128), -(-128), - -128")
         self.validate_identity("SELECT +1, +-1, +(-1), -+1")

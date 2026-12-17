@@ -1149,6 +1149,7 @@ class BigQueryGenerator(generator.Generator):
             isinstance(this, exp.AtTimeZone)
             and expression.to.this in ZONELESS_TYPES
             and not expression.args.get("format")
+            and not safe_prefix
         ):
             return self._datetime_at_zone_sql(this)
 

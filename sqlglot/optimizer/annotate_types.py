@@ -45,8 +45,6 @@ BIGINT_EXTRACT_DATE_PARTS = {
     "NANOSECOND",
 }
 
-DECIMAL_OPS = {exp.Abs, exp.Add, exp.Div, exp.Mod, exp.Mul, exp.Neg, exp.Pos, exp.Sub, exp.Sum}
-
 
 def annotate_types(
     expression: E,
@@ -577,13 +575,7 @@ class TypeAnnotator:
                     table_col_type: exp.DataType | exp.DType | None = self.schema.get_column_type(
                         source, column_expr
                     )
-                    if isinstance(table_col_type, exp.DataType) and table_col_type.is_type(
-                        exp.DType.DECIMAL
-                    ):
-                        # Projections inherit this type. Keep the shared schema object immutable.
-                        table_col_type = table_col_type.copy()
-                        table_col_type.meta["declared_decimal"] = True
-                    elif (
+                    if (
                         isinstance(table_col_type, exp.DataType)
                         and table_col_type.is_type(exp.DType.UNKNOWN)
                         and source.args.get("pivots")
@@ -639,25 +631,6 @@ class TypeAnnotator:
                 self._set_type(expr, returns)
             else:
                 self._set_type(expr, exp.DType.UNKNOWN)
-
-            # Some dialects compute a fresh precision for decimal arithmetic and SUM.
-            dtype = expr.type
-            if (
-                type(expr) in DECIMAL_OPS
-                and dtype
-                and dtype.is_type(exp.DType.DECIMAL)
-                and not dtype.meta_get("declared_decimal")
-                and any(
-                    arg.type
-                    and (
-                        arg.type.meta_get("declared_decimal")
-                        or (arg.is_type(exp.DType.DECIMAL) and isinstance(arg.unnest(), exp.Cast))
-                    )
-                    for arg in expr.iter_expressions()
-                )
-            ):
-                expr.type = dtype.copy()
-                expr.type.meta["declared_decimal"] = True
 
             self._restore_dot_parts(expr)
 

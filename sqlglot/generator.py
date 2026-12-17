@@ -402,11 +402,8 @@ class Generator:
     # Whether the native integer division operator returns NULL for a zero divisor instead of raising
     SAFE_INT_DIVISION = False
 
-    # Whether an unparameterized DECIMAL cast preserves a value's precision and scale
+    # Whether DECIMAL without parameters preserves the operand's precision and scale.
     SUPPORTS_UNCONSTRAINED_DECIMAL = False
-
-    # Whether a DECIMAL column can hold runtime integers that use integer division.
-    DECIMAL_USES_DYNAMIC_STORAGE = False
 
     # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
     INT_DIV_OPERATOR: str | None = None
@@ -4897,111 +4894,89 @@ class Generator:
             divisor = expression.right
             divisor.replace(exp.Nullif(this=divisor.copy(), expression=exp.Literal.number(0)))
 
-    def _preserve_unit_division(self, expression: exp.Div) -> bool:
+    def _ensure_float_division(self, expression: exp.Div, *, unresolved: bool = False) -> None:
+        # Without source annotation, preserve existing exact decimal operands.
+        types = exp.DataType.REAL_TYPES if unresolved else exp.DataType.FLOAT_TYPES
         left = expression.left
-        dtype = left.type or left.unnest().type
-        if (
-            not self.SUPPORTS_UNCONSTRAINED_DECIMAL
-            and dtype
-            and dtype.is_type(exp.DType.DECIMAL, exp.DType.BIGINT)
-            and exp.integer_literal_value(expression.right) in (1, -1)
+        if not left.is_type(*types) and not expression.right.is_type(*types):
+            expression.set(
+                "this", exp.cast(left, exp.DType.DOUBLE, copy=False, dialect=self.dialect)
+            )
+
+    def _requires_decimal_promotion(self, expression: exp.Div) -> bool:
+        mode = self.dialect.DECIMAL_DIVISION
+        if expression.args.get("typed") and (
+            not mode or mode == expression.args.get("decimal_division")
         ):
-            # BIGINT_MIN / -1 overflows, and an enclosing division needs a fractional type.
-            if dtype.is_type(exp.DType.BIGINT) and not self.DECIMAL_USES_DYNAMIC_STORAGE:
-                left.replace(exp.cast(left, "DECIMAL(38, 18)"))
-            elif isinstance(left, exp.Binary):
-                left.replace(exp.paren(left))
+            return False
+        if mode == "dynamic":
             return True
-        return False
 
-    def _ensure_fractional_division(self, expression: exp.Div) -> None:
-        if self._preserve_unit_division(expression):
-            return
+        # Scale-zero decimals can be emitted as integers, including through a projection.
+        return all(
+            not arg.is_type(*exp.DataType.REAL_TYPES) or (arg.type and arg.type.is_integral_decimal)
+            for arg in (expression.left, expression.right)
+        )
 
-        left, right = expression.left, expression.right
-        decimal_operand = None
-        for arg in (left, right):
-            if not arg.is_type(*exp.DataType.REAL_TYPES):
-                continue
-            value = arg.unnest()
-            if isinstance(value, exp.Div):
-                # SQLite can return an integer at any level of a nested division.
-                if self.DECIMAL_USES_DYNAMIC_STORAGE:
-                    continue
-                if value.left.is_type(exp.DType.BIGINT):
-                    return
-            if (
-                not arg.is_type(exp.DType.DECIMAL)
-                or isinstance(value, exp.Cast)
-                or (
-                    not self.DECIMAL_USES_DYNAMIC_STORAGE
-                    and arg.type
-                    and arg.type.meta_get("declared_decimal")
-                )
+    def _ensure_decimal_division(self, expression: exp.Div) -> None:
+        operand = expression.left
+        integer = exp.integer_literal_value(operand)
+        if self.SUPPORTS_UNCONSTRAINED_DECIMAL and abs(integer or 0) < 10**16:
+            # PostgreSQL may choose scale zero for a quotient with over 16 integer digits.
+            cast_type = exp.DataType(this=exp.DType.DECIMAL)
+        else:
+            # Computed decimals such as SUM can outgrow their inferred precision.
+            # Prefer a bounded divisor and reserve the source quotient's fractional digits.
+            scale = 18
+            if integer is None and operand.type and operand.type.is_integral_decimal:
+                right = expression.right
+                divisor = exp.integer_literal_value(right)
+                if divisor is not None or right.is_type(*exp.DataType.INTEGER_TYPES):
+                    operand, integer = right, divisor
+                if expression.type and len(expression.type.expressions) == 2:
+                    scale = exp.integer_literal_value(expression.type.expressions[1].this) or scale
+
+            params = operand.type.expressions if operand.type else []
+            precision = (
+                len(str(abs(integer)))
+                if integer is not None
+                else (exp.integer_literal_value(params[0].this) if params else None)
+            )
+            scale = max(0, min(scale, 38 - (precision or 0)))
+            cast_type = exp.DataType(
+                this=exp.DType.DECIMAL,
+                expressions=[exp.DataTypeParam(this=exp.Literal.number(n)) for n in (38, scale)],
+            )
+
+        key = "this" if operand is expression.left else "expression"
+        expression.set(key, exp.Cast(this=operand, to=cast_type))
+
+    def _prepare_division(self, expression: exp.Div) -> str | None:
+        kind = expression.kind
+        if self.dialect.TYPED_DIVISION:
+            if kind == "decimal" and self._requires_decimal_promotion(expression):
+                self._ensure_decimal_division(expression)
+                # Either uncast operand can become a lower-precedence infix operator.
+                expression.set("this", exp._wrap(expression.left, exp.Binary))
+                expression.set("expression", exp._wrap(expression.right, exp.Binary))
+            elif kind == "float" or (kind is None and not expression.args.get("typed")):
+                self._ensure_float_division(expression, unresolved=kind is None)
+
+        l, r = expression.left, expression.right
+        self.nullif_zero_divisor(expression)
+        if not self.dialect.TYPED_DIVISION and kind == "integer":
+            # Native integer division depends on the target's operand types, which may differ
+            # from the source's (e.g. FLOOR(int) is DOUBLE in DuckDB), unless the operands are
+            # integer literals or casts
+            if all(e.is_int or isinstance(e, exp.Cast) for e in (l, r)) and (
+                expression.args.get("safe") or not self.SAFE_INT_DIVISION
             ):
-                return
-            # A decimal-annotated integer literal can still emit as an integer.
-            if value.is_number:
-                if (
-                    not value.is_int
-                    or self.dialect.integer_type_for_value(value.to_py()) in exp.DataType.REAL_TYPES
-                ):
-                    return
-                if decimal_operand is None:
-                    decimal_operand = left
-            else:
-                decimal_operand = arg
-
-        operand = left
-        cast_type: exp.DType | exp.DataType = exp.DType.DOUBLE
-        if decimal_operand is not None and not self.DECIMAL_USES_DYNAMIC_STORAGE:
-            dtype = left.type
-            integral = dtype and dtype.is_integral_decimal
-            integer = exp.integer_literal_value(left) if integral else None
-            # PostgreSQL can choose scale zero for quotients with over 16 integer digits.
-            if self.SUPPORTS_UNCONSTRAINED_DECIMAL and abs(integer or 0) < 10**16:
-                operand, cast_type = decimal_operand, exp.DType.DECIMAL
-            elif dtype and (integral or left.is_type(*exp.DataType.INTEGER_TYPES)):
-                # Reserve at least 20 integer digits for 64-bit values. Presto needs
-                # a fractional scale even when both operands are integral.
-                params = dtype.expressions
-                precision = (
-                    len(str(abs(integer)))
-                    if integer is not None
-                    else (exp.integer_literal_value(params[0].this) if params else None)
-                )
-                scale = max(0, 38 - max(20, precision or 0))
-                cast_type = exp.DataType(
-                    this=exp.DType.DECIMAL,
-                    expressions=[
-                        exp.DataTypeParam(this=exp.Literal.number(n)) for n in (38, scale)
-                    ],
-                )
-
-        other = right if operand is left else left
-        operand.replace(exp.cast(operand, to=cast_type))
-        if isinstance(other, exp.Binary) and other.is_type(exp.DType.DECIMAL):
-            # A source function such as BITSHIFTLEFT can become a lower-precedence infix operator.
-            other.replace(exp.paren(other))
+                return self.sql(exp.IntDiv(this=l, expression=expression.right))
+            return self._truncated_div_sql(l, expression.right)
+        return None
 
     def div_sql(self, expression: exp.Div) -> str:
-        l, r = expression.left, expression.right
-        if self.dialect.TYPED_DIVISION and not expression.args.get("typed"):
-            self._ensure_fractional_division(expression)
-
-        self.nullif_zero_divisor(expression)
-        if not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
-            if l.is_type(*exp.DataType.INTEGER_TYPES) and r.is_type(*exp.DataType.INTEGER_TYPES):
-                # Native integer division depends on the target's operand types, which may differ
-                # from the source's (e.g. FLOOR(int) is DOUBLE in DuckDB), unless the operands are
-                # integer literals or casts
-                if all(e.is_int or isinstance(e, exp.Cast) for e in (l, r)) and (
-                    expression.args.get("safe") or not self.SAFE_INT_DIVISION
-                ):
-                    return self.sql(exp.IntDiv(this=l, expression=expression.right))
-                return self._truncated_div_sql(l, expression.right)
-
-        return self.binary(expression, "/")
+        return self._prepare_division(expression) or self.binary(expression, "/")
 
     def safedivide_sql(self, expression: exp.SafeDivide) -> str:
         n = exp._wrap(expression.this, exp.Binary)
@@ -5203,6 +5178,11 @@ class Generator:
                 or (is_is and not isinstance(node.expression, exp.Boolean))
                 or node.args.get("negate") == negate
             ):
+                # Flattened divisions still need their own promotion and zero handling.
+                if node is not expression and type(node) is exp.Div:
+                    if sql := self._prepare_division(node):
+                        sqls.append(sql)
+                        continue
                 op_func = node.args.get("operator")
                 if op_func:
                     op = self.sql(op_func)

@@ -507,8 +507,14 @@ class Dialect(metaclass=_Dialect):
     TYPED_DIVISION = False
     """
     Whether the behavior of `a / b` depends on the types of `a` and `b`.
-    False means `a / b` is always float division.
+    False means `a / b` is fractional even for integer operands.
     True means `a / b` is integer division if both `a` and `b` are integers.
+    """
+
+    DECIMAL_DIVISION: str | None = None
+    """
+    By default, division of scale-zero decimals can produce a fractional result.
+    "scale" keeps the operands' scale and "dynamic" depends on runtime storage.
     """
 
     SAFE_DIVISION = False

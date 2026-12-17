@@ -306,8 +306,26 @@ def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     return annotate_by_numeric_arg(self, expression)
 
 
+def _annotate_div(self: TypeAnnotator, expression: exp.Div) -> exp.Expr:
+    if all(
+        arg.is_type(*exp.DataType.INTEGER_TYPES) or (arg.type and arg.type.is_integral_decimal)
+        for arg in (expression.left, expression.right)
+    ):
+        # Snowflake adds six fractional digits when dividing scale-zero numbers.
+        return self._set_type(
+            expression,
+            exp.DType.DECIMAL.into_expr(
+                expressions=[
+                    exp.DataTypeParam(this=exp.Literal.number(n)) for n in (MAX_PRECISION, 6)
+                ]
+            ),
+        )
+    return self._annotate_div(expression)
+
+
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
+    exp.Div: {"annotator": _annotate_div},
     **{expr_type: {"annotator": _annotate_floor_ceil} for expr_type in {exp.Ceil, exp.Floor}},
     exp.Sign: {
         "annotator": lambda self, e: self._set_type(

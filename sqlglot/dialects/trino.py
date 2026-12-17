@@ -10,6 +10,7 @@ from sqlglot.tokens import TokenType
 
 
 class Trino(Presto):
+    DECIMAL_DIVISION = None
     SUPPORTS_USER_DEFINED_TYPES = False
     LOG_BASE_FIRST = True
     CONCAT_WS_COALESCE = True

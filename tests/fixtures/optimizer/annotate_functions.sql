@@ -3207,7 +3207,7 @@ VARCHAR;
 
 # dialect: snowflake
 DIV0(10, 0);
-DOUBLE;
+DECIMAL(38, 6);
 
 # dialect: snowflake
 DIV0(tbl.double_col, tbl.double_col);
@@ -3215,7 +3215,7 @@ DOUBLE;
 
 # dialect: snowflake
 DIV0NULL(10, 0);
-DOUBLE;
+DECIMAL(38, 6);
 
 # dialect: snowflake
 DIV0NULL(tbl.double_col, tbl.double_col);

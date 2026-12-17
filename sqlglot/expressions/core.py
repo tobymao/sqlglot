@@ -2177,7 +2177,35 @@ class BitwiseXor(Expression, Binary):
 
 
 class Div(Expression, Binary):
-    arg_types = {"this": True, "expression": True, "typed": False, "safe": False}
+    arg_types = {
+        "this": True,
+        "expression": True,
+        "typed": False,
+        "safe": False,
+        "decimal_division": False,
+    }
+
+    @property
+    def kind(self) -> t.Literal["integer", "float", "decimal"] | None:
+        """Division behavior resolved by source type annotation, or None if unknown."""
+        dtype = self.type
+        if dtype:
+            if dtype.is_type(*dtype.INTEGER_TYPES):
+                return "integer"
+            if dtype.is_type(*dtype.FLOAT_TYPES):
+                return "float"
+            if dtype.is_type(*dtype.REAL_TYPES):
+                return "decimal"
+        elif self.args.get("typed"):
+            # Explicit casts can supply both operand types before annotation.
+            left = self.left.type
+            if (
+                left
+                and left.is_type(*left.INTEGER_TYPES)
+                and self.right.is_type(*left.INTEGER_TYPES)
+            ):
+                return "integer"
+        return None
 
 
 class Overlaps(Expression, Binary, Predicate):

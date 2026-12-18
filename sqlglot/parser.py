@@ -8867,7 +8867,12 @@ class Parser:
         )
 
     def _parse_extract(self) -> exp.Expr:
-        this = self._parse_function() or self._parse_var_or_string(upper=True)
+        if self._curr.token_type == TokenType.IDENTIFIER and not exp.SAFE_IDENTIFIER_RE.fullmatch(
+            self._curr.text
+        ):
+            this = self._parse_identifier()
+        else:
+            this = self._parse_function() or self._parse_var_or_string(upper=True)
 
         if not self._match_set((TokenType.FROM, TokenType.COMMA)):
             self.raise_error("Expected FROM or comma after EXTRACT", self._prev)

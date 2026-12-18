@@ -39,7 +39,7 @@ class Postgres(Dialect):
     TABLESAMPLE_SIZE_IS_PERCENT = True
     TABLES_REFERENCEABLE_AS_COLUMNS = True
     OUTER_COLUMNS_SHADOW_TABLE_ALIASES = True
-    EXTRACT_DATE_PART_MAPPING = {"ISOWEEK": "WEEK"}
+    EXTRACT_DATE_PART_MAPPING = {"ISOWEEK": "WEEK", "DEC": "DECADE"}
     # PostgreSQL 14 changed EXTRACT's return type from double precision to numeric.
     EXTRACT_DECIMAL_MIN_VERSION = (14,)
 

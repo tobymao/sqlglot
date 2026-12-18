@@ -233,6 +233,15 @@ def build_coalesce(
     return exp.Coalesce(this=seq_get(args, 0), expressions=args[1:], is_nvl=is_nvl, is_null=is_null)
 
 
+def build_date_from_parts(args: BuilderArgs) -> exp.DateFromParts:
+    return exp.DateFromParts(
+        year=seq_get(args, 0),
+        month=seq_get(args, 1),
+        day=seq_get(args, 2),
+        allow_overflow=True,
+    )
+
+
 def build_locate_strposition(args: BuilderArgs) -> exp.StrPosition:
     return exp.StrPosition(
         this=seq_get(args, 1),
@@ -1395,7 +1404,9 @@ class Parser:
         "WHERE": lambda self, query: query.where(self._parse_where(), copy=False),
     }
 
-    PROPERTY_PARSERS: t.ClassVar[dict[str, t.Callable]] = {
+    # Any, not Callable: mypyc 2.5 compiles each lambda of a dict of Callables with the
+    # signature mypy infers for all of them, which drops `**kwargs` from those that take it.
+    PROPERTY_PARSERS: t.ClassVar[dict[str, t.Any]] = {
         "ALLOWED_VALUES": lambda self: self.expression(
             exp.AllowedValuesProperty(expressions=self._parse_csv(self._parse_primary))
         ),
@@ -2120,7 +2131,11 @@ class Parser:
         self.max_errors: int = max_errors
         self.max_nodes: int = max_nodes
         self.dialect: t.Any = _resolve_dialect(dialect)
-        self.schema = schema
+        self.schema: Schema | None = None
+        if schema is not None:
+            from sqlglot.schema import ensure_schema
+
+            self.schema = ensure_schema(schema, dialect=self.dialect)
         self.sql: str = ""
         self.errors: list[ParseError] = []
         self._tokens: list[Token] = []
@@ -2470,12 +2485,11 @@ class Parser:
             error.__cause__ = e
             raise error
 
-        if self.schema is not None:
+        schema = self.schema
+        if schema is not None:
             from sqlglot.optimizer.annotate_types import annotate_types
             from sqlglot.optimizer.qualify import qualify
-            from sqlglot.schema import ensure_schema
 
-            schema = ensure_schema(self.schema, dialect=self.dialect)
             for statement in statements:
                 if statement is None:
                     continue

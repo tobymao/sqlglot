@@ -4,7 +4,7 @@ import typing as t
 from decimal import Decimal
 
 from sqlglot import exp, parser
-from sqlglot.dialects.dialect import build_formatted_time, build_regexp_extract
+from sqlglot.dialects.dialect import build_formatted_time, build_regexp_extract, isnull_to_is_null
 from sqlglot.helper import seq_get
 from sqlglot.parser import IsPredicatePrecedence
 from sqlglot.tokens import TokenType
@@ -110,6 +110,7 @@ class HiveParser(parser.Parser):
         "GET_JSON_OBJECT": lambda args, dialect: exp.JSONExtractScalar(
             this=seq_get(args, 0), expression=dialect.to_json_path(seq_get(args, 1))
         ),
+        "ISNOTNULL": lambda args: isnull_to_is_null(args, negate=True),
         "LAST": build_with_ignore_nulls(exp.Last),
         "LAST_VALUE": build_with_ignore_nulls(exp.LastValue),
         "MAP": parser.build_var_map,

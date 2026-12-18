@@ -6,6 +6,7 @@ from sqlglot.typing import annotate_signed_integer_literal
 
 
 class Druid(Dialect):
+    LEAST_GREATEST_IGNORES_NULLS = True
     # Wider literals carry precision in Druid. Infer the unparameterized DECIMAL for now.
     INT_LITERAL_TYPES = (
         (-(2**63) - 1, exp.DType.DECIMAL),

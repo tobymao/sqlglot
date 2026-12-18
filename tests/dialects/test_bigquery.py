@@ -1016,7 +1016,7 @@ LANGUAGE js AS
                 "clickhouse": UnsupportedError,
                 "databricks": UnsupportedError,
                 "drill": UnsupportedError,
-                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
+                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
                 "hive": UnsupportedError,
                 "postgres": "LEVENSHTEIN_LESS_EQUAL(col1, col2, 3)",
                 "presto": UnsupportedError,
@@ -2715,7 +2715,7 @@ WHERE
         self.validate_all(
             "SELECT GREATEST(1, NULL, 3)",
             write={
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR NULL IS NULL OR 3 IS NULL THEN NULL ELSE GREATEST(1, NULL, 3) END",
+                "duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE GREATEST(1, NULL, 3) END",
                 "bigquery": "SELECT GREATEST(1, NULL, 3)",
             },
         )
@@ -2723,7 +2723,7 @@ WHERE
         self.validate_all(
             "SELECT LEAST(1, NULL, 3)",
             write={
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR NULL IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(1, NULL, 3) END",
+                "duckdb": "SELECT CASE WHEN NULL IS NULL THEN NULL ELSE LEAST(1, NULL, 3) END",
                 "bigquery": "SELECT LEAST(1, NULL, 3)",
             },
         )
@@ -4564,6 +4564,25 @@ OPTIONS (
                 "duckdb": "SELECT CAST(DATE_TRUNC('WEEK', CAST('2008-11-10' AS DATE) + INTERVAL '1' DAY) + INTERVAL '-1' DAY AS DATE)",
                 "snowflake": UnsupportedError,
             },
+        )
+        self.validate_all(
+            "SELECT DATE_TRUNC(CAST(x AS DATE), WEEK(MONDAY))",
+            read={"trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(CAST(x AS DATETIME), WEEK(MONDAY))",
+            read={"duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(x, WEEK(MONDAY), 'America/New_York')",
+            read={"snowflake": "SELECT TIMESTAMP_TRUNC(x, WEEK, 'America/New_York')"},
+        )
+        self.assertEqual(
+            exp.TimestampTrunc(this=exp.column("x")).sql("bigquery"), "TIMESTAMP_TRUNC(x)"
+        )
+        self.validate_all(
+            "SELECT DATETIME_TRUNC(x, WEEK(MONDAY))",
+            read={"": "SELECT DATETIME_TRUNC(x, WEEK)"},
         )
         self.validate_all(
             "SELECT TIMESTAMP_TRUNC(TIMESTAMP '2008-11-10 14:30:00', WEEK)",

@@ -546,6 +546,7 @@ See also: [Writing a Python SQL engine from scratch](https://github.com/tobymao/
 * [Quokka](https://github.com/marsupialtail/quokka)
 * [Splink](https://github.com/moj-analytical-services/splink)
 * [SQLFrame](https://github.com/eakmanrq/sqlframe)
+* [Redis ADBC Integrations](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations)
 
 ## Documentation
 

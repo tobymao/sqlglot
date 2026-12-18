@@ -180,6 +180,13 @@ class OracleGenerator(generator.Generator):
 
         return f"{option}{value}"
 
+    def _extremum_coalesce_sql(self, args: list[str]) -> str:
+        # COALESCE rejects mixed types; NVL converts like LEAST/GREATEST, keyed on its first argument.
+        result = args[-1]
+        for arg in reversed(args[:-1]):
+            result = self.func("NVL", arg, result)
+        return result
+
     def coalesce_sql(self, expression: exp.Coalesce) -> str:
         func_name = "NVL" if expression.args.get("is_nvl") else "COALESCE"
         return rename_func(func_name)(self, expression)

@@ -25,6 +25,7 @@ class Postgres(Dialect):
     NORMALIZE_NOT_NULL = False
     NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = True
     TYPED_DIVISION = True
+    LEAST_GREATEST_IGNORES_NULLS = True
     CONCAT_COALESCE = True
     CONCAT_WS_COALESCE = True
     NULL_ORDERING = "nulls_are_large"

@@ -18,6 +18,7 @@ class TSQL(Dialect):
 
     LOG_BASE_FIRST = False
     TYPED_DIVISION = True
+    LEAST_GREATEST_IGNORES_NULLS = True
     COLUMN_ALIAS_PRECEDENCE = {
         exp.Having: AliasPrecedence.SOURCE,
         exp.Qualify: AliasPrecedence.SOURCE,

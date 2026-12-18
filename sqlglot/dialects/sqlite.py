@@ -18,6 +18,7 @@ class SQLite(Dialect):
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
     ASCII_ONLY_NORMALIZATION = True
     TYPED_DIVISION = True
+    DECIMAL_DIVISION = "dynamic"
     SAFE_DIVISION = True
     COLUMN_ALIAS_PRECEDENCE = {
         exp.Having: AliasPrecedence.SOURCE,

@@ -17,6 +17,7 @@ from sqlglot.dialects.dialect import (
     strposition_sql,
 )
 from sqlglot.generator import unsupported_args
+from sqlglot.helper import find_new_name
 from sqlglot.optimizer.helpers import projection_has_aggregate
 from sqlglot.parsers.sqlite import SQLITE_NOW
 from sqlglot.tokens import TokenType
@@ -36,6 +37,14 @@ DATE_PART_FORMATS = {
     "DAYOFYEAR": "%j",
     "QUARTER": "%m",
 }
+
+
+def _division_template(sql: str) -> exp.Expr:
+    # The divisions in the templates already use SQLite's native arithmetic.
+    template: exp.Expr = exp.maybe_parse(sql)
+    for div in template.find_all(exp.Div):
+        div.set("typed", True)
+    return template
 
 
 def _transform_create(expression: exp.Expr) -> exp.Expr:
@@ -385,14 +394,160 @@ class SQLiteGenerator(generator.Generator):
             return self.func("STRFTIME", "'%Y-%m-%d %H:%M:%f'", "'now'")
         return super().attimezone_sql(expression)
 
+    _DIVISION_CHAIN: t.ClassVar[exp.Expr] = exp.maybe_parse(
+        """(WITH RECURSIVE _division(_step, _q, _d) AS (
+               SELECT 1, :numerator, :first
+               UNION ALL
+               SELECT _step + 1, :quotient, :divisor FROM _division WHERE _step <= :depth
+           )
+           SELECT _q FROM _division WHERE _step > :depth)"""
+    )
+    _DECIMAL_QUOTIENT: t.ClassVar[exp.Expr] = _division_template(
+        "IIF(:q % :d = 0, :q, CAST(:q AS REAL)) / :d"
+    )
+    # PostgreSQL can round a wide NUMERIC quotient to scale zero. Round just the
+    # remainder so an integral dividend (even one projected as REAL) keeps its low bits.
+    _ROUNDED_QUOTIENT: t.ClassVar[exp.Expr] = _division_template(
+        """CASE WHEN :q % :d = 0 THEN :q / :d
+                WHEN NOT :q / :d BETWEEN -9999999999999999 AND 9999999999999999
+                     AND CAST(:q AS INTEGER) = :q AND TYPEOF(:d) = 'integer'
+                THEN CAST(:q AS INTEGER) / :d + CAST(ROUND(CAST(:q % :d AS REAL) / :d) AS INTEGER)
+                ELSE CAST(:q AS REAL) / :d END"""
+    )
+
     def _prepare_decimal_division(self, expression: exp.Div) -> str | None:
-        # Preserve intermediate quotients and promote decimal literals only for a remainder.
-        if not expression.same_parent:
-            left = exp.integer_literal_value(expression.left)
-            right = exp.integer_literal_value(expression.right)
-            fractional = left is not None and right and left % right != 0
-            self._ensure_float_division(expression, unresolved=not fractional)
-        return None
+        chain = [expression]
+        left = expression.left
+        while (
+            isinstance(inner := left.unnest(), exp.Div)
+            and inner.kind == "decimal"
+            and self._requires_decimal_promotion(inner)
+        ):
+            chain.append(inner)
+            left = inner.left
+        chain.reverse()
+        rounded = (
+            chain[0].args.get("typed")
+            and left.type
+            and (left.type.is_integral_decimal or not left.type.expressions)
+        )
+        # The iterative binary generator can revisit any part of this chain.
+        for node in chain:
+            node.set("typed", True)
+            node.set("decimal_division", "dynamic")
+
+        # SQLite maps DECIMAL casts to REAL. For literals, defer conversion
+        # until the first division that actually needs fractional arithmetic.
+        if isinstance(left.unnest(), exp.Cast) and left.is_type(exp.DType.DECIMAL):
+            return None
+        numerator = exp.integer_literal_value(left)
+        for node in chain:
+            value = exp.integer_literal_value(node.right)
+            if numerator is None or value is None:
+                break
+            if not value or numerator % value:
+                if node is chain[0]:
+                    self._ensure_float_division(node)
+                else:
+                    node.set("expression", exp.cast(node.right, exp.DType.DOUBLE))
+                return None
+            numerator //= value
+        else:
+            return None
+
+        divisors = [
+            node.right
+            for node in chain
+            if exp.integer_literal_value(node.right) != 1 or node.right.comments
+        ]
+        if all(exp.integer_literal_value(d) in (-1, 1) for d in divisors):
+            return None
+
+        # Avoid wrapping each right-nested quotient in another scalar subquery.
+        if len(divisors) == 1 and any(d.kind == "decimal" for d in divisors[0].find_all(exp.Div)):
+            self._ensure_float_division(chain[0])
+            return None
+
+        # Subqueries are illegal in schema expressions and can change the row
+        # scope of aggregates, windows and uncorrelated volatile functions.
+        scope = expression.find_ancestor(exp.Query, exp.ColumnConstraintKind, exp.Index)
+        if (
+            expression.find(exp.Window, exp.AggFunc)
+            or isinstance(scope, (exp.ColumnConstraintKind, exp.Index))
+            or (
+                not isinstance(left.unnest(), exp.Column)
+                and expression.find(exp.Anonymous, *exp.NONDETERMINISTIC_FUNCTIONS)
+            )
+        ):
+            for node in reversed(chain):
+                if exp.integer_literal_value(node.right) in (-1, 1):
+                    continue
+                right = node.right
+                real = exp.cast(right, exp.DType.DOUBLE)
+                node.set(
+                    "expression",
+                    real
+                    if node.find(*self.NON_REPEATABLE_DIVISION_OPERANDS)
+                    else exp.If(this=(node.left % right).eq(0), true=right, false=real),
+                )
+            return None
+
+        # SQLite can flatten a derived table and evaluate its projections on every reference.
+        source = scope.args.get("from_") if scope else None
+        derived = scope and (
+            scope.args.get("with_")
+            or scope.args.get("joins")
+            or (source and isinstance(source.this, exp.Subquery))
+        )
+        quotient = self._ROUNDED_QUOTIENT if rounded else self._DECIMAL_QUOTIENT
+
+        if len(divisors) == 1:
+            right = divisors[0]
+            if not derived and not any(
+                arg.find(exp.Div, *self.NON_REPEATABLE_DIVISION_OPERANDS) for arg in (left, right)
+            ):
+                return self.sql(exp.replace_placeholders(quotient, q=left, d=right))
+            # Bind operands once so repeated references don't duplicate calls or parameters.
+            bound = exp.select(left.as_("_q"), right.as_("_d")).subquery()
+            result = exp.replace_placeholders(quotient, q=exp.column("_q"), d=exp.column("_d"))
+            return self.sql(exp.select(result).from_(bound).subquery())
+
+        # Once the first step needs REAL, the rest of a simple chain can run natively.
+        result = self._decimal_chain(expression, left, divisors, quotient)
+        if (
+            not rounded
+            and not derived
+            and isinstance(left, exp.Column)
+            and exp.integer_literal_value(divisors[0]) not in (-1, 1)
+            and all(isinstance(d, (exp.Column, exp.Literal)) for d in divisors)
+        ):
+            fractional: exp.Expr = exp.cast(left, exp.DType.DOUBLE)
+            for d in divisors:
+                fractional = exp.Div(this=fractional, expression=d.copy(), typed=True)
+            result = exp.If(this=(left % divisors[0]).neq(0), true=fractional, false=result)
+        return self.sql(result)
+
+    def _decimal_chain(
+        self, expression: exp.Div, left: exp.Expr, divisors: list[exp.Expr], quotient: exp.Expr
+    ) -> exp.Expr:
+        # Carry each exact quotient into the next step without copying its inputs.
+        # Local CTE names must not shadow columns in a later divisor.
+        names = {i.name.lower() for i in expression.find_all(exp.Identifier)}
+        template = self._DIVISION_CHAIN.copy()
+        for identifier in template.find_all(exp.Identifier):
+            identifier.set("this", find_new_name(names, identifier.name))
+        step, q, denominator = [exp.column(find_new_name(names, s)) for s in ("_step", "_q", "_d")]
+        divisor = exp.case(step)
+        for i, arg in enumerate(divisors[1:], 1):
+            divisor.when(i, arg, copy=False)
+        return exp.replace_placeholders(
+            template,
+            numerator=left,
+            first=divisors[0],
+            quotient=exp.replace_placeholders(quotient, q=q, d=denominator),
+            divisor=divisor,
+            depth=len(divisors),
+        )
 
     def extract_sql(self, expression: exp.Extract) -> str:
         part = expression.name.upper()

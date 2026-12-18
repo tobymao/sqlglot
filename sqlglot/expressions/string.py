@@ -564,6 +564,11 @@ class FarmFingerprint(Expression, Func):
     _sql_names = ["FARM_FINGERPRINT", "FARMFINGERPRINT64"]
 
 
+class Hash(Expression, Func):
+    arg_types = {"expressions": False}
+    is_var_len_args = True
+
+
 class MD5(Expression, Func):
     _sql_names = ["MD5"]
 

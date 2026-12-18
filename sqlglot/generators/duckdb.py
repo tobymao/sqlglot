@@ -2664,7 +2664,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen.copy()])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen.copy()])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),
@@ -3086,7 +3086,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),

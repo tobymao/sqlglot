@@ -1203,8 +1203,8 @@ def _bitwise_agg_sql(
 ) -> str:
     """
     DuckDB's bitwise aggregate functions only accept integer types. For other types:
-    - DECIMAL/STRING: Use CAST(arg AS INT) to convert directly, will round to nearest int
-    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss
+    - Exact literals, decimal casts and strings can be cast directly to INT.
+    - Floating-point results need explicit rounding because DuckDB casts ties to even.
     """
     if isinstance(expression, exp.BitwiseOrAgg):
         func_name = "BIT_OR"
@@ -1215,8 +1215,10 @@ def _bitwise_agg_sql(
 
     arg = self._with_inferred_type(expression.this)
     if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
-        if arg.is_type(*exp.DataType.FLOAT_TYPES):
-            # float types need to be rounded first due to precision loss
+        # DuckDB evaluates / as DOUBLE even for projected quotients annotated as DECIMAL.
+        if arg.is_type(*exp.DataType.FLOAT_TYPES) or (
+            arg.is_type(exp.DType.DECIMAL) and not isinstance(arg.unnest(), (exp.Cast, exp.Literal))
+        ):
             arg = exp.func("ROUND", arg)
 
         arg = exp.cast(arg, exp.DType.INT)

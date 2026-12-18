@@ -2989,6 +2989,68 @@ class DuckDBGenerator(generator.Generator):
             .else_(expression.this)
         )
 
+    _DIVISION_LAMBDA: t.ClassVar[exp.Expr] = exp.maybe_parse(
+        "LIST_REDUCE(:operands, (x, y) -> CASE WHEN x IS NULL THEN NULL "
+        "WHEN y = 0 THEN ERROR('division by zero') ELSE x DIV y END)"
+    )
+
+    def _integer_division_sql(self, left: exp.Expr, chain: list[exp.Div]) -> str:
+        dtype = left.type
+        if not dtype or not dtype.is_type(*exp.DataType.INTEGER_TYPES):
+            return super()._integer_division_sql(left, chain)
+        wide = dtype.is_type(
+            exp.DType.BIGINT, exp.DType.UBIGINT, exp.DType.INT128, exp.DType.UINT128
+        )
+        if not wide and not isinstance(left.unnest(), exp.Column):
+            return super()._integer_division_sql(left, chain)
+
+        # DuckDB may produce a floating-point value for an integer source expression.
+        operands = [left if left.is_int else exp.cast(left, dtype)]
+        checks = []
+        for node in reversed(chain):
+            right = node.right
+            value = right.unnest()
+            if isinstance(value, exp.Cast) and value.is_type(*exp.DataType.INTEGER_TYPES):
+                value = value.this
+            if not exp.integer_literal_value(value):
+                if not wide or not right.type or not right.is_type(*exp.DataType.INTEGER_TYPES):
+                    return super()._integer_division_sql(left, chain)
+                right = exp.cast(right, right.type)
+                if not node.args.get("safe"):
+                    checks.append(node)
+            if node.args.get("safe"):
+                right = exp.Nullif(this=right, expression=exp.Literal.number(0))
+            operands.append(right)
+
+        # The zero guards below repeat operands. Reduce the list when each operand
+        # must be evaluated once, or when repeating a nested division would duplicate its guards.
+        if checks and any(
+            arg.find(exp.Div, *self.NON_REPEATABLE_DIVISION_OPERANDS)
+            for arg in (left, *(node.right for node in checks))
+        ):
+            return self.sql(
+                exp.replace_placeholders(
+                    self._DIVISION_LAMBDA, operands=exp.Array(expressions=operands)
+                )
+            )
+
+        quotient = operands[0]
+        for right in operands[1:]:
+            quotient = exp.IntDiv(this=quotient, expression=right)
+        if not checks:
+            return self.sql(quotient)
+
+        guards = exp.case().when(left.is_(exp.null()), exp.null())
+        for node in checks:
+            guards.when(
+                node.right.eq(0),
+                exp.func("ERROR", exp.Literal.string("division by zero")),
+                copy=False,
+            )
+            if node is not chain[0]:
+                guards.when(node.right.is_(exp.null()), exp.null(), copy=False)
+        return self.sql(guards.else_(quotient, copy=False))
+
     def trunc_sql(self, expression: exp.Trunc) -> str:
         decimals = expression.args.get("decimals")
         if (

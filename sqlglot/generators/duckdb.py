@@ -1203,8 +1203,8 @@ def _bitwise_agg_sql(
 ) -> str:
     """
     DuckDB's bitwise aggregate functions only accept integer types. For other types:
-    - DECIMAL/STRING: Use CAST(arg AS INT) to convert directly, will round to nearest int
-    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss
+    - Exact literals, decimal casts and strings can be cast directly to INT.
+    - Floating-point results need explicit rounding because DuckDB casts ties to even.
     """
     if isinstance(expression, exp.BitwiseOrAgg):
         func_name = "BIT_OR"
@@ -1215,8 +1215,10 @@ def _bitwise_agg_sql(
 
     arg = self._with_inferred_type(expression.this)
     if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
-        if arg.is_type(*exp.DataType.FLOAT_TYPES):
-            # float types need to be rounded first due to precision loss
+        # DuckDB evaluates / as DOUBLE even for projected quotients annotated as DECIMAL.
+        if arg.is_type(*exp.DataType.FLOAT_TYPES) or (
+            arg.is_type(exp.DType.DECIMAL) and not isinstance(arg.unnest(), (exp.Cast, exp.Literal))
+        ):
             arg = exp.func("ROUND", arg)
 
         arg = exp.cast(arg, exp.DType.INT)
@@ -2988,6 +2990,69 @@ class DuckDBGenerator(generator.Generator):
             .when(exp.func("json_type", expression.this).eq("NULL"), exp.null())
             .else_(expression.this)
         )
+
+    _DIVISION_LAMBDA: t.ClassVar[exp.Expr] = exp.maybe_parse(
+        "LIST_REDUCE(:operands, (x, y) -> CASE WHEN x IS NULL THEN NULL "
+        "WHEN y = 0 THEN ERROR('division by zero') ELSE x DIV y END)"
+    )
+
+    @staticmethod
+    def _division_operand_type(operand: exp.Expr, division: exp.Div) -> exp.DataType | None:
+        if not operand.is_type(*exp.DataType.INTEGER_TYPES):
+            return None
+        # SQLite INT operands can span the full width of the inferred BIGINT quotient.
+        if operand.is_type(exp.DType.INT) and division.is_type(exp.DType.BIGINT):
+            return division.type
+        return operand.type
+
+    def _integer_division_sql(self, left: exp.Expr, chain: list[exp.Div]) -> str:
+        dtype = self._division_operand_type(left, chain[-1])
+        wide = dtype and dtype.is_type(
+            exp.DType.BIGINT, exp.DType.UBIGINT, exp.DType.INT128, exp.DType.UINT128
+        )
+        if not dtype or not (wide or isinstance(left.unnest(), exp.Column)):
+            return super()._integer_division_sql(left, chain)
+
+        # DuckDB can return a float for an integer source expression such as FLOOR.
+        operands = [left if left.is_int else exp.cast(left, dtype)]
+        checks = []
+        for node in reversed(chain):
+            right = node.right
+            safe = node.args.get("safe")
+            value = right.unnest()
+            if isinstance(value, exp.Cast) and value.is_type(*exp.DataType.INTEGER_TYPES):
+                value = value.this
+            divisor = exp.integer_literal_value(value)
+            if divisor is None or (divisor == 0 and not safe):
+                right_type = self._division_operand_type(right, node)
+                if not wide or not right_type:
+                    return super()._integer_division_sql(left, chain)
+                right = exp.cast(right, right_type)
+                if not safe:
+                    checks.append(node)
+            if safe:
+                right = exp.Nullif(this=right, expression=exp.Literal.number(0))
+            operands.append(right)
+
+        # Evaluate each operand only once when a guard could duplicate a subquery or binding.
+        if checks and any(
+            arg.find(exp.Div, *self.NON_REPEATABLE_DIVISION_OPERANDS)
+            for arg in (left, *(node.right for node in checks))
+        ):
+            args = exp.Array(expressions=operands)
+            return self.sql(exp.replace_placeholders(self._DIVISION_LAMBDA, operands=args))
+
+        quotient = exp._combine(operands, exp.IntDiv, copy=False, wrap=False)
+        if not checks:
+            return self.sql(quotient)
+
+        guards = exp.case().when(left.is_(exp.null()), exp.null())
+        error = exp.func("ERROR", exp.Literal.string("division by zero"))
+        for node in checks:
+            guards.when(node.right.eq(0), error.copy(), copy=False)
+            if node is not chain[0]:
+                guards.when(node.right.is_(exp.null()), exp.null(), copy=False)
+        return self.sql(guards.else_(quotient, copy=False))
 
     def trunc_sql(self, expression: exp.Trunc) -> str:
         decimals = expression.args.get("decimals")

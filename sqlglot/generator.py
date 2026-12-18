@@ -402,6 +402,18 @@ class Generator:
     # Whether the native integer division operator returns NULL for a zero divisor instead of raising
     SAFE_INT_DIVISION = False
 
+    # Whether DECIMAL without parameters preserves the operand's precision and scale.
+    SUPPORTS_UNCONSTRAINED_DECIMAL = False
+
+    # Repeating these operands can change evaluation or positional parameter binding.
+    NON_REPEATABLE_DIVISION_OPERANDS = (
+        exp.Query,
+        exp.Placeholder,
+        exp.Parameter,
+        exp.Anonymous,
+        *exp.NONDETERMINISTIC_FUNCTIONS,
+    )
+
     # The infix integer division operator, e.g. DIV in MySQL. If unset, IntDiv is a truncated division
     INT_DIV_OPERATOR: str | None = None
 
@@ -4891,26 +4903,122 @@ class Generator:
             divisor = expression.right
             divisor.replace(exp.Nullif(this=divisor.copy(), expression=exp.Literal.number(0)))
 
-    def div_sql(self, expression: exp.Div) -> str:
-        l, r = expression.left, expression.right
+    def _ensure_float_division(self, expression: exp.Div, *, unresolved: bool = False) -> None:
+        # Without source annotation, preserve existing exact decimal operands.
+        types = exp.DataType.REAL_TYPES if unresolved else exp.DataType.FLOAT_TYPES
+        left = expression.left
+        if not left.is_type(*types) and not expression.right.is_type(*types):
+            expression.set(
+                "this", exp.cast(left, exp.DType.DOUBLE, copy=False, dialect=self.dialect)
+            )
+
+    def _requires_decimal_promotion(self, expression: exp.Div) -> bool:
+        if expression.args.get("decimal_division") == "preserve":
+            return False
+
+        mode = self.dialect.DECIMAL_DIVISION
+        if expression.args.get("typed") and (
+            not mode or mode == expression.args.get("decimal_division")
+        ):
+            return False
+
+        # Scale-zero decimals can be emitted as integers, including through a projection.
+        return all(
+            not arg.is_type(*exp.DataType.REAL_TYPES) or (arg.type and arg.type.is_integral_decimal)
+            for arg in (expression.left, expression.right)
+        )
+
+    def _prepare_decimal_division(self, expression: exp.Div) -> str | None:
+        operand = expression.left
+        integer = exp.integer_literal_value(operand)
+        unbounded = self.SUPPORTS_UNCONSTRAINED_DECIMAL
+
+        # PostgreSQL can choose too little scale even for literal quotients.
+        # Scale the divisor so wide numerators such as SUM remain unconstrained.
+        scale = 18
+        if unbounded or (integer is None and operand.type and operand.type.is_integral_decimal):
+            if expression.type and len(expression.type.expressions) == 2:
+                scale = exp.integer_literal_value(expression.type.expressions[1].this) or scale
+            right = expression.right
+            divisor = exp.integer_literal_value(right)
+            if divisor is not None or right.is_type(*exp.DataType.INTEGER_TYPES):
+                operand, integer = right, divisor
+            elif unbounded:
+                # ROUND supplies a scale without limiting either computed operand's width.
+                decimal = exp.cast(operand, exp.DType.DECIMAL, copy=False)
+                expression.set("this", exp.Round(this=decimal, decimals=exp.Literal.number(scale)))
+                return None
+
+        params = operand.type.expressions if operand.type else []
+        precision = (
+            len(str(abs(integer)))
+            if integer is not None
+            else (exp.integer_literal_value(params[0].this) if params else None)
+        )
+        scale = max(0, min(scale, 38 - (precision or 0)))
+        cast_type = exp.DType.DECIMAL.into_expr(
+            expressions=[exp.DataTypeParam(this=exp.Literal.number(n)) for n in (38, scale)]
+        )
+        key = "this" if operand is expression.left else "expression"
+        expression.set(key, exp.Cast(this=operand, to=cast_type))
+        return None
+
+    def _prepare_division(self, expression: exp.Div) -> str | None:
+        kind = expression.kind
+        if self.dialect.TYPED_DIVISION:
+            if kind == "decimal" and self._requires_decimal_promotion(expression):
+                if sql := self._prepare_decimal_division(expression):
+                    return sql
+                # Left-associative divisions can stay flat for iterative generation.
+                if not isinstance(expression.left, exp.Div):
+                    expression.set("this", exp._wrap(expression.left, exp.Binary))
+                expression.set("expression", exp._wrap(expression.right, exp.Binary))
+            elif kind == "float" or (kind is None and not expression.args.get("typed")):
+                self._ensure_float_division(expression, unresolved=kind is None)
+
+        elif kind == "integer":
+            # Keep chains iterative so targets can truncate each intermediate quotient.
+            chain = [expression]
+            left = expression.left
+            while isinstance(left, exp.Div) and left.kind == "integer":
+                chain.append(left)
+                left = left.left
+            return self._integer_division_sql(left, chain)
+
         self.nullif_zero_divisor(expression)
+        return None
 
-        if self.dialect.TYPED_DIVISION and not expression.args.get("typed"):
-            if not l.is_type(*exp.DataType.REAL_TYPES) and not r.is_type(*exp.DataType.REAL_TYPES):
-                l.replace(exp.cast(l.copy(), to=exp.DType.DOUBLE))
+    def _integer_division_sql(self, left: exp.Expr, chain: list[exp.Div]) -> str:
+        # An inferred integer can be floating point on the target, e.g. FLOOR in DuckDB.
+        integral = left.is_int or isinstance(left, exp.Cast)
+        for node in reversed(chain):
+            right = node.right
+            self.nullif_zero_divisor(node)
+            if (
+                integral
+                and (right.is_int or isinstance(right, exp.Cast))
+                and (
+                    node.args.get("safe")
+                    or not self.SAFE_INT_DIVISION
+                    or exp.integer_literal_value(right)
+                )
+            ):
+                left = exp.IntDiv(this=left, expression=node.right)
+                if self.INT_DIV_OPERATOR:
+                    continue
+                sql = self.sql(left)
+            else:
+                sql = self._truncated_div_sql(left, node.right)
 
-        elif not self.dialect.TYPED_DIVISION and expression.args.get("typed"):
-            if l.is_type(*exp.DataType.INTEGER_TYPES) and r.is_type(*exp.DataType.INTEGER_TYPES):
-                # Native integer division depends on the target's operand types, which may differ
-                # from the source's (e.g. FLOOR(int) is DOUBLE in DuckDB), unless the operands are
-                # integer literals or casts
-                if all(e.is_int or isinstance(e, exp.Cast) for e in (l, r)) and (
-                    expression.args.get("safe") or not self.SAFE_INT_DIVISION
-                ):
-                    return self.sql(exp.IntDiv(this=l, expression=expression.right))
-                return self._truncated_div_sql(l, expression.right)
+            if node is chain[0]:
+                return sql
+            left = exp.Var(this=sql)
+            integral = True
 
-        return self.binary(expression, "/")
+        return self.sql(left)
+
+    def div_sql(self, expression: exp.Div) -> str:
+        return self._prepare_division(expression) or self.binary(expression, "/")
 
     def safedivide_sql(self, expression: exp.SafeDivide) -> str:
         n = exp._wrap(expression.this, exp.Binary)
@@ -5112,6 +5220,11 @@ class Generator:
                 or (is_is and not isinstance(node.expression, exp.Boolean))
                 or node.args.get("negate") == negate
             ):
+                # Flattened divisions still need their own promotion and zero handling.
+                if node is not expression and type(node) is exp.Div:
+                    if sql := self._prepare_division(node):
+                        sqls.append(sql)
+                        continue
                 op_func = node.args.get("operator")
                 if op_func:
                     op = self.sql(op_func)

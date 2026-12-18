@@ -385,6 +385,15 @@ class SQLiteGenerator(generator.Generator):
             return self.func("STRFTIME", "'%Y-%m-%d %H:%M:%f'", "'now'")
         return super().attimezone_sql(expression)
 
+    def _prepare_decimal_division(self, expression: exp.Div) -> str | None:
+        # Preserve intermediate quotients and promote decimal literals only for a remainder.
+        if not expression.same_parent:
+            left = exp.integer_literal_value(expression.left)
+            right = exp.integer_literal_value(expression.right)
+            fractional = left is not None and right and left % right != 0
+            self._ensure_float_division(expression, unresolved=not fractional)
+        return None
+
     def extract_sql(self, expression: exp.Extract) -> str:
         part = expression.name.upper()
         fmt = DATE_PART_FORMATS.get(part)

@@ -18,6 +18,8 @@ from sqlglot.typing.duckdb import EXPRESSION_METADATA
 
 
 class DuckDB(Dialect):
+    # Leave decimal operands intact when generating division for typed targets.
+    DECIMAL_DIVISION = "preserve"
     FOLD_SUBDAY_DATE_INTERVALS = (exp.Add, exp.Sub)
     NULL_ORDERING = "nulls_are_last"
     LEAST_GREATEST_IGNORES_NULLS = True

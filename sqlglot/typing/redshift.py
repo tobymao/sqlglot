@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import typing as t
 
+import sqlglot.typing
 from sqlglot import exp
 from sqlglot.typing.postgres import EXPRESSION_METADATA
 
@@ -41,6 +42,7 @@ def _annotate_sha2(self: TypeAnnotator, expression: exp.SHA2) -> exp.Expr:
 
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
+    exp.Sum: sqlglot.typing.EXPRESSION_METADATA[exp.Sum],
     exp.AtTimeZone: {"annotator": _annotate_at_time_zone},
     exp.Extract: {"annotator": _annotate_extract},
     exp.SHA2: {"annotator": _annotate_sha2},

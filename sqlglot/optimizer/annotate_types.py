@@ -1156,6 +1156,12 @@ class TypeAnnotator:
         left_type = left.type.this if left.type else exp.DType.UNKNOWN
         right_type = right.type.this if right.type else exp.DType.UNKNOWN
 
+        # A bare NULL takes the other operand's type when resolving the division operator.
+        if left_type == exp.DType.NULL:
+            left_type = right_type
+        elif right_type == exp.DType.NULL:
+            right_type = left_type
+
         if (
             expression.args.get("typed")
             and left_type in exp.DataType.INTEGER_TYPES

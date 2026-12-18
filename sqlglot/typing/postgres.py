@@ -28,6 +28,12 @@ def _annotate_math_function(self: TypeAnnotator, expression: exp.Expr) -> exp.Ex
     return annotate_int_as_double(self, expression)
 
 
+def _annotate_sum(self: TypeAnnotator, expression: exp.Sum) -> exp.Expr:
+    if expression.this.is_type(exp.DType.BIGINT):
+        return self._set_type(expression, exp.DType.DECIMAL)
+    return self._annotate_by_args(expression, "this", "expressions", promote=True)
+
+
 def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp.Expr:
     self._annotate_binary(expression)
     left, right = expression.left, expression.right
@@ -47,6 +53,7 @@ def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
     exp.Div: {"annotator": lambda self, e: self._annotate_div(e, coerce_integer_operands=True)},
+    exp.Sum: {"annotator": _annotate_sum},
     exp.Literal: {"annotator": annotate_signed_integer_literal},
     exp.Neg: {"annotator": annotate_signed_integer_literal},
     **{

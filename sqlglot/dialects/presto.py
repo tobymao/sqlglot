@@ -24,6 +24,7 @@ class Presto(Dialect):
     TIME_FORMAT = MySQL.TIME_FORMAT
     STRICT_STRING_CONCAT = True
     TYPED_DIVISION = True
+    DECIMAL_DIVISION: str | None = "scale"
     TABLESAMPLE_SIZE_IS_PERCENT = True
     LOG_BASE_FIRST: bool | None = None
     SUPPORTS_LIMIT_ALL = True

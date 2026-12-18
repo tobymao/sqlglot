@@ -7108,6 +7108,8 @@ class Parser:
             if isinstance(this, exp.Div):
                 this.set("typed", self.dialect.TYPED_DIVISION)
                 this.set("safe", self.dialect.SAFE_DIVISION)
+                if self.dialect.DECIMAL_DIVISION:
+                    this.set("decimal_division", self.dialect.DECIMAL_DIVISION)
             elif isinstance(this, exp.Mod):
                 this.set("safe", self.dialect.SAFE_DIVISION)
 

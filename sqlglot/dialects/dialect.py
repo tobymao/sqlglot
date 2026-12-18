@@ -2474,7 +2474,7 @@ def is_parse_json(expression: exp.Expr) -> bool:
 
 def isnull_to_is_null(args: BuilderArgs, negate: bool = False) -> exp.Expr:
     this = seq_get(args, 0)
-    if isinstance(this, (exp.Predicate, exp.Connector, exp.Not)):
+    if isinstance(this, (exp.Predicate, exp.Connector, exp.Not, exp.Escape)):
         this = exp.Paren(this=this)
     is_null = exp.Is(this=this, expression=exp.null())
     return exp.Paren(this=exp.Not(this=is_null) if negate else is_null)

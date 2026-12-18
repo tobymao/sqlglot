@@ -5199,6 +5199,14 @@ class Generator:
     def _extremum_coalesce_sql(self, args: list[str]) -> str:
         return self.func("COALESCE", *args)
 
+    def monthsbetween_sql(self, expression: exp.MonthsBetween) -> str:
+        return self.func(
+            self.function_name(expression),
+            expression.this,
+            expression.expression,
+            expression.args.get("roundoff"),
+        )
+
     def function_fallback_sql(self, expression: exp.Func) -> str:
         args = []
 

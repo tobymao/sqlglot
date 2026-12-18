@@ -458,6 +458,18 @@ class HiveGenerator(generator.Generator):
 
         return super().format_time(expression, inverse_time_mapping, inverse_time_trie)
 
+    def is_sql(self, expression: exp.Is) -> str:
+        # A star can expand in ISNULL(t.*), but t.* IS NULL is invalid.
+        this = expression.this
+        if (
+            isinstance(this, (exp.Star, exp.Column, exp.Dot))
+            and this.is_star
+            and isinstance(expression.expression, exp.Null)
+        ):
+            return self.func("ISNOTNULL" if expression.args.get("negate") else "ISNULL", this)
+
+        return super().is_sql(expression)
+
     def ignorenulls_sql(self, expression: exp.IgnoreNulls) -> str:
         this = expression.this
         if isinstance(this, self.IGNORE_NULLS_FUNCS):

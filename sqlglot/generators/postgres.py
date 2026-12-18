@@ -280,13 +280,21 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
     if decimals == "0" and expression.text("truncate") == "HALF_TO_EVEN":
         # PostgreSQL rounds numeric ties away from zero. When the whole part is even,
         # a tie has an absolute remainder of 0.5 modulo 2 and must round toward zero.
-        return self.sql(
-            exp.If(
-                this=exp.Abs(this=this % 2).eq(exp.Literal.number("0.5")),
-                true=exp.Trunc(this=this.copy()),
-                false=exp.Round(this=this.copy()),
-            )
+        source = None
+        if this.find(exp.Placeholder, exp.Parameter):
+            # Bind once and avoid the % operator in SQL with psycopg placeholders.
+            if this.is_type(exp.DType.UNKNOWN):
+                this = exp.cast(this, exp.DType.DECIMAL)
+            source = exp.select(this.as_("_v")).subquery("_round")
+            this = exp.column("_v")
+
+        remainder = exp.var(self.func("MOD", this, "2")) if source else this % 2
+        rounded = exp.If(
+            this=exp.Abs(this=remainder).eq(exp.Literal.number("0.5")),
+            true=exp.Trunc(this=this.copy()),
+            false=exp.Round(this=this.copy()),
         )
+        return self.sql(exp.select(rounded).from_(source).subquery() if source else rounded)
 
     return self.func("ROUND", this, decimals)
 

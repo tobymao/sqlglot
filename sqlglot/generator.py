@@ -4921,6 +4921,8 @@ class Generator:
             not mode or mode == expression.args.get("decimal_division")
         ):
             return False
+        if mode == "dynamic":
+            return True
 
         # Scale-zero decimals can be emitted as integers, including through a projection.
         return all(

@@ -514,7 +514,7 @@ class Dialect(metaclass=_Dialect):
     DECIMAL_DIVISION: str | None = None
     """
     By default, division of scale-zero decimals can produce a fractional result.
-    "scale" keeps the operands' scale.
+    "scale" keeps the operands' scale and "dynamic" depends on runtime storage.
     """
 
     SAFE_DIVISION = False

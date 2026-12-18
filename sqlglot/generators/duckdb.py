@@ -4398,7 +4398,7 @@ class DuckDBGenerator(generator.Generator):
 
         return self.func("ARRAY_TO_STRING", expression.this, expression.expression)
 
-    def _binary_concat_sql(self, expression: exp.Concat | exp.DPipe, sql: str) -> str:
+    def _binary_concat_sql(self, expression: exp.Expr, sql: str) -> str:
         # DuckDB binds BLOB || NULL as untyped NULL. A flattened || chain can
         # hide such an operand even when its inferred type is binary.
         if _is_binary(expression) and any(

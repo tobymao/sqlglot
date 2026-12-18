@@ -305,6 +305,7 @@ def _left_right_sql(self: PostgresGenerator, expression: exp.Left | exp.Right) -
 class PostgresGenerator(generator.Generator):
     BARE_OPERATORS = {"<=>"}
     DAYOFWEEK_ZERO_BASED = True
+    ARRAY_POSITION_RETURNS_NULL_ON_MISS = True
     SELECT_KINDS = ()
     VARIANCE_NAME = "VAR_SAMP"
     DATE_PART_WITH_EXPRESSION = "DATE_PART"

@@ -377,6 +377,7 @@ def _eliminate_dot_variant_lookup(expression: exp.Expr) -> exp.Expr:
 class SnowflakeGenerator(generator.Generator):
     DAYOFWEEK_NAME = "DAYOFWEEK"
     DAYOFWEEK_ZERO_BASED = True
+    ARRAY_POSITION_ZERO_BASED = True
     BYTE_STRING_FUNCTION = "HEX_DECODE_BINARY"
     SELECT_KINDS = ()
     PARAMETER_TOKEN = "$"
@@ -430,11 +431,6 @@ class SnowflakeGenerator(generator.Generator):
             e.expression
             if e.args.get("ensure_variant") is False
             else exp.cast(e.expression, exp.DType.VARIANT, copy=False),
-            e.this,
-        ),
-        exp.ArrayPosition: lambda self, e: self.func(
-            "ARRAY_POSITION",
-            e.expression,
             e.this,
         ),
         exp.ArrayIntersect: rename_func("ARRAY_INTERSECTION"),

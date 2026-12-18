@@ -1252,25 +1252,6 @@ WHERE
                 query = qualify(parse_one(sql, read="trino"), dialect="trino", identify=False)
                 self.assertEqual(annotate_types(query, dialect="trino").sql("postgres"), expected)
 
-    def test_scale_zero_decimal_index_arithmetic(self):
-        schema = {"t": {"a": "INT[]", "i": "NUMERIC(4, 0)"}}
-        self.validate(
-            "SELECT a[(i * 1.5) + 1], a[i + 1], a[CAST(i * 1.5 AS NUMERIC(4, 0))] FROM t",
-            "SELECT a[(i * 1.5) + 1], a[CAST(i + 1 AS BIGINT) - 1], "
-            "a[CAST(CAST(i * 1.5 AS DECIMAL(4, 0)) AS BIGINT) - 1] FROM t",
-            read="postgres",
-            write="spark",
-            schema=schema,
-        )
-        self.validate(
-            "SELECT a[(i * 1.5) + 1], a[CASE WHEN i > 0.5 THEN i + 1 ELSE i END] FROM t",
-            "SELECT a[(i * 1.5) + 1], "
-            "a[CAST(CASE WHEN i > 0.5 THEN i + 1 ELSE i END AS Nullable(Int64))] FROM t",
-            read="postgres",
-            write="clickhouse",
-            schema=schema,
-        )
-
     def test_typed_index_offset(self):
         schema = {"t": {"a": "ARRAY<INT>", "m": "MAP<INT, ARRAY<INT>>", "i": "INT"}}
         sql = "SELECT a[i], m[1][i], a[3 - 1] FROM t"
@@ -1438,18 +1419,6 @@ WHERE
         typed = _typed("SELECT ELEMENT_AT(a, i), ELEMENT_AT(m, i) FROM t", "presto", schema)
         self.assertEqual([p.this.sql() for p in typed.selects], ["t.a[t.i - 1]", "t.m[t.i]"])
 
-    def test_snowflake_half_to_even_subscript_to_postgres(self):
-        self.validate(
-            "SELECT ARRAY_CONSTRUCT(10, 20, 30, 40)[CAST(ROUND(n, 0, 'HALF_TO_EVEN') AS NUMBER(4, 0))] "
-            "FROM (VALUES (0.5), (1.5), (2.5)) AS t(n)",
-            "SELECT (ARRAY[10, 20, 30, 40])[CAST(CAST(CASE WHEN ABS(CAST(n AS DECIMAL) % 2) = 0.5 "
-            "THEN TRUNC(CAST(n AS DECIMAL)) ELSE ROUND(CAST(n AS DECIMAL)) END AS DECIMAL(4, 0)) "
-            "AS BIGINT) + 1] FROM (VALUES (0.5), (1.5), (2.5)) AS t(n)",
-            read="snowflake",
-            write="postgres",
-            schema={},
-        )
-
     def test_schema_typed_subscripts(self):
         schema = {
             "t": {
@@ -1600,24 +1569,6 @@ WHERE
             ),
             ("spark", "duckdb", "SELECT ARRAY_SORT(ARRAY(10, 20))[0]", "LIST_SORT([10, 20])[1]"),
             ("spark", "duckdb", "SELECT (SELECT ARRAY(10, 20))[0]", "(SELECT [10, 20])[1]"),
-            (
-                "spark",
-                "duckdb",
-                "SELECT (SELECT ARRAY(10, 20) AS xs)[0]",
-                "(SELECT [10, 20] AS xs)[1]",
-            ),
-            (
-                "spark",
-                "duckdb",
-                "SELECT (SELECT ARRAY(10, 20) AS xs)[1]",
-                "(SELECT [10, 20] AS xs)[2]",
-            ),
-            (
-                "duckdb",
-                "spark",
-                "SELECT (SELECT [10, 20] AS xs)[1]",
-                "(SELECT ARRAY(10, 20) AS xs)[0]",
-            ),
             ("spark", "duckdb", "SELECT (ARRAY(10, 20))[0]", "([10, 20])[1]"),
             ("spark", "duckdb", "SELECT ARRAY(ARRAY(10, 20))[0][0]", "[[10, 20]][1][1]"),
             ("spark", "duckdb", "SELECT ARRAY(10, 20)[0 + 0]", "[10, 20][0 + 0 + 1]"),

@@ -3648,35 +3648,43 @@ class DuckDBGenerator(generator.Generator):
         return self.sql(exp.Least(this=levenshtein, expressions=[max_dist]))
 
     def pad_sql(self, expression: exp.Pad) -> str:
-        """
-        Handle RPAD/LPAD for VARCHAR and BINARY types.
+        value = expression.this
+        pattern = expression.args.get("fill_pattern")
+        value_is_binary = _is_binary(value)
+        pattern_is_binary = pattern is not None and _is_binary(pattern)
 
-        For VARCHAR: Delegate to parent class
-        For BINARY: Lower to: input || REPEAT(pad, GREATEST(0, target_len - OCTET_LENGTH(input)))
-        """
-        string_arg = expression.this
-        fill_arg = expression.args.get("fill_pattern") or exp.Literal.string(" ")
+        if not value_is_binary and not pattern_is_binary:
+            return super().pad_sql(expression)
 
-        if _is_binary(string_arg) or _is_binary(fill_arg):
-            length_arg = expression.expression
-            is_left = expression.args.get("is_left")
+        if not value_is_binary:
+            value = exp.cast(value, exp.DType.BINARY)
+        if pattern is None or not pattern_is_binary:
+            pattern = exp.cast(pattern or exp.Literal.string(" "), exp.DType.BINARY)
 
-            input_len = exp.ByteLength(this=string_arg)
-            chars_needed = length_arg - input_len
-            pad_count = exp.Greatest(
-                this=exp.Literal.number(0), expressions=[chars_needed], ignore_nulls=True
-            )
-            repeat_expr = exp.Repeat(this=fill_arg, times=pad_count)
+        length = expression.expression
+        if not length.is_type(*exp.DataType.INTEGER_TYPES):
+            length = exp.cast(length, exp.DType.BIGINT)
 
-            left, right = string_arg, repeat_expr
-            if is_left:
-                left, right = right, left
+        size = exp.ByteLength(this=value)
+        width = exp.ByteLength(this=pattern)
+        missing = length - size
 
-            result = exp.DPipe(this=left, expression=right)
-            return self.sql(result)
-
-        # For VARCHAR: Delegate to parent class (handles PAD_FILL_PATTERN_IS_REQUIRED)
-        return super().pad_sql(expression)
+        # ARRAY_SLICE on a BLOB uses one-based, inclusive byte offsets.
+        end = exp.Greatest(this=length, expressions=[exp.Literal.number(0)], ignore_nulls=True)
+        truncated = exp.ArraySlice(this=value, start=exp.Literal.number(1), end=end)
+        padding = exp.DPipe(
+            this=exp.Repeat(this=pattern, times=missing // width),
+            expression=exp.ArraySlice(
+                this=pattern, start=exp.Literal.number(1), end=missing % width
+            ),
+        )
+        left, right = (padding, value) if expression.args.get("is_left") else (value, padding)
+        return self.sql(
+            exp.case()
+            .when(exp.or_(length.is_(exp.null()), pattern.is_(exp.null())), exp.null(), copy=False)
+            .when(exp.or_(length <= size, width.eq(0)), truncated, copy=False)
+            .else_(exp.DPipe(this=left, expression=right), copy=False)
+        )
 
     def minhash_sql(self, expression: exp.Minhash) -> str:
         k = expression.this
@@ -4389,6 +4397,22 @@ class DuckDBGenerator(generator.Generator):
             )
 
         return self.func("ARRAY_TO_STRING", expression.this, expression.expression)
+
+    def _binary_concat_sql(self, expression: exp.Concat | exp.DPipe, sql: str) -> str:
+        # DuckDB binds BLOB || NULL as untyped NULL. A flattened || chain can
+        # hide such an operand even when its inferred type is binary.
+        if _is_binary(expression) and any(
+            isinstance(arg, exp.DPipe) or not _is_binary(arg)
+            for arg in expression.iter_expressions()
+        ):
+            return _gen_with_cast_to_blob(self, expression, sql)
+        return sql
+
+    def concat_sql(self, expression: exp.Concat) -> str:
+        return self._binary_concat_sql(expression, super().concat_sql(expression))
+
+    def dpipe_sql(self, expression: exp.DPipe) -> str:
+        return self._binary_concat_sql(expression, super().dpipe_sql(expression))
 
     def concatws_sql(self, expression: exp.ConcatWs) -> str:
         # DuckDB-specific: handle binary types using DPipe (||) operator

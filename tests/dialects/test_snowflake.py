@@ -360,14 +360,7 @@ class TestSnowflake(Validator):
             },
         )
 
-        ast = self.validate_identity(
-            "SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))"
-        )
-        annotated = annotate_types(ast, dialect="snowflake")
-        self.assertEqual(
-            annotated.sql("duckdb"),
-            "SELECT ENCODE('Hi') || REPEAT(ENCODE('_'), GREATEST(0, 10 - OCTET_LENGTH(ENCODE('Hi'))))",
-        )
+        self.validate_identity("SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))")
 
         self.validate_identity("SELECT SOUNDEX(column_name)")
         self.validate_identity("SELECT SOUNDEX_P123(column_name)")

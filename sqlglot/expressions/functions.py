@@ -140,12 +140,12 @@ class EqualNull(Expression, Func):
 
 
 class Greatest(Expression, Func):
-    arg_types = {"this": True, "expressions": False, "ignore_nulls": True}
+    arg_types = {"this": True, "expressions": False, "ignore_nulls": False}
     is_var_len_args = True
 
 
 class Least(Expression, Func):
-    arg_types = {"this": True, "expressions": False, "ignore_nulls": True}
+    arg_types = {"this": True, "expressions": False, "ignore_nulls": False}
     is_var_len_args = True
 
 

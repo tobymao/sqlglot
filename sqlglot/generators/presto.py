@@ -504,7 +504,7 @@ class PrestoGenerator(generator.Generator):
         return super().datatype_sql(expression)
 
     def _greatest_least_sql(self, expression: exp.Greatest | exp.Least, array_func: str) -> str:
-        if not expression.expressions or not expression.args.get("ignore_nulls"):
+        if not expression.expressions or expression.args.get("ignore_nulls") is False:
             return self.function_fallback_sql(expression)
 
         array = self.func(

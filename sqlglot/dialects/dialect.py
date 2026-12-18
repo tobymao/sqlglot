@@ -973,11 +973,15 @@ class Dialect(metaclass=_Dialect):
     lambda's second parameter, or None if the dialect doesn't specify it.
     """
 
-    LEAST_GREATEST_IGNORES_NULLS = True
+    LEAST_GREATEST_IGNORES_NULLS: bool | None = None
     """
-    Whether LEAST/GREATEST functions ignore NULL values, e.g:
-    - BigQuery, Snowflake, MySQL, Presto/Trino: LEAST(1, NULL, 2) -> NULL
-    - Spark, Postgres, DuckDB, TSQL: LEAST(1, NULL, 2) -> 1
+    Whether LEAST/GREATEST skip NULL arguments:
+    - True: NULLs are skipped, e.g. LEAST(1, NULL, 2) -> 1 (Postgres, Spark, DuckDB, T-SQL).
+    - False: any NULL makes the result NULL, e.g. LEAST(1, NULL, 2) -> NULL (BigQuery,
+      MySQL, Oracle, Snowflake, Presto/Trino).
+    - None: unknown, so the base generator leaves calls to or from this dialect unchanged.
+      The DuckDB, Presto, Snowflake and SQLite generators handle NULLs themselves and
+      treat a None source as True.
     """
 
     PRIORITIZE_NON_LITERAL_TYPES = False
@@ -1900,51 +1904,63 @@ def months_between_sql(self: Generator, expression: exp.MonthsBetween) -> str:
     """
     Transpile MONTHS_BETWEEN to dialects that don't have native support.
 
-    Snowflake's MONTHS_BETWEEN returns whole months + fractional part where:
-    - Fractional part = (DAY(date1) - DAY(date2)) / 31
-    - Special case: If both dates are last day of month, fractional part = 0
-
-    Formula: DATEDIFF('month', date2, date1) + (DAY(date1) - DAY(date2)) / 31.0
+    Snowflake, Spark, Hive and Oracle return whole months + fractional part where:
+    - Fractional part = (DAY(date1) - DAY(date2)) / 31 + (SECONDS(date1) - SECONDS(date2)) / (31 * 86400),
+      where SECONDS is the number of whole seconds since midnight
+    - Special case: If both dates have the same day of month or are both the last day of
+      their month, fractional part = 0 and the time of day is ignored
     """
     date1 = expression.this
     date2 = expression.expression
 
-    # Cast to DATE to ensure consistent behavior
-    date1_cast = exp.cast(date1, exp.DType.DATE, copy=False)
-    date2_cast = exp.cast(date2, exp.DType.DATE, copy=False)
+    if expression.args.get("uses_string_timezones"):
+        # Strings keep their time zone and are converted to the session time zone
+        date1, date2 = (
+            exp.cast(arg, exp.DType.TIMESTAMPTZ)
+            if arg.is_string or self._with_inferred_type(arg).is_type(*exp.DataType.TEXT_TYPES)
+            else arg
+            for arg in (date1, date2)
+        )
 
-    # Whole months: DATEDIFF('month', date2, date1)
+    date1_cast = exp.cast(date1, exp.DType.DATE)
+    date2_cast = exp.cast(date2, exp.DType.DATE)
+
     whole_months = exp.DateDiff(this=date1_cast, expression=date2_cast, unit=exp.var("month"))
 
-    # Day components
     day1 = exp.Day(this=date1_cast.copy())
     day2 = exp.Day(this=date2_cast.copy())
 
-    # Last day of month components
-    last_day_of_month1 = exp.LastDay(this=date1_cast.copy())
-    last_day_of_month2 = exp.LastDay(this=date2_cast.copy())
-
-    day_of_last_day1 = exp.Day(this=last_day_of_month1)
-    day_of_last_day2 = exp.Day(this=last_day_of_month2)
-
-    # Check if both are last day of month
-    last_day1 = exp.EQ(this=day1.copy(), expression=day_of_last_day1)
-    last_day2 = exp.EQ(this=day2.copy(), expression=day_of_last_day2)
-    both_last_day = exp.And(this=last_day1, expression=last_day2)
-
-    # Fractional part: (DAY(date1) - DAY(date2)) / 31.0
-    fractional = exp.Div(
-        this=exp.Paren(this=exp.Sub(this=day1.copy(), expression=day2.copy())),
-        expression=exp.Literal.number("31.0"),
+    last_day1 = exp.EQ(
+        this=day1.copy(), expression=exp.Day(this=exp.LastDay(this=date1_cast.copy()))
+    )
+    last_day2 = exp.EQ(
+        this=day2.copy(), expression=exp.Day(this=exp.LastDay(this=date2_cast.copy()))
+    )
+    whole_months_only = exp.or_(
+        exp.EQ(this=day1.copy(), expression=day2.copy()),
+        exp.and_(last_day1, last_day2, copy=False),
+        copy=False,
     )
 
-    # If both are last day of month, fractional = 0, else calculate fractional
-    fractional_with_check = exp.If(
-        this=both_last_day, true=exp.Literal.number("0"), false=fractional
+    seconds1 = exp.DateDiff(
+        this=exp.cast(date1, exp.DType.TIMESTAMP),
+        expression=date1_cast.copy(),
+        unit=exp.var("second"),
+    )
+    seconds2 = exp.DateDiff(
+        this=exp.cast(date2, exp.DType.TIMESTAMP),
+        expression=date2_cast.copy(),
+        unit=exp.var("second"),
     )
 
-    # Final result: whole_months + fractional
-    result = exp.Add(this=whole_months, expression=fractional_with_check)
+    fractional = exp.Add(
+        this=(day1 - day2) / exp.Literal.number("31.0"),
+        expression=(seconds1 - seconds2) / exp.Literal.number("2678400.0"),  # seconds in 31 days
+    )
+
+    result = whole_months + exp.If(
+        this=whole_months_only, true=exp.Literal.number("0"), false=fractional
+    )
 
     return self.sql(result)
 
@@ -2472,11 +2488,12 @@ def is_parse_json(expression: exp.Expr) -> bool:
     )
 
 
-def isnull_to_is_null(args: BuilderArgs) -> exp.Expr:
+def isnull_to_is_null(args: BuilderArgs, negate: bool = False) -> exp.Expr:
     this = seq_get(args, 0)
-    if isinstance(this, (exp.Predicate, exp.Connector, exp.Not)):
+    if isinstance(this, (exp.Predicate, exp.Connector, exp.Not, exp.Escape)):
         this = exp.Paren(this=this)
-    return exp.Paren(this=exp.Is(this=this, expression=exp.null()))
+    is_null = exp.Is(this=this, expression=exp.null())
+    return exp.Paren(this=exp.Not(this=is_null) if negate else is_null)
 
 
 def generatedasidentitycolumnconstraint_sql(

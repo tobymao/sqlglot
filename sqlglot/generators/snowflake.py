@@ -787,11 +787,13 @@ class SnowflakeGenerator(generator.Generator):
         return super().log_sql(expression)
 
     def greatest_sql(self, expression: exp.Greatest) -> str:
-        name = "GREATEST_IGNORE_NULLS" if expression.args.get("ignore_nulls") else "GREATEST"
+        name = (
+            "GREATEST" if expression.args.get("ignore_nulls") is False else "GREATEST_IGNORE_NULLS"
+        )
         return self.func(name, expression.this, *expression.expressions)
 
     def least_sql(self, expression: exp.Least) -> str:
-        name = "LEAST_IGNORE_NULLS" if expression.args.get("ignore_nulls") else "LEAST"
+        name = "LEAST" if expression.args.get("ignore_nulls") is False else "LEAST_IGNORE_NULLS"
         return self.func(name, expression.this, *expression.expressions)
 
     def generator_sql(self, expression: exp.Generator) -> str:

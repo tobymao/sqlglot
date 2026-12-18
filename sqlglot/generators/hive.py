@@ -461,11 +461,7 @@ class HiveGenerator(generator.Generator):
     def is_sql(self, expression: exp.Is) -> str:
         # A star can expand in ISNULL(t.*), but t.* IS NULL is invalid.
         this = expression.this
-        if (
-            isinstance(this, (exp.Star, exp.Column, exp.Dot))
-            and this.is_star
-            and isinstance(expression.expression, exp.Null)
-        ):
+        if isinstance(this, (exp.Star, exp.Column, exp.Dot)) and this.is_star:
             return self.func("ISNOTNULL" if expression.args.get("negate") else "ISNULL", this)
 
         return super().is_sql(expression)

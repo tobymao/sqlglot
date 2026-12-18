@@ -167,6 +167,12 @@ def _annotate_flatten(self: TypeAnnotator, expression: exp.Flatten) -> exp.Expr:
     return annotate_array_of(self, expression, element)
 
 
+def annotate_binary_concat(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+    # Binary concatenation requires all operands to be binary, so one known operand suffices.
+    binary = any(arg.is_type(*exp.DataType.BINARY_TYPES) for arg in expression.iter_expressions())
+    return self._set_type(expression, exp.DType.BINARY if binary else exp.DType.VARCHAR)
+
+
 def annotate_by_numeric_arg(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
     """
     Annotates math functions (e.g. FLOOR) that preserve numeric and unknown types, and return INT

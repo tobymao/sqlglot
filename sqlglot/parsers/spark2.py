@@ -112,7 +112,7 @@ class Spark2Parser(HiveParser):
             this=seq_get(args, 0),
             expression=seq_get(args, 1),
             roundoff=seq_get(args, 2),
-            honors_string_offsets=True,
+            uses_string_timezones=True,
         ),
         "RIGHT": lambda args: exp.Right(
             this=seq_get(args, 0), expression=seq_get(args, 1), negative_length_returns_empty=True

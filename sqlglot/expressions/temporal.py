@@ -118,7 +118,7 @@ class MonthsBetween(Expression, Func):
         "this": True,
         "expression": True,
         "roundoff": False,
-        "honors_string_offsets": False,
+        "uses_string_timezones": False,
     }
 
 

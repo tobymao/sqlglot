@@ -4061,21 +4061,30 @@ class TestDuckDB(Validator):
                 "snowflake": "SELECT APPROX_PERCENTILE(a, 0.5) FROM t",
             },
         )
-        expr = annotate_types(
-            parse_one("SELECT APPROX_PERCENTILE(CAST(a AS DOUBLE), 0.5) FROM t", read="snowflake")
-        )
-        self.assertEqual(
-            expr.sql(dialect="duckdb"),
-            "SELECT CAST(APPROX_QUANTILE(CAST(a AS DOUBLE), 0.5) AS DOUBLE) FROM t",
-        )
+        for window in ("", " OVER ()", " OVER (PARTITION BY p)"):
+            with self.subTest(window=window):
+                expr = parse_one(
+                    f"SELECT APPROX_PERCENTILE(a, 0.5){window} FROM t", read="snowflake", schema={}
+                )
+                self.assertEqual(
+                    expr.sql("duckdb"),
+                    f"SELECT CAST(APPROX_QUANTILE(a, 0.5){window} AS DOUBLE) FROM t",
+                )
+
+        for modifier in ("FILTER(WHERE a > 0)", "FILTER(WHERE a > 0) OVER (ORDER BY a)"):
+            with self.subTest(modifier=modifier):
+                sql = f"APPROX_QUANTILE(CAST(a AS DOUBLE), 0.5) {modifier}"
+                expr = self.parse_one(f"SELECT {sql} FROM t", schema={})
+                self.assertEqual(expr.sql("duckdb"), f"SELECT CAST({sql} AS DOUBLE) FROM t")
+
         for sql in (
             "SELECT APPROX_QUANTILE(CAST(a AS DECIMAL(10, 2)), 0.5) FROM t",
+            "SELECT APPROX_QUANTILE(CAST(a AS DECIMAL(10, 2)), 0.5) OVER () FROM t",
             "SELECT APPROX_QUANTILE(a, 0.5) FROM t",
             "SELECT APPROX_QUANTILE(CAST(a AS DOUBLE), $1) FROM t",
         ):
             with self.subTest(sql):
-                expression = annotate_types(parse_one(sql, read="duckdb"), dialect="duckdb")
-                self.assertEqual(expression.sql("duckdb"), sql)
+                self.assertEqual(self.parse_one(sql, schema={}).sql("duckdb"), sql)
 
     def test_current_database(self):
         self.validate_all(

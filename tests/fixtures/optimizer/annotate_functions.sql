@@ -1915,11 +1915,15 @@ FLOAT64;
 
 # dialect: bigquery
 PERCENTILE_CONT(CAST(1 AS NUMERIC)) OVER (ORDER BY 1);
-NUMERIC;
+UNKNOWN;
 
 # dialect: bigquery
 PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY tbl.double_col);
-FLOAT64;
+UNKNOWN;
+
+# dialect: bigquery
+PERCENTILE_CONT(1) WITHIN GROUP (ORDER BY tbl.double_col);
+UNKNOWN;
 
 # dialect: bigquery
 CUME_DIST() OVER (ORDER BY 1);

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import datetime
 import typing as t
-from decimal import Decimal
 
 from sqlglot import exp, generator
 from sqlglot.dialects.dialect import (
@@ -551,59 +550,6 @@ class ClickHouseGenerator(generator.Generator):
             return self.cast_sql(exp.cast(expression, "DATE"))
 
         return strtodate_sql
-
-    _cast_rounded_float_index = generator.Generator._cast_rounded_index
-
-    def _cast_rounded_index(self, index: exp.Expr) -> exp.Expr:
-        # ClickHouse ROUND breaks ties to even for Float64 and away from zero for Decimal.
-        # Pass a Decimal to the base method so its ROUND uses the required ties-away rule.
-        # Where possible, convert fractional literals before arithmetic. A final cast cannot
-        # recover precision if Float64 has already rounded an intermediate result onto a tie.
-        text = exp.func("toString", index)
-        exact = text.copy()
-        pending = [(operand, 38) for operand in exact.expressions]
-        while pending:
-            node, precision = pending.pop()
-            if isinstance(node, (exp.Div, exp.Mod)):
-                # Decimal division and remainder have different operand semantics.
-                break
-            if isinstance(node, exp.Literal):
-                try:
-                    value = node.to_py()
-                except ValueError:
-                    break
-                if not isinstance(value, Decimal):
-                    continue
-                if not value.is_finite():
-                    break
-                scale = max(0, -int(value.as_tuple().exponent))
-                if max(0, value.adjusted() + 1) + scale > 38:
-                    break
-                node.replace(
-                    exp.cast(exp.Literal.string(node.name), f"DECIMAL({precision}, {scale})")
-                )
-            elif isinstance(node, exp.Mul) and not node.right.is_int:
-                # Native multiplication adds scales. Widen one operand so two Decimal128
-                # values can use all 76 digits without truncating the product.
-                pending.extend(((node.left, 76), (node.right, 38)))
-            elif operands := exp.numeric_operands(node):
-                pending.extend((operand, precision) for operand in operands)
-            elif node.is_type(*exp.DataType.FLOAT_TYPES):
-                return super()._cast_rounded_index(index)
-            elif (
-                precision == 76
-                and (dtype := node.type)
-                and dtype.is_type(exp.DType.DECIMAL)
-                and len(dtype.expressions) == 2
-                and not dtype.is_integral_decimal
-            ):
-                node.replace(exp.func("toDecimal256", node, dtype.expressions[1].this))
-        else:
-            text = exact
-
-        # Convert through text to avoid Float64 scaling error. The tenths digit is enough
-        # to determine the nearest integer.
-        return super()._cast_rounded_index(exp.func("toDecimal128", text, 1))
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         this = expression.this

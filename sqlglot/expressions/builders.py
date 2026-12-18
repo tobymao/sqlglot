@@ -8,7 +8,6 @@ import typing as t
 from sqlglot.helper import seq_get, ensure_collection, split_num_words
 from sqlglot.errors import ParseError, TokenError
 from sqlglot.expressions.core import (
-    Add,
     Alias,
     Anonymous,
     AtTimeZone,
@@ -19,7 +18,6 @@ from sqlglot.expressions.core import (
     Bracket,
     Column,
     Condition,
-    Div,
     Dot,
     EQ,
     Expr,
@@ -27,17 +25,14 @@ from sqlglot.expressions.core import (
     Identifier,
     In,
     Literal,
-    Mod,
-    Mul,
     Neg,
     Not,
     Null,
     Parameter,
     Paren,
     Placeholder,
-    Pos,
+    Predicate,
     Slice,
-    Sub,
     TABLE_PARTS,
     Var,
     logger,
@@ -68,8 +63,7 @@ from sqlglot.expressions.query import (
 )
 from sqlglot.expressions.ddl import Alter, AlterRename, Create, RenameColumn
 from sqlglot.expressions.dml import Delete, Insert, Merge, Update, When, Whens
-from sqlglot.expressions.functions import Case, Cast, Coalesce
-from sqlglot.expressions.math import Abs
+from sqlglot.expressions.functions import Case, Cast
 from sqlglot.expressions.array import Array, ArraySort
 from sqlglot.expressions.string import RegexpExtractAll, RegexpSplit, Split
 from sqlglot.expressions.json import ParseJSON
@@ -1186,39 +1180,6 @@ def _literal_type(expression: Expr) -> Expr:
     return annotate_types(expression.copy())
 
 
-def numeric_operands(expression: Expr) -> Iterable[Expr] | None:
-    """Return numeric value operands, excluding conditions and cast inputs."""
-    if isinstance(expression, Case):
-        # The selector and WHEN predicates do not contribute to the result type.
-        results = [
-            branch.args["true"]
-            for branch in expression.args.get("ifs") or []
-            if branch.args.get("true")
-        ]
-        if default := expression.args.get("default"):
-            results.append(default)
-        return results
-    if isinstance(expression, (Add, Sub, Mul, Div, Mod, Pos, Neg, Abs, Coalesce, Paren)):
-        return expression.iter_expressions()
-    return None
-
-
-def _is_decimal_index_expression(index: Expr) -> bool:
-    index = index.unnest()
-    if index.is_number or index.is_type(DType.DECIMAL, DType.BIGDECIMAL):
-        return True
-
-    if not index.is_type(*DataType.FLOAT_TYPES):
-        return False
-
-    # A bare PostgreSQL fraction is NUMERIC even when generic inference reports DOUBLE.
-    operands = numeric_operands(index)
-    return operands is not None and all(
-        arg.is_type(DType.NULL, *DataType.INTEGER_TYPES) or _is_decimal_index_expression(arg)
-        for arg in operands
-    )
-
-
 def _is_shiftable_container(this: Expr) -> bool:
     return (
         this.is_type(DType.ARRAY)
@@ -1258,8 +1219,6 @@ def apply_index_offset(
     *,
     positional: bool = False,
     requires_integer_index: bool = False,
-    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
-    cast_rounded_float_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[Expr]: ...
 
 
@@ -1271,8 +1230,6 @@ def apply_index_offset(
     *,
     positional: bool = False,
     requires_integer_index: bool = False,
-    cast_rounded_index: t.Callable[[Expr], Expr] | None = None,
-    cast_rounded_float_index: t.Callable[[Expr], Expr] | None = None,
 ) -> list[E] | list[Expr]:
     if not offset and not requires_integer_index:
         return expressions if isinstance(expressions, list) else list(expressions)
@@ -1304,16 +1261,7 @@ def apply_index_offset(
         )
 
     index_type = index.type
-    round_index = None
-    if cast_rounded_index and not integer_literal:
-        if _is_decimal_index_expression(index):
-            round_index = cast_rounded_index
-        elif index.is_type(*DataType.FLOAT_TYPES):
-            round_index = cast_rounded_float_index
-
-    coerce_index = round_index is not None or (
-        not integer_literal and index_type and index_type.is_integral_decimal
-    )
+    coerce_index = not integer_literal and index_type and index_type.is_integral_decimal
     if not coerce_index and not (
         offset
         and (
@@ -1354,14 +1302,17 @@ def apply_index_offset(
     if coerce_index:
         if not (positional or isinstance(this, Array) or _literal_type(this).is_type(DType.ARRAY)):
             return list(expressions)
-        # Round before shifting the index, since rounding across zero changes the position.
-        value = integer_literal_value(index, rounded=round_index is not None)
-        if value is not None:
-            index = Literal.number(value)
-        elif round_index:
-            index = round_index(index)
-        else:
-            index = cast(index, DType.BIGINT)
+
+        # Arithmetic can inherit a scale-zero type from just one operand. Fractions
+        # inside predicates or behind explicit casts don't determine the index scale.
+        if any(
+            node.type and node.is_type(*DataType.REAL_TYPES) and not node.type.is_integral_decimal
+            for node in index.walk(prune=lambda node: isinstance(node, (Cast, Predicate)))
+        ):
+            return list(expressions)
+
+        value = integer_literal_value(index)
+        index = Literal.number(value) if value is not None else cast(index, DType.BIGINT)
     elif not positional and not (
         _is_shiftable_container(this) or _is_shiftable_container(_literal_type(this))
     ):

@@ -690,7 +690,7 @@ class TestSQLite(Validator):
             (
                 "SELECT t.a / t.b FROM t",
                 {
-                    "duckdb": "SELECT CAST(TRUNC(t.a / NULLIF(t.b, 0)) AS BIGINT) FROM t",
+                    "duckdb": "SELECT CAST(t.a AS BIGINT) // NULLIF(CAST(t.b AS BIGINT), 0) FROM t",
                     "snowflake": "SELECT CAST(TRUNC(t.a / NULLIF(t.b, 0)) AS BIGINT) FROM t",
                     "bigquery": "SELECT CAST(TRUNC(t.a / NULLIF(t.b, 0)) AS INT64) FROM t",
                 },

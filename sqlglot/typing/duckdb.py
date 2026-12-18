@@ -141,16 +141,8 @@ def _annotate_bracket(self: TypeAnnotator, expression: exp.Bracket) -> exp.Expr:
     return expression
 
 
-def _annotate_div(self: TypeAnnotator, expression: exp.Div) -> exp.Expr:
-    self._annotate_div(expression)
-    if expression.is_type(exp.DType.DECIMAL):
-        self._set_type(expression, exp.DType.DOUBLE)
-    return expression
-
-
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
-    exp.Div: {"annotator": _annotate_div},
     **{
         expr_type: {"returns": exp.DType.BIGINT}
         for expr_type in {

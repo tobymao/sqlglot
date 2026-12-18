@@ -4913,6 +4913,9 @@ class Generator:
             )
 
     def _requires_decimal_promotion(self, expression: exp.Div) -> bool:
+        if expression.args.get("decimal_division") == "preserve":
+            return False
+
         mode = self.dialect.DECIMAL_DIVISION
         if expression.args.get("typed") and (
             not mode or mode == expression.args.get("decimal_division")
@@ -4929,15 +4932,11 @@ class Generator:
         operand = expression.left
         integer = exp.integer_literal_value(operand)
         unbounded = self.SUPPORTS_UNCONSTRAINED_DECIMAL
-        # PostgreSQL may choose scale zero for a quotient with over 16 integer digits.
-        if unbounded and integer is not None and abs(integer) < 10**16:
-            expression.set("this", exp.cast(operand, exp.DType.DECIMAL, copy=False))
-            return None
 
-        # Computed decimals such as SUM can outgrow their inferred precision.
-        # Prefer a bounded divisor and reserve the source quotient's fractional digits.
+        # PostgreSQL can choose too little scale even for literal quotients.
+        # Scale the divisor so wide numerators such as SUM remain unconstrained.
         scale = 18
-        if integer is None and (unbounded or (operand.type and operand.type.is_integral_decimal)):
+        if unbounded or (integer is None and operand.type and operand.type.is_integral_decimal):
             if expression.type and len(expression.type.expressions) == 2:
                 scale = exp.integer_literal_value(expression.type.expressions[1].this) or scale
             right = expression.right

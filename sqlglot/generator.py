@@ -558,6 +558,10 @@ class Generator:
     # Whether any(f(x) for x in array) can be implemented by this dialect
     CAN_IMPLEMENT_ARRAY_ANY = False
 
+    REQUIRES_INTEGER_ARRAY_INDEX = False
+    ARRAY_POSITION_ZERO_BASED = False
+    ARRAY_POSITION_RETURNS_NULL_ON_MISS = False
+
     # Whether the function TO_NUMBER is supported
     SUPPORTS_TO_NUMBER = True
 
@@ -3914,6 +3918,7 @@ class Generator:
             expression.expressions,
             (index_offset or self.dialect.INDEX_OFFSET) - expression.index_offset,
             positional=expression.args.get("offset") is not None,
+            requires_integer_index=self.REQUIRES_INTEGER_ARRAY_INDEX,
         )
 
     def bracket_sql(self, expression: exp.Bracket) -> str:
@@ -6545,6 +6550,29 @@ class Generator:
             .when(1, 0, copy=False)
             .else_(variance, copy=False)
         )
+
+    def arrayposition_sql(self, expression: exp.ArrayPosition) -> str:
+        # A third positional argument (e.g. PostgreSQL's start index) isn't a flag.
+        zero_based = expression.args.get("zero_based") is True
+        if zero_based == self.ARRAY_POSITION_ZERO_BASED:
+            if zero_based:
+                return self.func("ARRAY_POSITION", expression.expression, expression.this)
+            return self.function_fallback_sql(expression)
+
+        position: exp.Expr = exp.ArrayPosition(
+            this=expression.this,
+            expression=expression.expression,
+            zero_based=self.ARRAY_POSITION_ZERO_BASED,
+        )
+        # Preserve Snowflake's NULL for missing elements before shifting a match to zero-based.
+        if zero_based and not self.ARRAY_POSITION_RETURNS_NULL_ON_MISS:
+            position = exp.Nullif(this=position, expression=exp.Literal.number(0))
+
+        op = exp.Sub if zero_based else exp.Add
+        adjusted = op(this=position, expression=exp.Literal.number(1))
+        if isinstance(expression.parent, (exp.Binary, exp.Neg, exp.BitwiseNot)):
+            return self.sql(exp.paren(adjusted, copy=False))
+        return self.sql(adjusted)
 
     def arraysize_sql(self, expression: exp.ArraySize) -> str:
         dim = expression.expression

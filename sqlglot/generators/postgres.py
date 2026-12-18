@@ -277,6 +277,25 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
         decimal_type = exp.DType.DECIMAL.into_expr(expressions=expression.expressions)
         this = exp.cast(this, decimal_type)
 
+    if decimals == "0" and expression.text("truncate") == "HALF_TO_EVEN":
+        # PostgreSQL rounds numeric ties away from zero. When the whole part is even,
+        # a tie has an absolute remainder of 0.5 modulo 2 and must round toward zero.
+        source = None
+        if this.find(exp.Placeholder, exp.Parameter):
+            # Bind once and avoid the % operator in SQL with psycopg placeholders.
+            if this.is_type(exp.DType.UNKNOWN):
+                this = exp.cast(this, exp.DType.DECIMAL)
+            source = exp.select(this.as_("_v")).subquery("_round")
+            this = exp.column("_v")
+
+        remainder = exp.var(self.func("MOD", this, "2")) if source else this % 2
+        rounded = exp.If(
+            this=exp.Abs(this=remainder).eq(exp.Literal.number("0.5")),
+            true=exp.Trunc(this=this.copy()),
+            false=exp.Round(this=this.copy()),
+        )
+        return self.sql(exp.select(rounded).from_(source).subquery() if source else rounded)
+
     return self.func("ROUND", this, decimals)
 
 
@@ -294,6 +313,7 @@ def _left_right_sql(self: PostgresGenerator, expression: exp.Left | exp.Right) -
 class PostgresGenerator(generator.Generator):
     BARE_OPERATORS = {"<=>"}
     DAYOFWEEK_ZERO_BASED = True
+    ARRAY_POSITION_RETURNS_NULL_ON_MISS = True
     SELECT_KINDS = ()
     VARIANCE_NAME = "VAR_SAMP"
     DATE_PART_WITH_EXPRESSION = "DATE_PART"

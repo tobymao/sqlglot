@@ -1598,8 +1598,10 @@ def _unqualify_pivot_columns(expression: exp.Expr) -> exp.Expr:
 
 
 class DuckDBGenerator(generator.Generator):
+    REQUIRES_INTEGER_ARRAY_INDEX = True
     DAYOFWEEK_NAME = "DAYOFWEEK"
     DAYOFWEEK_ZERO_BASED = True
+    ARRAY_POSITION_RETURNS_NULL_ON_MISS = True
     PARAMETER_TOKEN = "$"
     NAMED_PLACEHOLDER_TOKEN = "$"
     JOIN_HINTS = False
@@ -1670,16 +1672,6 @@ class DuckDBGenerator(generator.Generator):
         exp.ArrayOverlaps: _array_overlaps_sql,
         exp.ArrayFilter: rename_func("LIST_FILTER"),
         exp.ArrayInsert: _array_insert_sql,
-        exp.ArrayPosition: lambda self, e: (
-            self.sql(
-                exp.Sub(
-                    this=exp.ArrayPosition(this=e.this, expression=e.expression),
-                    expression=exp.Literal.number(1),
-                )
-            )
-            if e.args.get("zero_based")
-            else self.func("ARRAY_POSITION", e.this, e.expression)
-        ),
         exp.ArrayRemoveAt: _array_remove_at_sql,
         exp.ArrayRemove: remove_from_array_using_filter,
         exp.ArraySort: _array_sort_sql,

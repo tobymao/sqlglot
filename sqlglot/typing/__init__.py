@@ -235,6 +235,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
         expr_type: {"returns": exp.DType.BIGINT}
         for expr_type in {
             exp.ApproxDistinct,
+            exp.ArrayPosition,
             exp.ArraySize,
             exp.CountIf,
             exp.DenseRank,

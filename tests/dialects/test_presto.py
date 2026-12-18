@@ -496,7 +496,7 @@ class TestPresto(Validator):
         self.validate_all(
             "SELECT CAST('2012-10-31 00:00:00' AS TIMESTAMP) AT TIME ZONE 'America/Sao_Paulo'",
             write={
-                "bigquery": "SELECT TIMESTAMP(DATETIME(CAST(CAST('2012-10-31 00:00:00' AS DATETIME) AS TIMESTAMP), 'America/Sao_Paulo'))",
+                "bigquery": "SELECT AT_TIMEZONE(CAST('2012-10-31 00:00:00' AS DATETIME), 'America/Sao_Paulo')",
             },
         )
         self.validate_all(
@@ -505,6 +505,52 @@ class TestPresto(Validator):
                 "bigquery": "TIMESTAMP(DATETIME(CAST(x AS TIMESTAMP), 'America/Sao_Paulo'))",
                 "presto": "AT_TIMEZONE(CAST(x AS TIMESTAMP WITH TIME ZONE), 'America/Sao_Paulo')",
             },
+        )
+        self.validate_all(
+            "SELECT CAST(AT_TIMEZONE(WITH_TIMEZONE(col, 'UTC'), 'America/Los_Angeles') AS TIMESTAMP)",
+            write={
+                "presto": "SELECT CAST(AT_TIMEZONE(WITH_TIMEZONE(col, 'UTC'), 'America/Los_Angeles') AS TIMESTAMP)",
+                "trino": "SELECT CAST(AT_TIMEZONE(WITH_TIMEZONE(col, 'UTC'), 'America/Los_Angeles') AS TIMESTAMP)",
+                "bigquery": "SELECT DATETIME(TIMESTAMP(col, 'UTC'), 'America/Los_Angeles')",
+                "duckdb": "SELECT CAST(CAST(col AS TIMESTAMP) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Los_Angeles' AS TIMESTAMP)",
+                "postgres": "SELECT CAST(CAST(col AS TIMESTAMP) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Los_Angeles' AS TIMESTAMP)",
+            },
+        )
+        self.validate_all(
+            "SELECT WITH_TIMEZONE(CAST('2008-12-25 15:30:00' AS TIMESTAMP), 'America/Los_Angeles')",
+            read={
+                "bigquery": "SELECT TIMESTAMP('2008-12-25 15:30:00', 'America/Los_Angeles')",
+            },
+        )
+        self.validate_all(
+            "SELECT AT_TIMEZONE(WITH_TIMEZONE(col, 'UTC'), 'America/Los_Angeles')",
+            write={
+                "bigquery": "SELECT TIMESTAMP(DATETIME(TIMESTAMP(col, 'UTC'), 'America/Los_Angeles'))",
+            },
+        )
+
+        # Presto's AT TIME ZONE keeps the instant, so a comparison or a zoneless operand stays as is
+        for sql in (
+            "SELECT AT_TIMEZONE(WITH_TIMEZONE(x, 'UTC'), 'America/Los_Angeles') = WITH_TIMEZONE(x, 'UTC')",
+            "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'UTC') AS TIMESTAMP)",
+        ):
+            with self.subTest(sql):
+                for dialect in ("bigquery", "duckdb", "postgres"):
+                    with self.assertRaises(UnsupportedError):
+                        self.parse_one(sql).sql(dialect, unsupported_level=ErrorLevel.RAISE)
+
+        with self.assertRaises(UnsupportedError):
+            self.parse_one("SELECT WITH_TIMEZONE(ts, zone)").sql(
+                "postgres", unsupported_level=ErrorLevel.RAISE
+            )
+
+        expression = annotate_types(
+            parse_one("SELECT TIMESTAMP(CAST(s AS STRING), 'UTC')", read="bigquery"),
+            dialect="bigquery",
+        )
+        self.assertEqual(
+            expression.sql("presto"),
+            "SELECT WITH_TIMEZONE(CAST(CAST(s AS VARCHAR) AS TIMESTAMP), 'UTC')",
         )
         self.validate_all(
             "SELECT AT_TIMEZONE(CAST('2012-10-31 00:00' AS TIMESTAMP WITH TIME ZONE), 'America/Sao_Paulo')",

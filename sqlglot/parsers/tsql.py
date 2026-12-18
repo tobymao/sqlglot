@@ -317,6 +317,10 @@ def _build_datetrunc(args: list) -> exp.TimestampTrunc:
     if this and this.is_string:
         this = exp.cast(this, exp.DType.DATETIME2)
 
+    # Assume the default DATEFIRST = 7, so that weeks start on Sunday
+    if unit and unit.name.upper() in ("WEEK", "WK", "WW"):
+        unit = exp.WeekStart(this=exp.var("SUNDAY"))
+
     return exp.TimestampTrunc(this=this, unit=unit)
 
 

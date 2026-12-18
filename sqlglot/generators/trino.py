@@ -16,6 +16,7 @@ class TrinoGenerator(PrestoGenerator):
     SUPPORTS_EXECUTE_IMMEDIATE = True
     SUPPORTS_TEMPORAL_PRECISION = True
     SUPPORTS_LEFT_JOIN_UNNEST = True
+    SUPPORTS_CORRESPONDING = True
     EXCEPT_INTERSECT_SUPPORT_ALL_CLAUSE = True
     DECLARE_DEFAULT_ASSIGNMENT = "DEFAULT"
 
@@ -88,6 +89,15 @@ class TrinoGenerator(PrestoGenerator):
         exp.JSONPathRoot,
         exp.JSONPathSubscript,
     }
+
+    def set_operation(self, expression: exp.SetOperation) -> str:
+        if self.SUPPORTS_CORRESPONDING and expression.args.get("by_name"):
+            if expression.kind == "INNER" and not expression.side and not expression.args.get("on"):
+                all_ = " ALL" if expression.args.get("distinct") is False else ""
+                return f"{expression.key.upper()}{all_} CORRESPONDING"
+            self.unsupported("CORRESPONDING only supports INNER BY NAME without an ON clause")
+
+        return super().set_operation(expression)
 
     def unnest_sql(self, expression: exp.Unnest) -> str:
         if query := transforms.unnest_with_offset(

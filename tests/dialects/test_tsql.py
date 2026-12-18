@@ -3048,6 +3048,23 @@ FROM OPENJSON(@json) WITH (
                 "duckdb": "SELECT DATE_TRUNC('MONTH', CAST('2024-05-15' AS DATE))",
             },
         )
+        # With the default DATEFIRST, weeks start on Sunday
+        self.validate_all(
+            "SELECT DATETRUNC(WEEK, x)",
+            read={"tsql": "SELECT DATETRUNC(wk, x)"},
+            write={
+                "bigquery": "SELECT TIMESTAMP_TRUNC(x, WEEK)",
+                "duckdb": "SELECT DATE_TRUNC('WEEK', x + INTERVAL '1' DAY) + INTERVAL '-1' DAY",
+                "tsql": "SELECT DATETRUNC(WEEK, x)",
+            },
+        )
+        self.validate_all(
+            "SELECT DATETRUNC(ww, x)",
+            write={
+                "bigquery": "SELECT TIMESTAMP_TRUNC(x, WEEK)",
+                "tsql": "SELECT DATETRUNC(WEEK, x)",
+            },
+        )
         self.validate_all(
             "SELECT DATETRUNC(ISO_WEEK, CAST('2024-05-15' AS DATE))",
             read={

@@ -2095,6 +2095,35 @@ def no_timestamp_sql(self: Generator, expression: exp.Timestamp) -> str:
     return self.func("TIMESTAMP", expression.this, zone)
 
 
+def is_wall_clock_at_time_zone(expression: exp.AtTimeZone) -> bool:
+    """
+    Presto's AT TIME ZONE keeps the instant and only changes the zone, while other engines return
+    the zone's wall clock. The two agree when the result is used as a wall clock (truncated,
+    formatted or cast), but not when it is compared, and Presto reads a zoneless operand in the
+    session time zone, which is unknown here.
+    """
+    if not expression.args.get("session_zone"):
+        return True
+
+    parent = expression.parent
+    while isinstance(parent, exp.Paren):
+        parent = parent.parent
+
+    return not (
+        isinstance(parent, exp.Predicate)
+        or expression.this.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME, exp.DType.TIMESTAMPNTZ)
+    )
+
+
+def session_at_time_zone_sql(self: Generator, expression: exp.AtTimeZone) -> str | None:
+    """Leaves a Presto AT TIME ZONE that has no wall-clock equivalent as AT_TIMEZONE."""
+    if is_wall_clock_at_time_zone(expression):
+        return None
+
+    self.unsupported("AT TIME ZONE on a zoneless value or in a comparison is not supported")
+    return self.func("AT_TIMEZONE", expression.this, expression.args.get("zone"))
+
+
 def no_time_sql(self: Generator, expression: exp.Time) -> str:
     # Transpile BQ's TIME(timestamp, zone) to CAST(TIMESTAMPTZ <timestamp> AT TIME ZONE <zone> AS TIME)
     this = exp.cast(expression.this, exp.DType.TIMESTAMPTZ)

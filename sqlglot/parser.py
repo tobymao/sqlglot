@@ -8881,10 +8881,11 @@ class Parser:
         )
 
     def _parse_extract(self) -> exp.Expr:
-        if self._curr.token_type == TokenType.IDENTIFIER and not exp.SAFE_IDENTIFIER_RE.fullmatch(
-            self._curr.text
-        ):
-            this = self._parse_identifier()
+        if self._curr.token_type in (
+            TokenType.IDENTIFIER,
+            TokenType.BYTE_STRING,
+        ) and not exp.SAFE_IDENTIFIER_RE.fullmatch(self._curr.text):
+            this = self._parse_identifier() or self._parse_primary()
         else:
             this = self._parse_function() or self._parse_var_or_string(upper=True)
 

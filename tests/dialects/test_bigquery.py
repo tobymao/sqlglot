@@ -4566,6 +4566,25 @@ OPTIONS (
             },
         )
         self.validate_all(
+            "SELECT DATE_TRUNC(CAST(x AS DATE), WEEK(MONDAY))",
+            read={"trino": "SELECT DATE_TRUNC('WEEK', CAST(x AS DATE))"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(CAST(x AS DATETIME), WEEK(MONDAY))",
+            read={"duckdb": "SELECT DATE_TRUNC('WEEK', CAST(x AS TIMESTAMP))"},
+        )
+        self.validate_all(
+            "SELECT TIMESTAMP_TRUNC(x, WEEK(MONDAY), 'America/New_York')",
+            read={"snowflake": "SELECT TIMESTAMP_TRUNC(x, WEEK, 'America/New_York')"},
+        )
+        self.assertEqual(
+            exp.TimestampTrunc(this=exp.column("x")).sql("bigquery"), "TIMESTAMP_TRUNC(x)"
+        )
+        self.validate_all(
+            "SELECT DATETIME_TRUNC(x, WEEK(MONDAY))",
+            read={"": "SELECT DATETIME_TRUNC(x, WEEK)"},
+        )
+        self.validate_all(
             "SELECT TIMESTAMP_TRUNC(TIMESTAMP '2008-11-10 14:30:00', WEEK)",
             write={
                 "bigquery": "SELECT TIMESTAMP_TRUNC(CAST('2008-11-10 14:30:00' AS TIMESTAMP), WEEK)",

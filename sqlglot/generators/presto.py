@@ -395,7 +395,6 @@ class PrestoGenerator(generator.Generator):
         exp.StrToTime: _str_to_time_sql,
         exp.StructExtract: struct_extract_sql,
         exp.Table: transforms.preprocess([transforms.unnest_generate_series]),
-        exp.Timestamp: no_timestamp_sql,
         exp.TimestampAdd: _date_delta_sql("DATE_ADD"),
         exp.TimestampTrunc: timestamptrunc_sql(),
         exp.TimeStrToDate: timestrtotime_sql,
@@ -523,6 +522,15 @@ class PrestoGenerator(generator.Generator):
 
     def least_sql(self, expression: exp.Least) -> str:
         return self._greatest_least_sql(expression, "ARRAY_MIN")
+
+    def timestamp_sql(self, expression: exp.Timestamp) -> str:
+        zone = expression.args.get("zone")
+        if expression.args.get("with_tz") and zone:
+            this = expression.this
+            if this.is_string or this.is_type(*exp.DataType.TEXT_TYPES, exp.DType.DATE):
+                this = exp.cast(this, exp.DType.TIMESTAMP)
+            return self.func("WITH_TIMEZONE", this, zone)
+        return no_timestamp_sql(self, expression)
 
     def exists_sql(self, expression: exp.Exists) -> str:
         if expression.expression:

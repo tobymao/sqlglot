@@ -1,6 +1,53 @@
 Changelog
 =========
 
+## [v30.41.0] - 2026-12-17
+### :boom: BREAKING CHANGES
+- due to [`913052e`](https://github.com/tobymao/sqlglot/commit/913052e57fff56c66d23f3b6c7b6aedaa2aa0eeb) - expand GROUP BY positions inside ROLLUP, CUBE and GROUPING SETS *(PR [#9606](https://github.com/tobymao/sqlglot/pull/9606) by [@VaggelisD](https://github.com/VaggelisD))*:
+
+  expand GROUP BY positions inside ROLLUP, CUBE and GROUPING SETS (#9606)
+
+
+### :sparkles: New Features
+- [`5213378`](https://github.com/tobymao/sqlglot/commit/521337833fa3a18961f28d086bfe3f4eeb0cc73e) - **api**: accept a source schema for parsing and transpilation [CODEX] *(PR [#9536](https://github.com/tobymao/sqlglot/pull/9536) by [@georgesittas](https://github.com/georgesittas))*
+- [`2983ef1`](https://github.com/tobymao/sqlglot/commit/2983ef1072d7befdf5716405b78a6d67773db732) - **dax**: translate DAX queries to SQL [CLAUDE] *(PR [#9654](https://github.com/tobymao/sqlglot/pull/9654) by [@tobymao](https://github.com/tobymao))*
+
+### :bug: Bug Fixes
+- [`e257220`](https://github.com/tobymao/sqlglot/commit/e2572202880cc3485396602bc80c9eed413e98b7) - **parser**: stop target fallback on recursion exhaustion *(PR [#9584](https://github.com/tobymao/sqlglot/pull/9584) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9564](https://github.com/tobymao/sqlglot/issues/9564) opened by [@chilltongx](https://github.com/chilltongx)*
+- [`e56e68a`](https://github.com/tobymao/sqlglot/commit/e56e68afc9ea2277a43e6a00f3810be4d70183eb) - **snowflake**: infer NVL2 type from its return values *(PR [#9570](https://github.com/tobymao/sqlglot/pull/9570) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9560](https://github.com/tobymao/sqlglot/issues/9560) opened by [@rashtastic](https://github.com/rashtastic)*
+- [`5b6a73d`](https://github.com/tobymao/sqlglot/commit/5b6a73d9c0ff6ad886cb1e259447d3d379e23fde) - **snowflake**: parse SHOW SEMANTIC commands *(PR [#9591](https://github.com/tobymao/sqlglot/pull/9591) by [@geooo109](https://github.com/geooo109))*
+  - :arrow_lower_right: *fixes issue [#9581](https://github.com/tobymao/sqlglot/issues/9581) opened by [@zminsc](https://github.com/zminsc)*
+- [`75b4528`](https://github.com/tobymao/sqlglot/commit/75b4528059733e919d0612bda0f5c64985d4ea9c) - **postgres,duckdb**: preserve ON CONFLICT after CROSS and NATURAL joins *(PR [#9588](https://github.com/tobymao/sqlglot/pull/9588) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9571](https://github.com/tobymao/sqlglot/issues/9571) opened by [@JYOuyang](https://github.com/JYOuyang)*
+- [`adb858c`](https://github.com/tobymao/sqlglot/commit/adb858c1133e32ab3b53c563aeb736feec96f1bc) - **transpiler**: defer subscript index shifts until the container type is known [CODEX] *(PR [#9531](https://github.com/tobymao/sqlglot/pull/9531) by [@georgesittas](https://github.com/georgesittas))*
+- [`7032d5a`](https://github.com/tobymao/sqlglot/commit/7032d5a6f918eeeb6dc04fd063dedc3d10e292fe) - **transpiler**: use source types during SQL generation [CODEX] *(PR [#9535](https://github.com/tobymao/sqlglot/pull/9535) by [@georgesittas](https://github.com/georgesittas))*
+- [`00dfe06`](https://github.com/tobymao/sqlglot/commit/00dfe0686d238787298f39b828257c4da06a82df) - **presto**: preserve GREATEST and LEAST NULL semantics *(PR [#9594](https://github.com/tobymao/sqlglot/pull/9594) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9582](https://github.com/tobymao/sqlglot/issues/9582) opened by [@mifuha](https://github.com/mifuha)*
+- [`26f850d`](https://github.com/tobymao/sqlglot/commit/26f850dda8f5a6da6dcf7f0267d5844e44e22a32) - **presto**: type ARRAY_UNION, MAP_VALUES, array CONCAT and REVERSE for subscript offsets *(PR [#9592](https://github.com/tobymao/sqlglot/pull/9592) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`cc413fa`](https://github.com/tobymao/sqlglot/commit/cc413fa52165e5915b8e0e4000d3d090e0657abf) - **parser**: parse joins after VALUES, UNNEST, and LATERAL sources *(PR [#9599](https://github.com/tobymao/sqlglot/pull/9599) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9598](https://github.com/tobymao/sqlglot/issues/9598) opened by [@JYOuyang](https://github.com/JYOuyang)*
+- [`d93d425`](https://github.com/tobymao/sqlglot/commit/d93d425605da1e638caf77efd2ec88787659467e) - **snowflake**: default SHOW INDEXES IN <name> to schema scope *(PR [#9619](https://github.com/tobymao/sqlglot/pull/9619) by [@geooo109](https://github.com/geooo109))*
+  - :arrow_lower_right: *fixes issue [#9614](https://github.com/tobymao/sqlglot/issues/9614) opened by [@tekumara](https://github.com/tekumara)*
+- [`98be6ba`](https://github.com/tobymao/sqlglot/commit/98be6ba34441896a50505723ec95c3a898f59f86) - **Databricks**: Add support for bigint cast type in databricks *(PR [#9624](https://github.com/tobymao/sqlglot/pull/9624) by [@fivetran-amrutabhimsenayachit](https://github.com/fivetran-amrutabhimsenayachit))*
+- [`913052e`](https://github.com/tobymao/sqlglot/commit/913052e57fff56c66d23f3b6c7b6aedaa2aa0eeb) - **optimizer**: expand GROUP BY positions inside ROLLUP, CUBE and GROUPING SETS *(PR [#9606](https://github.com/tobymao/sqlglot/pull/9606) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`d0e1a0b`](https://github.com/tobymao/sqlglot/commit/d0e1a0b95f95b82e847f3e336287b6c05677a40b) - **optimizer**: preserve outer join rows when merging subqueries *(PR [#9608](https://github.com/tobymao/sqlglot/pull/9608) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9604](https://github.com/tobymao/sqlglot/issues/9604) opened by [@anishmehta24](https://github.com/anishmehta24)*
+- [`4d8b5d5`](https://github.com/tobymao/sqlglot/commit/4d8b5d52404e37bbef1e91ae413275c13a4976fa) - **optimizer**: preserve GROUP BY on parenthesized numeric projections during subquery merging *(PR [#9610](https://github.com/tobymao/sqlglot/pull/9610) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9589](https://github.com/tobymao/sqlglot/issues/9589) opened by [@marco8154](https://github.com/marco8154)*
+- [`1daa501`](https://github.com/tobymao/sqlglot/commit/1daa50139761a8f7cb254c638b9b9cec42f91d7d) - **optimizer**: Prevent unsafe predicate pushdown through parenthesized outer joins  *(PR [#9651](https://github.com/tobymao/sqlglot/pull/9651) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *fixes issue [#9613](https://github.com/tobymao/sqlglot/issues/9613) opened by [@anishmehta24](https://github.com/anishmehta24)*
+- [`f78f3f2`](https://github.com/tobymao/sqlglot/commit/f78f3f21474b42ec7a8331b54ff882519016fcb9) - type check and compile with mypy 2.5 [CLAUDE] *(PR [#9660](https://github.com/tobymao/sqlglot/pull/9660) by [@tobymao](https://github.com/tobymao))*
+- [`07bdeb7`](https://github.com/tobymao/sqlglot/commit/07bdeb7fcb6dd38009452057d43eb9562d34c21d) - **trino**: generate CORRESPONDING for set operations *(PR [#9659](https://github.com/tobymao/sqlglot/pull/9659) by [@treysp](https://github.com/treysp))*
+- [`97c39a9`](https://github.com/tobymao/sqlglot/commit/97c39a9fb2a416234d79bbe6709461352a79762d) - **bigquery**: keep Monday week start when truncating to WEEK *(PR [#9662](https://github.com/tobymao/sqlglot/pull/9662) by [@VaggelisD](https://github.com/VaggelisD))*
+- [`b967a18`](https://github.com/tobymao/sqlglot/commit/b967a18dfc29786c331e213fef24ef124690e51a) - **presto**: parse AT_TIMEZONE and WITH_TIMEZONE *(PR [#9663](https://github.com/tobymao/sqlglot/pull/9663) by [@VaggelisD](https://github.com/VaggelisD))*
+
+### :zap: Performance Improvements
+- [`a577633`](https://github.com/tobymao/sqlglot/commit/a57763301c64b01daf5e5ffc77b71e72d31652f0) - **parser**: skip impossible implicit UNNEST rewrites *(PR [#9611](https://github.com/tobymao/sqlglot/pull/9611) by [@treysp](https://github.com/treysp))*
+  - :arrow_lower_right: *addresses issue [#9609](https://github.com/tobymao/sqlglot/issues/9609) opened by [@yuki-sayle](https://github.com/yuki-sayle)*
+
+
 ## [v30.40.0] - 2026-12-10
 ### :boom: BREAKING CHANGES
 - due to [`dcbcd06`](https://github.com/tobymao/sqlglot/commit/dcbcd067c8ff0e67add94e9e594ea2d63a043ba0) - preserve nullability across outer joins [CODEX] *(PR [#9545](https://github.com/tobymao/sqlglot/pull/9545) by [@georgesittas](https://github.com/georgesittas))*:
@@ -17335,3 +17382,4 @@ pip install "sqlglot[c]"   # compiled — faster, but no subclassing
 [v30.38.0]: https://github.com/tobymao/sqlglot/compare/v30.37.0...v30.38.0
 [v30.39.0]: https://github.com/tobymao/sqlglot/compare/v30.38.0...v30.39.0
 [v30.40.0]: https://github.com/tobymao/sqlglot/compare/v30.39.0...v30.40.0
+[v30.41.0]: https://github.com/tobymao/sqlglot/compare/v30.40.0...v30.41.0

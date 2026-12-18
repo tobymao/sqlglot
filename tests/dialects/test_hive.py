@@ -455,6 +455,13 @@ class TestHive(Validator):
         # A missing parse format falls back to plain CAST, instead of UNIX_TIMESTAMP(x, None)
         self.validate_all("STR_TO_DATE(x)", write={"hive": "CAST(x AS DATE)"})
         self.validate_all(
+            "SELECT MONTHS_BETWEEN('2024-01-02 01:00:00+01:00', '2024-01-01 00:00:00+00:00')",
+            write={
+                "duckdb": "SELECT DATE_DIFF('MONTH', CAST('2024-01-01 00:00:00+00:00' AS DATE), CAST('2024-01-02 01:00:00+01:00' AS DATE)) + CASE WHEN DAY(CAST('2024-01-02 01:00:00+01:00' AS DATE)) = DAY(CAST('2024-01-01 00:00:00+00:00' AS DATE)) OR (DAY(CAST('2024-01-02 01:00:00+01:00' AS DATE)) = DAY(LAST_DAY(CAST('2024-01-02 01:00:00+01:00' AS DATE))) AND DAY(CAST('2024-01-01 00:00:00+00:00' AS DATE)) = DAY(LAST_DAY(CAST('2024-01-01 00:00:00+00:00' AS DATE)))) THEN 0 ELSE (DAY(CAST('2024-01-02 01:00:00+01:00' AS DATE)) - DAY(CAST('2024-01-01 00:00:00+00:00' AS DATE))) / 31.0 + (DATE_DIFF('SECOND', CAST('2024-01-02 01:00:00+01:00' AS DATE), CAST('2024-01-02 01:00:00+01:00' AS TIMESTAMP)) - DATE_DIFF('SECOND', CAST('2024-01-01 00:00:00+00:00' AS DATE), CAST('2024-01-01 00:00:00+00:00' AS TIMESTAMP))) / 2678400.0 END",
+                "hive": "SELECT MONTHS_BETWEEN('2024-01-02 01:00:00+01:00', '2024-01-01 00:00:00+00:00')",
+            },
+        )
+        self.validate_all(
             "(UNIX_TIMESTAMP(y) - UNIX_TIMESTAMP(x)) * 1000",
             read={
                 "presto": "DATE_DIFF('millisecond', x, y)",

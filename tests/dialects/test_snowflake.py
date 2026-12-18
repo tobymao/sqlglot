@@ -474,7 +474,7 @@ class TestSnowflake(Validator):
             "SELECT GREATEST(1, 2)",
             write={
                 "snowflake": "SELECT GREATEST(1, 2)",
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR 2 IS NULL THEN NULL ELSE GREATEST(1, 2) END",
+                "duckdb": "SELECT GREATEST(1, 2)",
             },
         )
         self.validate_all(
@@ -488,7 +488,7 @@ class TestSnowflake(Validator):
             "SELECT LEAST(1, 2)",
             write={
                 "snowflake": "SELECT LEAST(1, 2)",
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR 2 IS NULL THEN NULL ELSE LEAST(1, 2) END",
+                "duckdb": "SELECT LEAST(1, 2)",
             },
         )
         self.validate_all(
@@ -2568,7 +2568,7 @@ class TestSnowflake(Validator):
             "EDITDISTANCE(col1, col2, 3)",
             write={
                 "bigquery": "EDIT_DISTANCE(col1, col2, max_distance => 3)",
-                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
+                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
                 "postgres": "LEVENSHTEIN_LESS_EQUAL(col1, col2, 3)",
                 "snowflake": "EDITDISTANCE(col1, col2, 3)",
             },
@@ -3241,8 +3241,12 @@ class TestSnowflake(Validator):
         self.validate_identity(
             "SELECT MONTHS_BETWEEN(CAST('2019-03-15' AS DATE), CAST('2019-02-15' AS DATE))"
         )
-        self.validate_identity(
-            "SELECT MONTHS_BETWEEN(CAST('2019-03-01 02:00:00' AS TIMESTAMP), CAST('2019-02-15 01:00:00' AS TIMESTAMP))"
+        self.validate_all(
+            "SELECT MONTHS_BETWEEN(CAST('2019-03-01 02:00:00' AS TIMESTAMP), CAST('2019-02-15 01:00:00' AS TIMESTAMP))",
+            write={
+                "snowflake": "SELECT MONTHS_BETWEEN(CAST('2019-03-01 02:00:00' AS TIMESTAMP), CAST('2019-02-15 01:00:00' AS TIMESTAMP))",
+                "duckdb": "SELECT DATE_DIFF('MONTH', CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE), CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE)) + CASE WHEN DAY(CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE)) = DAY(CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE)) OR (DAY(CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE)) = DAY(LAST_DAY(CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE))) AND DAY(CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE)) = DAY(LAST_DAY(CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE)))) THEN 0 ELSE (DAY(CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE)) - DAY(CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE))) / 31.0 + (DATE_DIFF('SECOND', CAST(CAST('2019-03-01 02:00:00' AS TIMESTAMP) AS DATE), CAST('2019-03-01 02:00:00' AS TIMESTAMP)) - DATE_DIFF('SECOND', CAST(CAST('2019-02-15 01:00:00' AS TIMESTAMP) AS DATE), CAST('2019-02-15 01:00:00' AS TIMESTAMP))) / 2678400.0 END",
+            },
         )
 
         self.validate_identity(

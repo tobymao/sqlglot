@@ -20,6 +20,7 @@ class Dremio(Dialect):
     CONCAT_WS_COALESCE = True
     TYPED_DIVISION = True
     NULL_ORDERING = "nulls_are_last"
+    LEAST_GREATEST_IGNORES_NULLS = False
     SUPPORTS_VALUES_DEFAULT = False
 
     TIME_MAPPING = {

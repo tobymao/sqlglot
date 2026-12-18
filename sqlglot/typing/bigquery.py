@@ -104,7 +104,11 @@ def _annotate_by_args_with_coerce(self: TypeAnnotator, expression: exp.Expr) -> 
     | FLOAT64    | FLOAT64    | FLOAT64    | FLOAT64     | FLOAT64 |
     +------------+------------+------------+-------------+---------+
     """
-    self._set_type(expression, self._maybe_coerce(expression.this.type, expression.expression.type))
+    other = expression.expression
+    self._set_type(
+        expression,
+        self._maybe_coerce(expression.this.type, other.type) if other else exp.DType.UNKNOWN,
+    )
     return expression
 
 

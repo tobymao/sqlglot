@@ -114,7 +114,12 @@ class DatetimeSub(Expression, Func, IntervalOp):
 
 
 class MonthsBetween(Expression, Func):
-    arg_types = {"this": True, "expression": True, "roundoff": False}
+    arg_types = {
+        "this": True,
+        "expression": True,
+        "roundoff": False,
+        "uses_string_timezones": False,
+    }
 
 
 class TimeAdd(Expression, Func, TimeUnit):

@@ -351,7 +351,7 @@ def _date_delta_to_binary_interval_op(
     """
     DuckDB override to handle:
     1. NANOSECOND operations (DuckDB doesn't support INTERVAL ... NANOSECOND)
-    2. Float/decimal interval values (DuckDB INTERVAL requires integers)
+    2. Rounding floating-point and fractional decimal amounts to whole units
     """
     base_impl = date_delta_to_binary_interval_op(cast=cast)
 
@@ -373,11 +373,15 @@ def _date_delta_to_binary_interval_op(
                 )
             )
 
-        # Handle float/decimal interval values as duckDB INTERVAL requires integer expressions
         if not interval_value or isinstance(interval_value, exp.Interval):
             return base_impl(self, expression)
 
-        if interval_value.is_type(*exp.DataType.REAL_TYPES):
+        amount_type = interval_value.type
+        if (
+            amount_type
+            and amount_type.is_type(*exp.DataType.REAL_TYPES)
+            and not amount_type.is_integral_decimal
+        ):
             expression.set("expression", exp.cast(exp.func("ROUND", interval_value), "INT"))
 
         return base_impl(self, expression)
@@ -1201,29 +1205,35 @@ def _bitwise_agg_sql(
     self: DuckDBGenerator,
     expression: exp.BitwiseOrAgg | exp.BitwiseAndAgg | exp.BitwiseXorAgg,
 ) -> str:
-    """
-    DuckDB's bitwise aggregate functions only accept integer types. For other types:
-    - Exact literals, decimal casts and strings can be cast directly to INT.
-    - Floating-point results need explicit rounding because DuckDB casts ties to even.
-    """
+    """Round floating-point ties away from zero before DuckDB casts them to integers."""
     if isinstance(expression, exp.BitwiseOrAgg):
         func_name = "BIT_OR"
     elif isinstance(expression, exp.BitwiseAndAgg):
         func_name = "BIT_AND"
-    else:  # exp.BitwiseXorAgg
+    else:
         func_name = "BIT_XOR"
 
-    arg = self._with_inferred_type(expression.this)
+    arg = expression.this
+    if isinstance(arg, exp.Order):
+        arg = arg.this
+    if isinstance(arg, exp.Distinct) and len(arg.expressions) == 1:
+        arg = arg.expressions[0]
+
+    if exp.integer_literal_value(arg) is not None:
+        return self.func(func_name, expression.this)
+
+    arg = self._with_inferred_type(arg)
     if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
-        # DuckDB evaluates / as DOUBLE even for projected quotients annotated as DECIMAL.
+        # DuckDB evaluates division and exponent literals as DOUBLE even when annotated as DECIMAL.
+        value = arg
         if arg.is_type(*exp.DataType.FLOAT_TYPES) or (
-            arg.is_type(exp.DType.DECIMAL) and not isinstance(arg.unnest(), (exp.Cast, exp.Literal))
+            arg.is_type(exp.DType.DECIMAL) and not isinstance(arg.unnest(), exp.Cast)
         ):
-            arg = exp.func("ROUND", arg)
+            value = exp.Round(this=arg.copy())
+        # HUGEINT covers the full range of Snowflake's 38-digit fixed-point operands.
+        arg.replace(exp.cast(value, exp.DType.INT128))
 
-        arg = exp.cast(arg, exp.DType.INT)
-
-    return self.func(func_name, arg)
+    return self.func(func_name, expression.this)
 
 
 def _literal_sql_with_ws_chr(self: DuckDBGenerator, literal: str) -> str:
@@ -3060,6 +3070,10 @@ class DuckDBGenerator(generator.Generator):
             expression.args.get("fractions_supported")
             and decimals
             and not decimals.is_type(exp.DType.INT)
+            and not (
+                decimals.is_int
+                and self.dialect.integer_type_for_value(decimals.to_py()) == exp.DType.INT
+            )
         ):
             decimals = exp.cast(decimals, exp.DType.INT, dialect="duckdb")
 
@@ -3613,26 +3627,24 @@ class DuckDBGenerator(generator.Generator):
         validated_flags = self._validate_regexp_flags(modifiers, supported_flags="cimsg") or ""
 
         # Handle occurrence (only literals supported)
-        if occurrence and not occurrence.is_int:
+        occurrence_value = exp.integer_literal_value(occurrence) if occurrence else 0
+        if occurrence_value is None:
             self.unsupported("REGEXP_REPLACE with non-literal occurrence")
-        else:
-            occurrence = occurrence.to_py() if occurrence and occurrence.is_int else 0
-            if occurrence > 1:
-                self.unsupported(f"REGEXP_REPLACE occurrence={occurrence} not supported")
-            # flag duckdb to do either all or none, single_replace check is for duckdb round trip
-            elif (
-                occurrence == 0
-                and "g" not in validated_flags
-                and not expression.args.get("single_replace")
-            ):
-                validated_flags += "g"
+        elif occurrence_value > 1:
+            self.unsupported(f"REGEXP_REPLACE occurrence={occurrence_value} not supported")
+        elif (
+            occurrence_value == 0
+            and "g" not in validated_flags
+            and not expression.args.get("single_replace")
+        ):
+            validated_flags += "g"
 
         # Handle position (only literals supported)
         prefix = None
-        if position and not position.is_int:
+        pos = exp.integer_literal_value(position) if position else 1
+        if pos is None:
             self.unsupported("REGEXP_REPLACE with non-literal position")
-        elif position and position.is_int and position.to_py() > 1:
-            pos = position.to_py()
+        elif pos > 1:
             prefix = exp.Substring(
                 this=subject, start=exp.Literal.number(1), length=exp.Literal.number(pos - 1)
             )
@@ -5134,7 +5146,7 @@ class DuckDBGenerator(generator.Generator):
 
         arg = _cast_to_bit(this)
 
-        if isinstance(this, exp.Neg):
+        if isinstance(this, (exp.Pos, exp.Neg)):
             arg = exp.Paren(this=arg)
 
         expression.set("this", arg)

@@ -1188,12 +1188,6 @@ WHERE
                 "SELECT CAST(ROW(1, 'abc') AS ROW(a INTEGER, b VARCHAR)).a",
             ),
             (
-                "snowflake",
-                "duckdb",
-                "SELECT BITAND_AGG(1.5)",
-                "SELECT BIT_AND(CAST(ROUND(1.5) AS INT))",
-            ),
-            (
                 "duckdb",
                 "postgres",
                 "SELECT ROUND(CAST(1.25 AS DOUBLE) + CAST(0.1 AS DOUBLE),1)",

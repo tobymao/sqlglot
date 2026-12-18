@@ -132,6 +132,12 @@ def remove_redundant_casts(expression: exp.Expr) -> exp.Expr:
         isinstance(expression, exp.Cast)
         and expression.this.type
         and expression.to == expression.this.type
+        # An inferred DECIMAL(p, s) can be floating point in the target dialect (e.g. 3e-1).
+        and not (
+            expression.to.this == exp.DType.DECIMAL
+            and expression.to.expressions
+            and not isinstance(expression.this.unnest(), exp.Cast)
+        )
     ):
         return exp.paren(expression.this, copy=False)
 
@@ -249,12 +255,14 @@ def _replace_cast(node: exp.Expr, to: exp.DATA_TYPE) -> None:
 
 
 # this was originally designed for presto, there is a similar transform for tsql
-# this is different in that it only operates on int types, this is because
+# this is different in that it only operates on integral types, this is because
 # presto has a boolean type whereas tsql doesn't (people use bits)
 # with y as (select true as x) select x = 0 FROM y -- illegal presto query
 def _replace_int_predicate(expression: exp.Expr) -> None:
     if isinstance(expression, exp.Coalesce):
         for child in expression.iter_expressions():
             _replace_int_predicate(child)
-    elif expression.type and expression.type.this in exp.DataType.INTEGER_TYPES:
+    elif expression.type and (
+        expression.type.this in exp.DataType.INTEGER_TYPES or expression.type.is_integral_decimal
+    ):
         expression.replace(expression.neq(0))

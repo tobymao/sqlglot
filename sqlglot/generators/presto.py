@@ -146,9 +146,10 @@ def _date_delta_sql(
     def _delta_sql(self: PrestoGenerator, expression: DATE_ADD_OR_SUB) -> str:
         interval = expression.expression
         # Presto can retain DOUBLE for computed intervals (e.g. Spark FLOOR returns BIGINT).
-        if (
-            interval.type and not isinstance(interval, (exp.Column, exp.Cast, exp.Literal))
-        ) or not self._with_inferred_type(interval).is_type(*exp.DataType.INTEGER_TYPES):
+        if not interval.is_int and (
+            (interval.type and not isinstance(interval, (exp.Column, exp.Cast, exp.Literal)))
+            or not self._with_inferred_type(interval).is_type(*exp.DataType.INTEGER_TYPES)
+        ):
             interval = exp.cast(interval, exp.DType.BIGINT)
         return self.func(
             name,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.helper import seq_get
+from sqlglot.helper import seq_get, to_int
 from sqlglot.typing import EXPRESSION_METADATA, annotate_by_numeric_arg
 
 if t.TYPE_CHECKING:
@@ -30,6 +30,196 @@ def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Expr:
             expression, exp.DataType.build(exp.DType.ARRAY, expressions=[element], nested=True)
         )
     return self._set_type(expression, exp.DType.ARRAY)
+
+
+_FIXED_TYPES = {
+    exp.DType.DECIMAL,
+    exp.DType.TINYINT,
+    exp.DType.SMALLINT,
+    exp.DType.INT,
+    exp.DType.BIGINT,
+}
+_NUMERIC_TYPES = _FIXED_TYPES | exp.DataType.FLOAT_TYPES | {exp.DType.DECFLOAT}
+
+
+def number_type(precision: int, scale: int) -> exp.DataType:
+    return exp.DType.DECIMAL.into_expr(
+        expressions=[
+            exp.DataTypeParam(this=exp.Literal.number(n))
+            for n in (min(precision, MAX_PRECISION), scale)
+        ]
+    )
+
+
+def _number_parts(dtype: exp.DataType | exp.DType | None) -> tuple[int, int] | None:
+    """Return the precision and scale of a Snowflake NUMBER, including integer aliases."""
+    kind = dtype.this if isinstance(dtype, exp.DataType) else dtype
+    if kind not in _FIXED_TYPES:
+        return None
+    if not isinstance(dtype, exp.DataType) or not dtype.expressions:
+        return MAX_PRECISION, 0
+
+    params = dtype.expressions
+    if len(params) > 2 or not all(
+        isinstance(p, exp.DataTypeParam) and p.this.is_int for p in params
+    ):
+        return None
+    precision = to_int(params[0].name, max_digits=2)
+    scale = to_int(params[1].name, max_digits=2) if len(params) == 2 else 0
+    if precision is None or not 1 <= precision <= MAX_PRECISION:
+        return None
+    if scale is None or not 0 <= scale <= min(precision, MAX_SCALE):
+        return None
+    return precision, scale
+
+
+def common_type(
+    left: exp.DataType | exp.DType, right: exp.DataType | exp.DType
+) -> exp.DataType | exp.DType | None:
+    left_kind = left.this if isinstance(left, exp.DataType) else left
+    right_kind = right.this if isinstance(right, exp.DataType) else right
+    if exp.DType.DECIMAL not in (left_kind, right_kind):
+        return None
+    if exp.DType.UNKNOWN in (left_kind, right_kind):
+        return exp.DType.UNKNOWN
+    if left_kind == exp.DType.NULL:
+        return right
+    if right_kind == exp.DType.NULL:
+        return left
+    if exp.DType.BOOLEAN in (left_kind, right_kind):
+        return exp.DType.BOOLEAN
+    if left_kind not in _NUMERIC_TYPES or right_kind not in _NUMERIC_TYPES:
+        # A parameterized number should not override the type of a binary shift operand.
+        return left if left_kind in exp.DataType.BINARY_TYPES else None
+    if exp.DType.DECFLOAT in (left_kind, right_kind):
+        return exp.DType.DECFLOAT
+    if left_kind in exp.DataType.FLOAT_TYPES or right_kind in exp.DataType.FLOAT_TYPES:
+        return exp.DType.DOUBLE
+
+    first = _number_parts(left)
+    second = _number_parts(right)
+    if not first or not second:
+        return None
+
+    return _common_number_type(first, second)
+
+
+def _common_number_type(first: tuple[int, int], second: tuple[int, int]) -> exp.DataType:
+    # Each side can contribute a different maximum, e.g. (5, 0) and (4, 3) need (8, 3).
+    p1, s1 = first
+    p2, s2 = second
+    scale = max(s1, s2)
+    return number_type(max(p1 - s1, p2 - s2) + scale, scale)
+
+
+def _arithmetic_type(
+    expression: exp.Binary, left: tuple[int, int], right: tuple[int, int]
+) -> exp.DataType:
+    """Snowflake computes the integer width and scale independently for each operator."""
+    p1, s1 = left
+    p2, s2 = right
+    leading_left, leading_right = p1 - s1, p2 - s2
+    if isinstance(expression, exp.Mul):
+        leading = leading_left + leading_right
+        scale = min(s1 + s2, max(s1, s2, 12))
+    elif isinstance(expression, exp.Div):
+        leading = leading_left + s2
+        scale = max(s1, min(s1 + 6, 12))
+    else:
+        scale = max(s1, s2)
+        leading = max(leading_left, leading_right)
+        if isinstance(expression, exp.Mod) or s1 != s2:
+            leading = max(leading, 2)
+        if isinstance(expression, (exp.Add, exp.Sub)):
+            leading += 1  # Room for a carry.
+    return number_type(leading + scale, scale)
+
+
+def _text_number_parts(
+    self: TypeAnnotator, expression: exp.Binary, operand: exp.Expr, other_scale: int
+) -> tuple[int, int]:
+    # Snowflake uses NUMBER(18, 5) when the text is not a numeric constant.
+    value = operand.unnest()
+    if not value.is_string:
+        return 18, 5
+    parts = _number_parts(self.dialect.decimal_literal_type(value.name))
+    if not parts:
+        return 18, 5
+    if isinstance(expression, exp.Mod):
+        return parts
+
+    # Addition and subtraction align scales before applying the minimum precision.
+    precision, scale = parts
+    if isinstance(expression, (exp.Add, exp.Sub)) and scale < other_scale:
+        precision += other_scale - scale
+        scale = other_scale
+    return min(MAX_PRECISION, max(18, precision, scale + 2)), scale
+
+
+def _annotate_arithmetic(self: TypeAnnotator, expression: exp.Binary) -> exp.Expr:
+    left, right = expression.left, expression.right
+    if not left or not right:
+        return self._annotate_binary(expression)
+
+    if not left.is_type(exp.DType.DECIMAL) and not right.is_type(exp.DType.DECIMAL):
+        if isinstance(expression, exp.Div):
+            return _annotate_div(self, expression)
+        if isinstance(expression, exp.Sub):
+            return _annotate_sub(self, expression)
+        return self._annotate_binary(expression)
+
+    first = _number_parts(left.type)
+    second = _number_parts(right.type)
+    other = first or second
+    if first and right.is_type(*exp.DataType.TEXT_TYPES):
+        second = _text_number_parts(self, expression, right, first[1])
+    elif second and left.is_type(*exp.DataType.TEXT_TYPES):
+        first = _text_number_parts(self, expression, left, second[1])
+    elif other and (left.is_type(exp.DType.NULL) or right.is_type(exp.DType.NULL)):
+        # For addition and subtraction Snowflake aligns a bare NULL to the other scale.
+        scale = other[1] if isinstance(expression, (exp.Add, exp.Sub)) else 0
+        null_parts = max(18, scale + 2), scale
+        first, second = first or null_parts, second or null_parts
+
+    if first and second:
+        if left.meta_get("nonnull") is True and right.meta_get("nonnull") is True:
+            expression.meta["nonnull"] = True
+        return self._set_type(expression, _arithmetic_type(expression, first, second))
+
+    self._annotate_binary(expression)
+    if isinstance(expression, (exp.Add, exp.Sub)) and left.is_type(exp.DType.DATE) and second:
+        return self._set_type(expression, exp.DType.DATE)
+    if isinstance(expression, exp.Add) and first and right.is_type(exp.DType.DATE):
+        return self._set_type(expression, exp.DType.DATE)
+    return expression
+
+
+def _annotate_sum(self: TypeAnnotator, expression: exp.Sum) -> exp.Expr:
+    arg = expression.this
+    if isinstance(arg, exp.Distinct) and len(arg.expressions) == 1:
+        arg = arg.expressions[0]
+    if parts := _number_parts(arg.type):
+        precision, scale = parts
+        return self._set_type(expression, number_type(precision + 12, scale))
+    if arg.is_type(exp.DType.NULL):
+        return self._set_type(expression, number_type(30, 0))
+    return self._annotate_by_args(expression, arg, promote=True)
+
+
+def _annotate_nullif(self: TypeAnnotator, expression: exp.Nullif) -> exp.Expr:
+    if parts := _number_parts(expression.this.type):
+        if right := _number_parts(expression.expression.type):
+            return self._set_type(expression, _common_number_type(parts, right))
+        return self._set_type(expression, number_type(*parts))
+    return self._set_type(expression, expression.this.type)
+
+
+def _annotate_pos(self: TypeAnnotator, expression: exp.Pos) -> exp.Expr:
+    self._annotate_unary(expression)
+    if parts := _number_parts(expression.type):
+        precision, scale = parts
+        return self._set_type(expression, number_type(max(precision, scale + 2), scale))
+    return expression
 
 
 def _annotate_reverse(self: TypeAnnotator, expression: exp.Reverse) -> exp.Reverse:
@@ -100,10 +290,13 @@ def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
 def _annotate_nvl2(self: TypeAnnotator, expression: exp.Nvl2) -> exp.Expr:
     true_type = expression.args["true"].type
     false = expression.args.get("false")
-    return self._set_type(
-        expression,
-        true_type if false is not None and true_type == false.type else exp.DType.UNKNOWN,
-    )
+    if false is not None:
+        if true_type == false.type:
+            return self._set_type(expression, true_type)
+        first, second = _number_parts(true_type), _number_parts(false.type)
+        if first and second and first[1] == second[1]:
+            return self._set_type(expression, number_type(max(first[0], second[0]), first[1]))
+    return self._set_type(expression, exp.DType.UNKNOWN)
 
 
 def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.DecodeCase:
@@ -294,13 +487,27 @@ def _annotate_str_to_time(self: TypeAnnotator, expression: exp.StrToTime) -> exp
     return expression
 
 
-def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
-    if expression.this.is_type(*exp.DataType.TEXT_TYPES):
-        # A scale argument changes Snowflake's implicit string coercion from FLOAT to NUMBER.
+def _annotate_rounding(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+    arg = expression.this
+    decimals = expression.args.get("decimals")
+    if arg.is_type(*exp.DataType.INTEGER_TYPES) and decimals is None:
+        return self._set_type(expression, arg.type)
+    if arg.is_type(*exp.DataType.TEXT_TYPES):
+        if isinstance(expression, exp.Round):
+            return self._set_type(expression, arg.type)
         return self._set_type(
-            expression,
-            exp.DType.DOUBLE if expression.args.get("decimals") is None else exp.DType.UNKNOWN,
+            expression, exp.DType.DOUBLE if decimals is None else exp.DType.UNKNOWN
         )
+    parts = (18, 0) if arg.is_type(exp.DType.NULL) else _number_parts(arg.type)
+    if parts:
+        precision, scale = parts
+        target = 0 if decimals is None else exp.integer_literal_value(decimals)
+        if target is None:
+            return self._set_type(expression, number_type(18 if precision < 12 else 38, scale))
+        if target < scale:
+            precision = max(precision, scale - target) + 1
+            scale = max(target, 0)
+        return self._set_type(expression, number_type(precision, scale))
     if expression.this.is_type(exp.DType.VARIANT):
         return self._set_type(expression, exp.DType.DOUBLE)
     return annotate_by_numeric_arg(self, expression)
@@ -325,8 +532,10 @@ def _annotate_div(self: TypeAnnotator, expression: exp.Div) -> exp.Expr:
 
 EXPRESSION_METADATA = {
     **EXPRESSION_METADATA,
-    exp.Div: {"annotator": _annotate_div},
-    **{expr_type: {"annotator": _annotate_floor_ceil} for expr_type in {exp.Ceil, exp.Floor}},
+    **{
+        expr_type: {"annotator": _annotate_rounding}
+        for expr_type in {exp.Ceil, exp.Floor, exp.Round}
+    },
     exp.Sign: {
         "annotator": lambda self, e: self._set_type(
             e, exp.DType.DOUBLE if e.this.is_type(*exp.DataType.FLOAT_TYPES) else exp.DType.INT
@@ -345,7 +554,6 @@ EXPRESSION_METADATA = {
             exp.ArrayExcept,
             exp.DateTrunc,
             exp.Mode,
-            exp.Round,
             exp.Stuff,
             exp.TimeSlice,
             exp.TimestampTrunc,
@@ -665,9 +873,15 @@ EXPRESSION_METADATA = {
     },
     exp.Median: {"annotator": _annotate_median},
     exp.Nvl2: {"annotator": _annotate_nvl2},
+    exp.Pos: {"annotator": _annotate_pos},
     exp.Reverse: {"annotator": _annotate_reverse},
     exp.StrToTime: {"annotator": _annotate_str_to_time},
-    exp.Sub: {"annotator": _annotate_sub},
+    **{
+        kind: {"annotator": _annotate_arithmetic}
+        for kind in (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)
+    },
+    exp.Sum: {"annotator": _annotate_sum},
+    exp.Nullif: {"annotator": _annotate_nullif},
     exp.TimeAdd: {"annotator": _annotate_date_or_time_add},
     exp.TimestampFromParts: {"annotator": _annotate_timestamp_from_parts},
     exp.WithinGroup: {"annotator": _annotate_within_group},

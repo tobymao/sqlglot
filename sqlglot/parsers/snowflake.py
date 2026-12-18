@@ -76,11 +76,13 @@ def _build_datetime(name: str, kind: exp.DType, safe: bool = False) -> t.Callabl
     def _builder(args: list, dialect: Dialect) -> exp.Func:
         value = seq_get(args, 0)
         scale_or_fmt = seq_get(args, 1)
+        while isinstance(scale_or_fmt, exp.Pos):
+            scale_or_fmt = scale_or_fmt.this
 
         int_value = value is not None and is_int(value.name)
         int_scale_or_fmt = scale_or_fmt is not None and scale_or_fmt.is_int
 
-        if isinstance(value, (exp.Literal, exp.Neg)) or (value and scale_or_fmt):
+        if isinstance(value, (exp.Literal, exp.Neg, exp.Pos)) or (value and scale_or_fmt):
             # Converts calls like `TO_TIME('01:02:03')` into casts
             if len(args) == 1 and value.is_string and not int_value:
                 cast = (
@@ -421,6 +423,11 @@ class SnowflakeParser(parser.Parser):
         TokenType.RLIKE: lambda self, this: self.expression(
             exp.RegexpLike(this=this, expression=self._parse_bitwise(), full_match=True)
         ),
+    }
+
+    UNARY_PARSERS = {
+        **parser.Parser.UNARY_PARSERS,
+        TokenType.PLUS: lambda self: self.expression(exp.Pos(this=self._parse_unary())),
     }
 
     FUNCTIONS = {

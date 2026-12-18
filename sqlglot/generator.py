@@ -4942,7 +4942,9 @@ class Generator:
             if expression.type and len(expression.type.expressions) == 2:
                 scale = exp.integer_literal_value(expression.type.expressions[1].this) or scale
             right = expression.right
-            divisor = exp.integer_literal_value(right)
+            # ABS preserves the magnitude of an integer literal even when its type is DECIMAL.
+            value = right.unnest()
+            divisor = exp.integer_literal_value(value.this if isinstance(value, exp.Abs) else value)
             if divisor is not None or right.is_type(*exp.DataType.INTEGER_TYPES):
                 operand, integer = right, divisor
             elif unbounded:

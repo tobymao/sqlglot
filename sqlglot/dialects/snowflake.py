@@ -9,11 +9,18 @@ from sqlglot.dialects.dialect import (
     NormalizationStrategy,
 )
 from sqlglot.generators.snowflake import SnowflakeGenerator
+from sqlglot.helper import to_int
 from sqlglot.parsers.snowflake import (
     SnowflakeParser,
 )
 from sqlglot.tokens import TokenType
-from sqlglot.typing.snowflake import EXPRESSION_METADATA
+from sqlglot.typing.snowflake import (
+    EXPRESSION_METADATA,
+    MAX_PRECISION,
+    MAX_SCALE,
+    common_type,
+    number_type,
+)
 
 
 class Snowflake(Dialect):
@@ -54,6 +61,7 @@ class Snowflake(Dialect):
     }
 
     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
+    common_type = staticmethod(common_type)
 
     # https://docs.snowflake.com/en/en/sql-reference/functions/initcap
     INITCAP_DEFAULT_DELIMITER_CHARS = ' \t\n\r\f\v!?@"^#$&~_,.:;+\\-*%/|\\[\\](){}<>'
@@ -117,6 +125,40 @@ class Snowflake(Dialect):
     EXTRACT_DATE_PART_MAPPING = {"ISOYEAR": "YEAROFWEEKISO"}
 
     PSEUDOCOLUMNS = {"LEVEL"}
+
+    def int_literal_type(self, expression: exp.Literal) -> exp.DataType | exp.DType:
+        return self.decimal_literal_type(expression.this)
+
+    def decimal_literal_type(self, text: str) -> exp.DataType | exp.DType:
+        text = text.lstrip("+-")
+        if text.isdecimal():
+            precision = len(text.lstrip("0")) or 1
+            return number_type(precision, 0) if precision <= MAX_PRECISION else exp.DType.UNKNOWN
+
+        mantissa, scientific, power = text.lower().partition("e")
+        whole, _, fraction = mantissa.partition(".")
+        if not (whole + fraction).isdecimal():
+            return exp.DType.UNKNOWN
+        # An all-zero fraction is discarded before the range check only in plain notation.
+        if not scientific and not fraction.strip("0"):
+            fraction = ""
+        digits = (whole + fraction).lstrip("0")
+        exponent = to_int(power, max_digits=19) if scientific else 0
+        if exponent is None:
+            return exp.DType.DOUBLE
+
+        # Check the original coefficient before trimming insignificant fractional zeros.
+        decimal_places = len(fraction) - exponent
+        if len(digits) > MAX_PRECISION or abs(decimal_places) > MAX_SCALE:
+            return exp.DType.DOUBLE
+        if not digits:
+            return number_type(1, 0)
+
+        whole_digits = len(digits) - decimal_places
+        if whole_digits > MAX_PRECISION:
+            return exp.DType.DOUBLE
+        scale = max(0, len(digits.rstrip("0")) - whole_digits)
+        return number_type(max(1, whole_digits) + scale, scale)
 
     def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
         return name != "LEVEL" or bool(query.args.get("connect"))

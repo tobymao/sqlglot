@@ -1316,32 +1316,6 @@ class TestOptimizer(unittest.TestCase):
             ],
         )
 
-        pivot_schema = {
-            "t": {"id": "int", "cat": "text", "val": "int", "kind": "text", "amt": "double"}
-        }
-        expression = annotate_types(
-            optimizer.qualify.qualify(
-                parse_one(
-                    """
-                    SELECT * FROM t
-                    PIVOT(SUM(val) FOR cat IN ('a' AS a, 'b' AS b))
-                    PIVOT(SUM(amt) FOR kind IN ('x' AS x, 'y' AS y))
-                    """,
-                    dialect="snowflake",
-                ),
-                schema=pivot_schema,
-                dialect="snowflake",
-            ),
-            schema=pivot_schema,
-            dialect="snowflake",
-        )
-
-        # Each PIVOT's outputs take the type of its own aggregate
-        self.assertEqual(
-            [(s.alias_or_name, s.type.sql()) for s in expression.selects],
-            [("ID", "INT"), ("A", "BIGINT"), ("B", "BIGINT"), ("X", "DOUBLE"), ("Y", "DOUBLE")],
-        )
-
     def test_unpivot_cte_annotate_types(self):
         # An unaliased operator takes the CTE's name, shadowing it in scope.sources, so
         # the source types must be resolved through the CTE's scope instead

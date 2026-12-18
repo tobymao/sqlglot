@@ -28,6 +28,8 @@ from sqlglot.dialects.dialect import (
     no_map_from_entries_sql,
     no_paren_current_date_sql,
     no_pivot_sql,
+    no_timestamp_sql,
+    session_at_time_zone_sql,
     no_trycast_sql,
     regexp_replace_global_modifier,
     rename_func,
@@ -43,6 +45,7 @@ from sqlglot.dialects.dialect import (
 )
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import ensure_list, seq_get, to_int
+from sqlglot.time import TIMEZONES
 
 
 _REGEXP_FULL_MATCH_METACHARS = frozenset(r"\|*+?{}()[].^$%_")
@@ -341,6 +344,16 @@ class PostgresGenerator(generator.Generator):
         exp.JSONPathRoot,
         exp.JSONPathSubscript,
     }
+
+    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        return session_at_time_zone_sql(self, expression) or super().attimezone_sql(expression)
+
+    def timestamp_sql(self, expression: exp.Timestamp) -> str:
+        zone = expression.args.get("zone")
+        if zone and zone.name.lower() not in TIMEZONES:
+            # AT TIME ZONE reads an offset string like '+05:30' with the POSIX sign, the reverse of ISO
+            self.unsupported("TIMESTAMP is only supported with a literal named time zone")
+        return no_timestamp_sql(self, expression)
 
     def lateral_sql(self, expression: exp.Lateral) -> str:
         sql = super().lateral_sql(expression)

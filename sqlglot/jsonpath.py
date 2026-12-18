@@ -7,6 +7,7 @@ from sqlglot.errors import ParseError
 from sqlglot.tokens import Token, Tokenizer, TokenType
 
 if t.TYPE_CHECKING:
+    from sqlglot._typing import Transform
     from sqlglot.dialects.dialect import DialectType
     from collections.abc import Collection
 
@@ -219,7 +220,7 @@ def parse(path: str, dialect: DialectType = None) -> exp.JSONPath:
     return exp.JSONPath(expressions=expressions)
 
 
-JSON_PATH_PART_TRANSFORMS: dict[type[exp.Expr], t.Callable[..., str]] = {
+JSON_PATH_PART_TRANSFORMS: dict[type[exp.Expr], Transform] = {
     exp.JSONPathFilter: lambda _, e: f"?{e.this}",
     exp.JSONPathKey: lambda self, e: self._jsonpathkey_sql(e),
     exp.JSONPathRecursive: lambda _, e: f"..{e.this or ''}",

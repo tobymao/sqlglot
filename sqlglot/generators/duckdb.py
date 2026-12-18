@@ -31,6 +31,7 @@ from sqlglot.dialects.dialect import (
     no_make_interval_sql,
     no_time_sql,
     no_timestamp_sql,
+    session_at_time_zone_sql,
     rename_func,
     remove_from_array_using_filter,
     strposition_sql,
@@ -1182,7 +1183,7 @@ def _arg_max_or_min_sql(self: DuckDBGenerator, expression: exp.ArgMax | exp.ArgM
     if not expression.args.get("include_nulls"):
         return self.function_fallback_sql(expression)
 
-    return self._arg_max_or_min_with_count_sql(expression) or self.func(
+    return self._wrapped_aggregate_sql(expression) or self.func(
         f"{expression.sql_name()}_NULL", expression.this, expression.expression
     )
 
@@ -2664,7 +2665,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen.copy()])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen.copy()])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),
@@ -3086,7 +3087,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),
@@ -3218,6 +3219,9 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        return session_at_time_zone_sql(self, expression) or super().attimezone_sql(expression)
 
     def timestamp_sql(self, expression: exp.Timestamp) -> str:
         zone = expression.args.get("zone")
@@ -4396,7 +4400,7 @@ class DuckDBGenerator(generator.Generator):
         separator = seq_get(expression.expressions, 0)
         args = expression.expressions[1:]
 
-        if any(_is_binary(arg) for arg in [separator, *args]):
+        if any(_is_binary(arg) for arg in expression.expressions):
             result = args[0]
             for arg in args[1:]:
                 result = exp.DPipe(
@@ -5045,13 +5049,9 @@ class DuckDBGenerator(generator.Generator):
         )
 
     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
-        result = self.func("APPROX_QUANTILE", expression.this, expression.args.get("quantile"))
-
-        # DuckDB returns the input's type, e.g. an integer or DECIMAL, so cast when a float is expected
-        if expression.is_type(*exp.DataType.FLOAT_TYPES):
-            result = f"CAST({result} AS DOUBLE)"
-
-        return result
+        return self._wrapped_aggregate_sql(expression) or self.func(
+            "APPROX_QUANTILE", expression.this, expression.args.get("quantile")
+        )
 
     def approxquantiles_sql(self, expression: exp.ApproxQuantiles) -> str:
         """
@@ -5124,16 +5124,25 @@ class DuckDBGenerator(generator.Generator):
         ):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().window_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().window_sql(expression)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         if isinstance(expression.this, exp.Corr):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().filter_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().filter_sql(expression)
 
-    def _arg_max_or_min_with_count_sql(self, expression: exp.Expr) -> str | None:
+    def _wrapped_aggregate_sql(self, expression: exp.Expr) -> str | None:
         agg = _unwrap_aggregate_modifiers(expression)
+        if isinstance(agg, exp.ApproxQuantile) and agg.is_type(*exp.DataType.FLOAT_TYPES):
+            # Ensure a DOUBLE result when a floating-point type is expected.
+            # Cast after FILTER and OVER, and clear the copied aggregate's type
+            # to prevent recursively applying the same cast.
+            cast = exp.cast(expression, exp.DType.DOUBLE)
+            cast.this.comments = None
+            _unwrap_aggregate_modifiers(cast.this).type = None
+            return self.sql(cast)
+
         if not (
             isinstance(agg, (exp.ArgMax, exp.ArgMin))
             and agg.args.get("count")

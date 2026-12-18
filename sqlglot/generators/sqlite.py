@@ -53,11 +53,16 @@ def _transform_create(expression: exp.Expr) -> exp.Expr:
                 primary_key = e
 
         if primary_key and len(primary_key.expressions) == 1:
-            column = defs[primary_key.expressions[0].name]
-            column.append(
-                "constraints", exp.ColumnConstraint(kind=exp.PrimaryKeyColumnConstraint())
-            )
-            schema.expressions.remove(primary_key)
+            key = primary_key.expressions[0]
+            if isinstance(key, exp.Ordered) and key.args.get("desc") is None:
+                key = key.this
+
+            if not isinstance(key, (exp.Collate, exp.Ordered)):
+                column = defs[key.name]
+                column.append(
+                    "constraints", exp.ColumnConstraint(kind=exp.PrimaryKeyColumnConstraint())
+                )
+                schema.expressions.remove(primary_key)
 
         for column in defs.values():
             primary_key_index = -1

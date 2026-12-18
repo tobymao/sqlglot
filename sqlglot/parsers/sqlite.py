@@ -327,6 +327,17 @@ class SQLiteParser(parser.Parser):
 
         return this
 
+    def _parse_primary_key_part(self) -> exp.Expr | None:
+        this = self._parse_field()
+        if self._match(TokenType.COLLATE):
+            collation = self._parse_id_var(any_token=False) or self._parse_string()
+            this = self.expression(exp.Collate(this=this, expression=collation))
+
+        if self._match_set((TokenType.ASC, TokenType.DESC), advance=False):
+            return self._parse_ordered(lambda: this)
+
+        return this
+
     def _parse_ddl_on_conflict(self) -> exp.OnConflict | None:
         if not self._match_text_seq("ON", "CONFLICT"):
             return None

@@ -4398,3 +4398,37 @@ class TestDuckDB(Validator):
 
                 with self.assertRaisesRegex(UnsupportedError, "unknown argument types"):
                     expression.sql("duckdb", unsupported_level=ErrorLevel.RAISE)
+
+    def test_match_recognize(self):
+        clause = "MATCH_RECOGNIZE (PARTITION BY x ORDER BY y MEASURES COUNT(*) AS n PATTERN (A+) DEFINE A AS y > 0)"
+
+        self.validate_identity(f"SELECT * FROM a AS o {clause} m JOIN b ON m.x = b.z")
+        self.validate_identity(f"SELECT * FROM (SELECT x, y FROM a WHERE y > 1) AS s {clause} m")
+        self.validate_identity(f"SELECT * FROM a JOIN (b {clause} m) ON a.x = m.x")
+        self.validate_identity(f"SELECT * FROM a {clause} m(k)")
+        self.validate_identity(
+            "SELECT * FROM a MATCH_RECOGNIZE (PARTITION BY x ORDER BY y MEASURES FINAL LAST(S.y) AS l, CLASSIFIER() AS c ALL ROWS PER MATCH SHOW EMPTY MATCHES AFTER MATCH SKIP TO LAST B PATTERN (A B+) SUBSET S = (A, B) DEFINE B AS y > PREV(y))"
+        )
+
+        expression = self.validate_identity(f"SELECT * FROM c JOIN a ON c.p = a.x {clause} m")
+        match = expression.args["from_"].this
+        self.assertIsInstance(match, exp.MatchRecognize)
+        self.assertEqual(match.this.name, "c")
+        self.assertEqual(match.this.args["joins"][0].this.name, "a")
+
+        expression = self.validate_identity(f"SELECT * FROM b, c JOIN a ON c.p = a.x {clause} m")
+        match = expression.args["joins"][0].this
+        self.assertIsInstance(match, exp.MatchRecognize)
+        self.assertEqual(match.this.name, "c")
+        self.assertEqual(match.this.args["joins"][0].this.name, "a")
+
+        expression = self.validate_identity(f"SELECT * FROM c, a {clause} m")
+        match = expression.args["joins"][0].this
+        self.assertIsInstance(match, exp.MatchRecognize)
+        self.assertEqual(match.this.name, "a")
+
+        self.validate_identity("SELECT match_recognize FROM t WHERE match_recognize > 0")
+        self.validate_identity("SELECT 1 match_recognize", "SELECT 1 AS match_recognize")
+        self.validate_identity(
+            "WITH match_recognize AS (SELECT 1 AS a) SELECT a FROM match_recognize"
+        )

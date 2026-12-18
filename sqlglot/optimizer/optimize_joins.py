@@ -1,10 +1,11 @@
 from __future__ import annotations
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from sqlglot import exp
-from sqlglot.errors import OptimizeError
 from sqlglot._typing import E
+from sqlglot.errors import OptimizeError
 from sqlglot.helper import tsort
+from sqlglot.optimizer.scope import traverse_scope
 
 
 def optimize_joins(expression: E) -> E:
@@ -17,12 +18,7 @@ def optimize_joins(expression: E) -> E:
         'SELECT * FROM x JOIN z ON x.a = z.a AND TRUE JOIN y ON y.a = z.a'
     """
 
-    for select in expression.find_all(exp.Select):
-        joins: list[exp.Join] = select.args.get("joins", [])
-
-        if not _is_reorderable(joins):
-            continue
-
+    for _, joins in _reorderable_join_groups(expression, expression.find_all(exp.Select)):
         references: dict[str, list[exp.Join]] = {}
         cross_joins: list[tuple[str, exp.Join]] = []
 
@@ -66,15 +62,9 @@ def reorder_joins(expression: E) -> E:
     """
     Reorder joins by topological sort order based on predicate references.
     """
-    for from_ in expression.find_all(exp.From):
-        parent = from_.parent
-        if parent is None:
-            raise OptimizeError("FROM clause without parent expression")
-        joins: list[exp.Join] = parent.args.get("joins", [])
-
-        if not _is_reorderable(joins):
-            continue
-
+    parents = (from_.parent for from_ in expression.find_all(exp.From))
+    for parent, joins in _reorderable_join_groups(expression, parents):
+        from_ = parent.args["from_"]
         joins_by_name = {join.alias_or_name: join for join in joins}
         dag = {name: other_table_names(join) for name, join in joins_by_name.items()}
         parent.set(
@@ -86,6 +76,26 @@ def reorder_joins(expression: E) -> E:
             ],
         )
     return expression
+
+
+def _reorderable_join_groups(
+    expression: exp.Expr, parents: Iterable[exp.Expr | None]
+) -> Iterator[tuple[exp.Expr, list[exp.Join]]]:
+    scopes = None
+    for parent in parents:
+        if parent is None:
+            raise OptimizeError("FROM clause without parent expression")
+        joins = parent.args.get("joins") or []
+        if not joins or not _is_reorderable(joins):
+            continue
+        if isinstance(parent, exp.Select) and any(isinstance(s, exp.Star) for s in parent.selects):
+            if scopes is None:
+                scopes = {id(s.expression): s for s in traverse_scope(expression)}
+            scope = scopes.get(id(parent))
+            # A star retained over a MATCH_RECOGNIZE outputs the sources in their written order
+            if scope and scope.exposes_implicit_join_columns:
+                continue
+        yield parent, joins
 
 
 def normalize(expression: E) -> E:

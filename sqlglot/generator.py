@@ -442,6 +442,7 @@ class Generator:
 
     # Whether JOIN sides (LEFT, RIGHT) are supported in conjunction with SEMI/ANTI join kinds
     SEMI_ANTI_JOIN_WITH_SIDE = True
+    WRAP_JOINED_MATCH_RECOGNIZE = False
 
     # Whether to include the type of a computed column in the CREATE DDL
     COMPUTED_COLUMN_WITH_TYPE = True
@@ -3122,6 +3123,12 @@ class Generator:
 
         this = expression.this
         this_sql = self.sql(this)
+        if (
+            self.WRAP_JOINED_MATCH_RECOGNIZE
+            and isinstance(this, exp.MatchRecognize)
+            and any(expression.args.get(key) for key in exp.Join.QUALIFIERS)
+        ):
+            this_sql = self.wrap(this_sql)
 
         exprs = self.expressions(expression)
         if exprs:

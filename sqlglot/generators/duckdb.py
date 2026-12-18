@@ -31,6 +31,7 @@ from sqlglot.dialects.dialect import (
     no_make_interval_sql,
     no_time_sql,
     no_timestamp_sql,
+    session_at_time_zone_sql,
     rename_func,
     remove_from_array_using_filter,
     strposition_sql,
@@ -1182,7 +1183,7 @@ def _arg_max_or_min_sql(self: DuckDBGenerator, expression: exp.ArgMax | exp.ArgM
     if not expression.args.get("include_nulls"):
         return self.function_fallback_sql(expression)
 
-    return self._arg_max_or_min_with_count_sql(expression) or self.func(
+    return self._wrapped_aggregate_sql(expression) or self.func(
         f"{expression.sql_name()}_NULL", expression.this, expression.expression
     )
 
@@ -2663,7 +2664,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen.copy()])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen.copy()])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),
@@ -2726,30 +2727,6 @@ class DuckDBGenerator(generator.Generator):
 
         return super().tonumber_sql(expression)
 
-    def _greatest_least_sql(self, expression: exp.Greatest | exp.Least) -> str:
-        """
-        Handle GREATEST/LEAST functions with dialect-aware NULL behavior.
-
-        - If ignore_nulls=False (BigQuery-style): return NULL if any argument is NULL
-        - If ignore_nulls=True (DuckDB/PostgreSQL-style): ignore NULLs, return greatest/least non-NULL value
-        """
-        # Get all arguments
-        all_args = [expression.this, *expression.expressions]
-        fallback_sql = self.function_fallback_sql(expression)
-
-        if expression.args.get("ignore_nulls"):
-            # DuckDB/PostgreSQL behavior: use native GREATEST/LEAST (ignores NULLs)
-            return self.sql(fallback_sql)
-
-        # return NULL if any argument is NULL
-        case_expr = exp.case().when(
-            exp.or_(*[arg.is_(exp.null()) for arg in all_args], copy=False),
-            exp.null(),
-            copy=False,
-        )
-        case_expr.set("default", fallback_sql)
-        return self.sql(case_expr)
-
     def generator_sql(self, expression: exp.Generator) -> str:
         # Transpile Snowflake GENERATOR to DuckDB range()
         rowcount = expression.args.get("rowcount")
@@ -2763,12 +2740,6 @@ class DuckDBGenerator(generator.Generator):
             return self.func("range", exp.Literal.number(0))
 
         return self.func("range", rowcount)
-
-    def greatest_sql(self, expression: exp.Greatest) -> str:
-        return self._greatest_least_sql(expression)
-
-    def least_sql(self, expression: exp.Least) -> str:
-        return self._greatest_least_sql(expression)
 
     def lambda_sql(self, expression: exp.Lambda, arrow_sep: str = "->", wrap: bool = True) -> str:
         if self.dialect.version >= (1, 3):
@@ -3085,7 +3056,7 @@ class DuckDBGenerator(generator.Generator):
             random_expr: exp.Expr = exp.Div(
                 this=exp.Paren(
                     this=exp.Mod(
-                        this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen])),
+                        this=exp.Abs(this=exp.Hash(expressions=[gen])),
                         expression=exp.Literal.number(1000000),
                     )
                 ),
@@ -3217,6 +3188,9 @@ class DuckDBGenerator(generator.Generator):
             return self.sql(result)
 
         return super().extract_sql(expression)
+
+    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        return session_at_time_zone_sql(self, expression) or super().attimezone_sql(expression)
 
     def timestamp_sql(self, expression: exp.Timestamp) -> str:
         zone = expression.args.get("zone")
@@ -3645,7 +3619,7 @@ class DuckDBGenerator(generator.Generator):
 
         # Emulate Snowflake semantics: if distance > max_dist, return max_dist
         levenshtein = exp.Levenshtein(this=this, expression=expr)
-        return self.sql(exp.Least(this=levenshtein, expressions=[max_dist]))
+        return self.sql(exp.Least(this=levenshtein, expressions=[max_dist], ignore_nulls=False))
 
     def pad_sql(self, expression: exp.Pad) -> str:
         value = expression.this
@@ -3883,7 +3857,7 @@ class DuckDBGenerator(generator.Generator):
         max_len = (
             lengths[0]
             if len(lengths) == 1
-            else exp.Greatest(this=lengths[0], expressions=lengths[1:])
+            else exp.Greatest(this=lengths[0], expressions=lengths[1:], ignore_nulls=False)
         )
 
         # Empty struct with same schema: {'$1': NULL, '$2': NULL, ...}
@@ -5091,13 +5065,9 @@ class DuckDBGenerator(generator.Generator):
         )
 
     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
-        result = self.func("APPROX_QUANTILE", expression.this, expression.args.get("quantile"))
-
-        # DuckDB returns the input's type, e.g. an integer or DECIMAL, so cast when a float is expected
-        if expression.is_type(*exp.DataType.FLOAT_TYPES):
-            result = f"CAST({result} AS DOUBLE)"
-
-        return result
+        return self._wrapped_aggregate_sql(expression) or self.func(
+            "APPROX_QUANTILE", expression.this, expression.args.get("quantile")
+        )
 
     def approxquantiles_sql(self, expression: exp.ApproxQuantiles) -> str:
         """
@@ -5170,16 +5140,25 @@ class DuckDBGenerator(generator.Generator):
         ):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().window_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().window_sql(expression)
 
     def filter_sql(self, expression: exp.Filter) -> str:
         if isinstance(expression.this, exp.Corr):
             return self._corr_sql(expression)
 
-        return self._arg_max_or_min_with_count_sql(expression) or super().filter_sql(expression)
+        return self._wrapped_aggregate_sql(expression) or super().filter_sql(expression)
 
-    def _arg_max_or_min_with_count_sql(self, expression: exp.Expr) -> str | None:
+    def _wrapped_aggregate_sql(self, expression: exp.Expr) -> str | None:
         agg = _unwrap_aggregate_modifiers(expression)
+        if isinstance(agg, exp.ApproxQuantile) and agg.is_type(*exp.DataType.FLOAT_TYPES):
+            # Ensure a DOUBLE result when a floating-point type is expected.
+            # Cast after FILTER and OVER, and clear the copied aggregate's type
+            # to prevent recursively applying the same cast.
+            cast = exp.cast(expression, exp.DType.DOUBLE)
+            cast.this.comments = None
+            _unwrap_aggregate_modifiers(cast.this).type = None
+            return self.sql(cast)
+
         if not (
             isinstance(agg, (exp.ArgMax, exp.ArgMin))
             and agg.args.get("count")

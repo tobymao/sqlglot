@@ -108,6 +108,12 @@ class Spark2Parser(HiveParser):
         "LTRIM": lambda args: build_trim(args, reverse_args=True),
         "INT": build_as_cast("int"),
         "MAP_FROM_ARRAYS": exp.Map.from_arg_list,
+        "MONTHS_BETWEEN": lambda args: exp.MonthsBetween(
+            this=seq_get(args, 0),
+            expression=seq_get(args, 1),
+            roundoff=seq_get(args, 2),
+            uses_string_timezones=True,
+        ),
         "RIGHT": lambda args: exp.Right(
             this=seq_get(args, 0), expression=seq_get(args, 1), negative_length_returns_empty=True
         ),

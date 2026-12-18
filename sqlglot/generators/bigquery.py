@@ -15,12 +15,14 @@ from sqlglot.dialects.dialect import (
     generate_series_sql,
     if_sql,
     inline_array_unless_query,
+    is_wall_clock_at_time_zone,
     max_or_greatest,
     min_or_least,
     no_filter_sql,
     no_ilike_sql,
     regexp_replace_sql,
     rename_func,
+    session_at_time_zone_sql,
     sha256_sql,
     timestrtotime_sql,
     ts_or_ds_add_cast,
@@ -109,6 +111,23 @@ def _datetime_operand(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
     ):
         return expression
     return exp.cast(expression, exp.DType.DATETIME, dialect=dialect)
+
+
+def _week_start_unit(unit: exp.Expr) -> exp.Expr:
+    # A bare WEEK unit starts on Monday, but BigQuery's bare WEEK starts on Sunday
+    if isinstance(unit, (exp.Var, exp.Literal)) and unit.name.upper() == "WEEK":
+        return exp.WeekStart(this=exp.var("MONDAY"))
+    return unit
+
+
+def _trunc_sql(self: BigQueryGenerator, expression: exp.TimestampTrunc | exp.DatetimeTrunc) -> str:
+    unit = expression.unit
+    return self.func(
+        expression.sql_name(),
+        expression.this,
+        _week_start_unit(unit) if unit else None,
+        expression.args.get("zone"),
+    )
 
 
 def _derived_table_values_to_unnest(self: BigQueryGenerator, expression: exp.Values) -> str:
@@ -558,6 +577,7 @@ class BigQueryGenerator(generator.Generator):
         exp.DateStrToDate: datestrtodate_sql,
         exp.DatetimeAdd: date_add_interval_sql("DATETIME", "ADD"),
         exp.DatetimeSub: date_add_interval_sql("DATETIME", "SUB"),
+        exp.DatetimeTrunc: _trunc_sql,
         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
         exp.Day: _extract_part("DAY"),
         exp.DayOfMonth: _extract_part("DAY"),
@@ -660,6 +680,7 @@ class BigQueryGenerator(generator.Generator):
             "TIMESTAMP_DIFF", e.this, e.expression, e.unit
         ),
         exp.TimestampSub: date_add_interval_sql("TIMESTAMP", "SUB"),
+        exp.TimestampTrunc: _trunc_sql,
         exp.TimeStrToTime: timestrtotime_sql,
         exp.Transaction: lambda *_: "BEGIN TRANSACTION",
         exp.TsOrDsAdd: _ts_or_ds_add_sql,
@@ -958,7 +979,7 @@ class BigQueryGenerator(generator.Generator):
 
     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
         self._warn_unsupported_arg(expression, "century_from_zero")
-        unit = expression.unit
+        unit = _week_start_unit(expression.unit)
         if unit.is_string and unit.name.upper() in ("WEEK_OF_MONTH", "WEEK_OF_YEAR"):
             self.unsupported(f"Unexpected interval unit: {unit.name}")
         unit_sql = unit.name if unit.is_string else self.sql(unit)
@@ -1057,20 +1078,27 @@ class BigQueryGenerator(generator.Generator):
         return self.sql(exp.Extract(this=exp.var("DAYOFWEEK"), expression=expression.this))
 
     def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
+        unsupported = session_at_time_zone_sql(self, expression)
+        if unsupported is not None:
+            return unsupported
+
         parent = expression.parent
 
         # BigQuery allows CAST(.. AS {STRING|TIMESTAMP} [FORMAT <fmt> [AT TIME ZONE <tz>]]).
         # Only the TIMESTAMP one should use the below conversion, when AT TIME ZONE is included.
         if not isinstance(parent, exp.Cast) or not parent.to.is_type("text"):
-            this = expression.this
-            if expression.args.get("session_zone"):
-                # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
-                # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
-                this = exp.cast(this, exp.DType.TIMESTAMPTZ)
-
-            return self.func("TIMESTAMP", self.func("DATETIME", this, expression.args.get("zone")))
+            return self.func("TIMESTAMP", self._datetime_at_zone_sql(expression))
 
         return super().attimezone_sql(expression)
+
+    def _datetime_at_zone_sql(self, expression: exp.AtTimeZone) -> str:
+        this = expression.this
+        if expression.args.get("session_zone") and not isinstance(this, exp.Timestamp):
+            # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
+            # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
+            this = exp.cast(this, exp.DType.TIMESTAMPTZ)
+
+        return self.func("DATETIME", this, expression.args.get("zone"))
 
     def trycast_sql(self, expression: exp.TryCast) -> str:
         return self.cast_sql(expression, safe_prefix="SAFE_")
@@ -1140,6 +1168,16 @@ class BigQueryGenerator(generator.Generator):
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         this = expression.this
+
+        # The wall clock of <ts> AT TIME ZONE <zone> is DATETIME(<ts>, <zone>)
+        if (
+            isinstance(this, exp.AtTimeZone)
+            and expression.to.this in ZONELESS_TYPES
+            and not expression.args.get("format")
+            and not safe_prefix
+            and is_wall_clock_at_time_zone(this)
+        ):
+            return self._datetime_at_zone_sql(this)
 
         # This ensures that inline type-annotated ARRAY literals like ARRAY<INT64>[1, 2, 3]
         # are roundtripped unaffected. The inner check excludes ARRAY(SELECT ...) expressions,

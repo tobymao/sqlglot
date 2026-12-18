@@ -3665,9 +3665,9 @@ class DuckDBGenerator(generator.Generator):
         if not length.is_type(*exp.DataType.INTEGER_TYPES):
             length = exp.cast(length, exp.DType.BIGINT)
 
-        # Bind volatile arguments once per row, outside the lambda that reuses them.
+        # Bind volatile arguments and positional parameters once before reusing them.
         args = None
-        if expression.find(*exp.NONDETERMINISTIC_FUNCTIONS, exp.Anonymous):
+        if expression.find(*exp.NONDETERMINISTIC_FUNCTIONS, exp.Anonymous, exp.Placeholder):
             fields = {"v": value, "n": length, "p": pattern}
             args = exp.Struct(
                 expressions=[

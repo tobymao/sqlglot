@@ -474,7 +474,7 @@ class TestSnowflake(Validator):
             "SELECT GREATEST(1, 2)",
             write={
                 "snowflake": "SELECT GREATEST(1, 2)",
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR 2 IS NULL THEN NULL ELSE GREATEST(1, 2) END",
+                "duckdb": "SELECT GREATEST(1, 2)",
             },
         )
         self.validate_all(
@@ -488,7 +488,7 @@ class TestSnowflake(Validator):
             "SELECT LEAST(1, 2)",
             write={
                 "snowflake": "SELECT LEAST(1, 2)",
-                "duckdb": "SELECT CASE WHEN 1 IS NULL OR 2 IS NULL THEN NULL ELSE LEAST(1, 2) END",
+                "duckdb": "SELECT LEAST(1, 2)",
             },
         )
         self.validate_all(
@@ -2568,7 +2568,7 @@ class TestSnowflake(Validator):
             "EDITDISTANCE(col1, col2, 3)",
             write={
                 "bigquery": "EDIT_DISTANCE(col1, col2, max_distance => 3)",
-                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL OR 3 IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
+                "duckdb": "CASE WHEN LEVENSHTEIN(col1, col2) IS NULL THEN NULL ELSE LEAST(LEVENSHTEIN(col1, col2), 3) END",
                 "postgres": "LEVENSHTEIN_LESS_EQUAL(col1, col2, 3)",
                 "snowflake": "EDITDISTANCE(col1, col2, 3)",
             },

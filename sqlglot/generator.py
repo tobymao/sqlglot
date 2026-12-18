@@ -5130,6 +5130,75 @@ class Generator:
 
         return self.function_fallback_sql(expression)
 
+    def greatest_sql(self, expression: exp.Greatest) -> str:
+        return self._extremum_sql(expression)
+
+    def least_sql(self, expression: exp.Least) -> str:
+        return self._extremum_sql(expression)
+
+    def _extremum_sql(self, expression: exp.Greatest | exp.Least) -> str:
+        source = expression.args.get("ignore_nulls")
+        target = self.dialect.LEAST_GREATEST_IGNORES_NULLS
+        if source is None or target is None or source == target or not expression.expressions:
+            return self.function_fallback_sql(expression)
+
+        return self._rewrite_extremum_sql(expression, self.function_name(expression), source)
+
+    def _rewrite_extremum_sql(
+        self, expression: exp.Greatest | exp.Least, name: str, ignore_nulls: bool
+    ) -> str:
+        args = [expression.this, *expression.expressions]
+        # COALESCE rotation repeats every argument, while the CASE guard only repeats nullable
+        # ones. Constants and volatile calls with constant arguments (e.g. RAND()) are never NULL.
+        repeated = (
+            args
+            if ignore_nulls
+            else [
+                arg
+                for arg in args
+                if not (arg.is_number or arg.is_string)
+                and not (
+                    isinstance(arg, exp.NONDETERMINISTIC_FUNCTIONS)
+                    and all(e.is_number or e.is_string for e in arg.iter_expressions())
+                )
+            ]
+        )
+        for arg in repeated:
+            for node in arg.walk():
+                if isinstance(node, exp.NONDETERMINISTIC_FUNCTIONS) or (
+                    isinstance(node, exp.Placeholder) and not node.this
+                ):
+                    self.unsupported(
+                        f"Cannot preserve {name} NULL behavior with potentially volatile "
+                        "arguments or positional parameters"
+                    )
+                    return self.func(name, *args)
+
+        if ignore_nulls:
+            # Each non-NULL argument survives as the first value of one COALESCE.
+            arg_sqls = [self.sql(arg) for arg in args]
+            return self.func(
+                name,
+                *(
+                    self._extremum_coalesce_sql(arg_sqls[i:] + arg_sqls[:i])
+                    for i in range(len(arg_sqls))
+                ),
+            )
+
+        if not repeated:
+            return self.func(name, *args)
+
+        case = exp.case().when(
+            exp.or_(*(arg.is_(exp.null()) for arg in repeated), copy=False),
+            exp.null(),
+            copy=False,
+        )
+        case.set("default", self.func(name, *args))
+        return self.sql(case)
+
+    def _extremum_coalesce_sql(self, args: list[str]) -> str:
+        return self.func("COALESCE", *args)
+
     def monthsbetween_sql(self, expression: exp.MonthsBetween) -> str:
         return self.func(
             self.function_name(expression),

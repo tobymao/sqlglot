@@ -24,6 +24,7 @@ class Drill(Dialect):
     NORMALIZE_FUNCTIONS: bool | str = False
     ORIGINAL_NAME_META_KEY = "drill_name"
     NULL_ORDERING = "nulls_are_last"
+    LEAST_GREATEST_IGNORES_NULLS = False
     DATE_FORMAT = "'yyyy-MM-dd'"
     DATEINT_FORMAT = "'yyyyMMdd'"
     TIME_FORMAT = "'yyyy-MM-dd HH:mm:ss'"

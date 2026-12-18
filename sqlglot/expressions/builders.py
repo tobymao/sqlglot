@@ -1279,7 +1279,7 @@ def apply_index_offset(
         if len(this.this.selects) == 1:
             this = this.this.selects[0].unalias().unnest()
 
-    if offset and isinstance(this, Column) and this.type is None:
+    if offset and isinstance(this, Column) and (this.type is None or this.is_type(DType.UNKNOWN)):
         # A single inline source can supply the container type without a schema.
         query = this.find_ancestor(Select)
         source = query.args["from_"].this if query and query.args.get("from_") else None

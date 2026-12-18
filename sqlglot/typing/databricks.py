@@ -22,6 +22,7 @@ EXPRESSION_METADATA = {
     **{
         exp_type: {"returns": exp.DType.INT}
         for exp_type in {
+            exp.Hash,
             exp.RegexpCount,
             exp.RegexpInstr,
         }

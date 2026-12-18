@@ -3665,6 +3665,18 @@ class DuckDBGenerator(generator.Generator):
         if not length.is_type(*exp.DataType.INTEGER_TYPES):
             length = exp.cast(length, exp.DType.BIGINT)
 
+        # Bind volatile arguments once per row, outside the lambda that reuses them.
+        args = None
+        if expression.find(*exp.NONDETERMINISTIC_FUNCTIONS, exp.Anonymous):
+            fields = {"v": value, "n": length, "p": pattern}
+            args = exp.Struct(
+                expressions=[
+                    exp.PropertyEQ(this=exp.to_identifier(name), expression=arg)
+                    for name, arg in fields.items()
+                ]
+            )
+            value, length, pattern = (exp.column(name, "__pad") for name in fields)
+
         size = exp.ByteLength(this=value)
         width = exp.ByteLength(this=pattern)
         missing = length - size
@@ -3679,11 +3691,22 @@ class DuckDBGenerator(generator.Generator):
             ),
         )
         left, right = (padding, value) if expression.args.get("is_left") else (value, padding)
-        return self.sql(
+        result = (
             exp.case()
             .when(exp.or_(length.is_(exp.null()), pattern.is_(exp.null())), exp.null(), copy=False)
             .when(exp.or_(length <= size, width.eq(0)), truncated, copy=False)
             .else_(exp.DPipe(this=left, expression=right), copy=False)
+        )
+        if args is None:
+            return self.sql(result)
+
+        return self.func(
+            "ARRAY_EXTRACT",
+            exp.Transform(
+                this=exp.array(args, copy=False),
+                expression=exp.Lambda(this=result, expressions=[exp.to_identifier("__pad")]),
+            ),
+            exp.Literal.number(1),
         )
 
     def minhash_sql(self, expression: exp.Minhash) -> str:

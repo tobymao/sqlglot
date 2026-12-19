@@ -3913,6 +3913,18 @@ SELECT
             },
         )
 
+    def test_nested_window_null_treatment(self):
+        # The window inside the aggregate keeps its IGNORE | RESPECT NULLS
+        for null_treatment in ("IGNORE NULLS", "RESPECT NULLS"):
+            inside = f"SELECT MAX(CASE WHEN a THEN LAST_VALUE(x {null_treatment}) OVER (ORDER BY d) END) FROM t"
+            after = f"SELECT MAX(CASE WHEN a THEN LAST_VALUE(x) {null_treatment} OVER (ORDER BY d) END) FROM t"
+            for sql in (inside, after):
+                self.assertEqual(parse_one(sql, read="duckdb").sql("duckdb"), inside)
+                self.assertEqual(parse_one(sql, read="snowflake").sql("snowflake"), after)
+
+            sql = f"SELECT SUM(LAST_VALUE(x) {null_treatment} OVER (ORDER BY d)) OVER () FROM t"
+            self.assertEqual(parse_one(sql, read="snowflake").sql("snowflake"), sql)
+
     def test_partition_by_excluding(self):
         window = self.validate_identity(
             "LAG(revenue) OVER (PARTITION BY EXCLUDING orders.order_date, orders.order_year ORDER BY orders.order_date)"

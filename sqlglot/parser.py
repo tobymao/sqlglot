@@ -20,7 +20,7 @@ from sqlglot.errors import (
     merge_errors,
 )
 from sqlglot.helper import ensure_list, i64, seq_get
-from sqlglot.optimizer.scope import find_in_scope
+from sqlglot.optimizer.scope import walk_in_scope
 from sqlglot.time import format_time
 from sqlglot.tokens import Token, Tokenizer, TokenType
 from sqlglot.trie import TrieResult, in_trie, new_trie
@@ -9506,7 +9506,21 @@ class Parser:
         #   and Snowflake chose to do the same for familiarity
         #   https://docs.snowflake.com/en/sql-reference/functions/first_value.html#usage-notes
         if isinstance(this, exp.AggFunc):
-            ignore_respect = find_in_scope(this, exp.IgnoreNulls, exp.RespectNulls)
+            # A nested aggregate or window owns the IGNORE | RESPECT NULLS in its own arguments,
+            # e.g. MAX(LAST_VALUE(x) IGNORE NULLS OVER (...))
+            ignore_respect = next(
+                (
+                    node
+                    for node in walk_in_scope(
+                        this,
+                        prune=lambda node: (
+                            node is not this and isinstance(node, (exp.AggFunc, exp.Window))
+                        ),
+                    )
+                    if isinstance(node, (exp.IgnoreNulls, exp.RespectNulls))
+                ),
+                None,
+            )
 
             if ignore_respect and ignore_respect is not this:
                 ignore_respect.replace(ignore_respect.this)

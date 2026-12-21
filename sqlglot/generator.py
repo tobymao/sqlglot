@@ -6857,7 +6857,13 @@ class Generator:
         facts = self.seg(f"FACTS {facts}") if facts else ""
         where = self.sql(expression, "where")
         where = self.seg(f"WHERE {where}") if where else ""
-        body = self.indent(this + metrics + dimensions + facts + where, skip_first=True)
+
+        if expression.args.get("dimensions_first"):
+            clauses = dimensions + metrics + facts
+        else:
+            clauses = metrics + facts + dimensions
+
+        body = self.indent(this + clauses + where, skip_first=True)
         return f"SEMANTIC_VIEW({body}{self.seg(')', sep='')}"
 
     def getextract_sql(self, expression: exp.GetExtract) -> str:

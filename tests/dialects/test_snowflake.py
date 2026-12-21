@@ -7039,10 +7039,14 @@ SINGLE = TRUE""",
                     f"SELECT * FROM SEMANTIC_VIEW(tbl{metrics_str}{dimensions_str}{fact_str}{where_str}) ORDER BY foo"
                 )
                 self.validate_identity(
-                    f"SELECT * FROM SEMANTIC_VIEW(tbl{dimensions_str}{fact_str}{metrics_str}{where_str})",
-                    f"SELECT * FROM SEMANTIC_VIEW(tbl{metrics_str}{dimensions_str}{fact_str}{where_str})",
+                    f"SELECT * FROM SEMANTIC_VIEW(tbl{dimensions_str}{fact_str}{metrics_str}{where_str})"
                 )
 
+        self.validate_identity("SELECT * FROM SEMANTIC_VIEW(tbl FACTS a.d DIMENSIONS a.b)")
+        self.assertNotEqual(
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl DIMENSIONS a.b METRICS a.c)"),
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl METRICS a.c DIMENSIONS a.b)"),
+        )
         self.validate_identity(
             "SELECT * FROM SEMANTIC_VIEW(foo METRICS a.b, a.c DIMENSIONS a.b, a.c WHERE a.b > '1995-01-01')",
             """SELECT

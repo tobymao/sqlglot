@@ -499,7 +499,6 @@ TBLPROPERTIES (
         self.validate_identity("first_value(col, true)", "FIRST_VALUE(col) IGNORE NULLS")
         self.validate_identity("last(col, true)", "LAST(col) IGNORE NULLS")
         self.validate_identity("last_value(col, true)", "LAST_VALUE(col) IGNORE NULLS")
-        # A window nested in another window's aggregate keeps its own IGNORE | RESPECT NULLS
         for null_treatment in ("IGNORE NULLS", "RESPECT NULLS"):
             self.validate_identity(
                 f"SELECT SUM(LAST_VALUE(x) {null_treatment} OVER (ORDER BY d)) OVER () FROM t"

@@ -9506,8 +9506,6 @@ class Parser:
         #   and Snowflake chose to do the same for familiarity
         #   https://docs.snowflake.com/en/sql-reference/functions/first_value.html#usage-notes
         if isinstance(this, exp.AggFunc):
-            # A nested aggregate or window owns the IGNORE | RESPECT NULLS in its own arguments,
-            # e.g. MAX(LAST_VALUE(x) IGNORE NULLS OVER (...))
             ignore_respect = next(
                 (
                     node

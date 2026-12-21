@@ -360,7 +360,21 @@ class TestSnowflake(Validator):
             },
         )
 
-        self.validate_identity("SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))")
+        expr = self.validate_identity(
+            "SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))"
+        )
+        annotated = annotate_types(expr, dialect="snowflake")
+        self.assertEqual(
+            annotated.sql("duckdb"),
+            "SELECT ARRAY_EXTRACT(LIST_TRANSFORM([{'v': ENCODE('Hi'), 'n': 10, 'p': ENCODE('_')}], LAMBDA __pad : CAST(ARRAY_SLICE(__pad['v'] || REPEAT(__pad['p'], __pad['n'] // GREATEST(OCTET_LENGTH(__pad['p']), 1) + 1), 1, GREATEST(__pad['n'], 0)) AS BLOB)), 1)",
+        )
+
+        expr = self.validate_identity("SELECT LPAD(x'666F6F', 8, x'666F6F')")
+        annotated = annotate_types(expr, dialect="snowflake")
+        self.assertEqual(
+            annotated.sql("duckdb"),
+            "SELECT CAST(ARRAY_SLICE(REPEAT(UNHEX('666F6F'), 8 // GREATEST(OCTET_LENGTH(UNHEX('666F6F')), 1) + 1), 1, GREATEST(8 - OCTET_LENGTH(UNHEX('666F6F')), 0)) || ARRAY_SLICE(UNHEX('666F6F'), 1, GREATEST(8, 0)) AS BLOB)",
+        )
 
         self.validate_identity("SELECT SOUNDEX(column_name)")
         self.validate_identity("SELECT SOUNDEX_P123(column_name)")

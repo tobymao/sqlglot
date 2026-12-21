@@ -2403,6 +2403,32 @@ class DuckDBGenerator(generator.Generator):
         """
     )
 
+    # RPAD / LPAD on BLOB (v value, n length, p fill pattern): repeat the pattern until it covers
+    # n bytes, then cut with ARRAY_SLICE, whose byte offsets are one-based and inclusive.
+    # DuckDB 1.5 types `v || NULL` as NULL, e.g. for RPAD(v, NULL, p), so the result is cast.
+    BINARY_RPAD_TEMPLATE: t.ClassVar[exp.Expr] = exp.maybe_parse(
+        """
+        CAST(
+            ARRAY_SLICE(
+                :v || REPEAT(:p, :n DIV GREATEST(OCTET_LENGTH(:p), 1) + 1),
+                1,
+                GREATEST(:n, 0)
+            ) AS BLOB
+        )
+        """
+    )
+    BINARY_LPAD_TEMPLATE: t.ClassVar[exp.Expr] = exp.maybe_parse(
+        """
+        CAST(
+            ARRAY_SLICE(
+                REPEAT(:p, :n DIV GREATEST(OCTET_LENGTH(:p), 1) + 1),
+                1,
+                GREATEST(:n - OCTET_LENGTH(:v), 0)
+            ) || ARRAY_SLICE(:v, 1, GREATEST(:n, 0)) AS BLOB
+        )
+        """
+    )
+
     # Snowflake AUTO detects 3 DATE formats: YYYY-MM-DD (ISO-8601), MM/DD/YYYY, DD-MON-YYYY.
     # DuckDB TRY_CAST handles ISO-8601 natively. For the other two formats we use CONTAINS('/')
     # and REGEXP_MATCHES('[A-Za-z]') as heuristics — these correctly handle single-digit months
@@ -3630,6 +3656,12 @@ class DuckDBGenerator(generator.Generator):
         if not value_is_binary and not pattern_is_binary:
             return super().pad_sql(expression)
 
+        # The expansion repeats its arguments, so anything but a column or a literal is bound once.
+        bind = not all(
+            isinstance(arg, (exp.Column, exp.Literal, exp.HexString, exp.ByteString))
+            for arg in expression.iter_expressions()
+        )
+
         if not value_is_binary:
             value = exp.cast(value, exp.DType.BINARY)
         if pattern is None or not pattern_is_binary:
@@ -3639,46 +3671,28 @@ class DuckDBGenerator(generator.Generator):
         if not length.is_type(*exp.DataType.INTEGER_TYPES):
             length = exp.cast(length, exp.DType.BIGINT)
 
-        # Bind volatile arguments and positional parameters once before reusing them.
-        args = None
-        if expression.find(*exp.NONDETERMINISTIC_FUNCTIONS, exp.Anonymous, exp.Placeholder):
-            fields = {"v": value, "n": length, "p": pattern}
-            args = exp.Struct(
-                expressions=[
-                    exp.PropertyEQ(this=exp.to_identifier(name), expression=arg)
-                    for name, arg in fields.items()
-                ]
-            )
-            value, length, pattern = (exp.column(name, "__pad") for name in fields)
+        is_left = expression.args.get("is_left")
+        template = self.BINARY_LPAD_TEMPLATE if is_left else self.BINARY_RPAD_TEMPLATE
+        args = {"v": value, "n": length, "p": pattern}
+        if not bind:
+            return self.sql(exp.replace_placeholders(template, **args))
 
-        size = exp.ByteLength(this=value)
-        width = exp.ByteLength(this=pattern)
-        missing = length - size
-
-        # ARRAY_SLICE on a BLOB uses one-based, inclusive byte offsets.
-        end = exp.Greatest(this=length, expressions=[exp.Literal.number(0)], ignore_nulls=True)
-        truncated = exp.ArraySlice(this=value, start=exp.Literal.number(1), end=end)
-        padding = exp.DPipe(
-            this=exp.Repeat(this=pattern, times=missing // width),
-            expression=exp.ArraySlice(
-                this=pattern, start=exp.Literal.number(1), end=missing % width
-            ),
+        struct = exp.Struct(
+            expressions=[
+                exp.PropertyEQ(this=exp.to_identifier(name), expression=arg)
+                for name, arg in args.items()
+            ]
         )
-        left, right = (padding, value) if expression.args.get("is_left") else (value, padding)
-        result = (
-            exp.case()
-            .when(exp.or_(length.is_(exp.null()), pattern.is_(exp.null())), exp.null(), copy=False)
-            .when(exp.or_(length <= size, width.eq(0)), truncated, copy=False)
-            .else_(exp.DPipe(this=left, expression=right), copy=False)
-        )
-        if args is None:
-            return self.sql(result)
-
+        # DuckDB rejects `__pad.v` inside HAVING and accepts `__pad['v']`.
+        fields = {name: exp.column("__pad")[exp.Literal.string(name)] for name in args}
         return self.func(
             "ARRAY_EXTRACT",
             exp.Transform(
-                this=exp.array(args, copy=False),
-                expression=exp.Lambda(this=result, expressions=[exp.to_identifier("__pad")]),
+                this=exp.array(struct, copy=False),
+                expression=exp.Lambda(
+                    this=exp.replace_placeholders(template, **fields),
+                    expressions=[exp.to_identifier("__pad")],
+                ),
             ),
             exp.Literal.number(1),
         )

@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.helper import seq_get
-from sqlglot.typing import EXPRESSION_METADATA, annotate_by_numeric_arg
+from sqlglot.typing import EXPRESSION_METADATA, annotate_binary_concat, annotate_by_numeric_arg
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -631,7 +631,9 @@ EXPRESSION_METADATA = {
     },
     exp.ArgMax: {"annotator": _annotate_arg_max_min},
     exp.ArgMin: {"annotator": _annotate_arg_max_min},
+    exp.Concat: {"annotator": annotate_binary_concat},
     exp.ConcatWs: {"annotator": _annotate_concat_ws},
+    exp.DPipe: {"annotator": annotate_binary_concat},
     exp.ConvertTimezone: {
         "annotator": lambda self, e: self._set_type(
             e,

@@ -499,6 +499,14 @@ TBLPROPERTIES (
         self.validate_identity("first_value(col, true)", "FIRST_VALUE(col) IGNORE NULLS")
         self.validate_identity("last(col, true)", "LAST(col) IGNORE NULLS")
         self.validate_identity("last_value(col, true)", "LAST_VALUE(col) IGNORE NULLS")
+        for null_treatment in ("IGNORE NULLS", "RESPECT NULLS"):
+            self.validate_identity(
+                f"SELECT SUM(LAST_VALUE(x) {null_treatment} OVER (ORDER BY d)) OVER () FROM t"
+            )
+            self.validate_identity(
+                f"SELECT SUM(LAST_VALUE(x {null_treatment}) OVER (ORDER BY d)) OVER () FROM t",
+                f"SELECT SUM(LAST_VALUE(x) {null_treatment} OVER (ORDER BY d)) OVER () FROM t",
+            )
         self.validate_identity("DESCRIBE EXTENDED db.tbl")
         self.validate_identity("SELECT * FROM test TABLESAMPLE (50 PERCENT)")
         self.validate_identity("SELECT * FROM test TABLESAMPLE (5 ROWS)")

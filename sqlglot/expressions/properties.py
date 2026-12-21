@@ -487,6 +487,7 @@ class SemanticView(Expression):
         "dimensions": False,
         "facts": False,
         "where": False,
+        "dimensions_first": False,
     }
 
 

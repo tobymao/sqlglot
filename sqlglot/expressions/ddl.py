@@ -257,6 +257,7 @@ class AlterColumn(Expression):
         "default": False,
         "drop": False,
         "comment": False,
+        "unset_comment": False,
         "allow_null": False,
         "visible": False,
         "rename_to": False,

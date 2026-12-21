@@ -1,6 +1,6 @@
 from unittest import mock
 
-from sqlglot import ParseError, TokenError, UnsupportedError, exp, parse_one, tokenize
+from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, parse_one, tokenize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.qualify import qualify
@@ -360,13 +360,13 @@ class TestSnowflake(Validator):
             },
         )
 
-        ast = self.validate_identity(
-            "SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))"
-        )
-        annotated = annotate_types(ast, dialect="snowflake")
+        self.validate_identity("SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))")
+
+        expr = self.validate_identity("SELECT RPAD(x'61', ?, x'78')")
+        annotated = annotate_types(expr, dialect="snowflake")
         self.assertEqual(
             annotated.sql("duckdb"),
-            "SELECT ENCODE('Hi') || REPEAT(ENCODE('_'), GREATEST(0, 10 - OCTET_LENGTH(ENCODE('Hi'))))",
+            "SELECT ARRAY_EXTRACT(LIST_TRANSFORM([{'v': UNHEX('61'), 'n': CAST(? AS BIGINT), 'p': UNHEX('78')}], LAMBDA __pad : CASE WHEN __pad['n'] IS NULL OR __pad['p'] IS NULL THEN NULL WHEN __pad['n'] <= OCTET_LENGTH(__pad['v']) OR OCTET_LENGTH(__pad['p']) = 0 THEN ARRAY_SLICE(__pad['v'], 1, GREATEST(__pad['n'], 0)) ELSE __pad['v'] || REPEAT(__pad['p'], (__pad['n'] - OCTET_LENGTH(__pad['v'])) // OCTET_LENGTH(__pad['p'])) || ARRAY_SLICE(__pad['p'], 1, (__pad['n'] - OCTET_LENGTH(__pad['v'])) % OCTET_LENGTH(__pad['p'])) END), 1)",
         )
 
         self.validate_identity("SELECT SOUNDEX(column_name)")
@@ -988,6 +988,12 @@ class TestSnowflake(Validator):
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(t.*)")
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(t.* ILIKE 'col1%')")
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(t.* EXCLUDE (col1, col2))")
+        self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(key, value)")
+        self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL('a', x = 1, 'b', y IN (1, 2), 'c', z)")
+        self.validate_identity(
+            "OBJECT_CONSTRUCT_KEEP_NULL('a', x, 'b', y IS NOT NULL)",
+            "OBJECT_CONSTRUCT_KEEP_NULL('a', x, 'b', NOT y IS NULL)",
+        )
         with self.assertRaises(ParseError):
             parse_one("OBJECT_CONSTRUCT_KEEP_NULL(t.*, 'a', 1)", dialect="snowflake")
         self.validate_identity("SELECT CAST('2021-01-01' AS DATE) + INTERVAL '1 DAY'")
@@ -5121,6 +5127,24 @@ class TestSnowflake(Validator):
                     },
                 )
 
+        self.validate_identity(
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c DROP NOT NULL"
+        ).assert_is(exp.Alter)
+        self.validate_identity(
+            "ALTER TABLE a MODIFY (b COMMENT 'x', c SET DATA TYPE VARCHAR(50))",
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET DATA TYPE VARCHAR(50)",
+        ).assert_is(exp.Alter)
+        self.validate_identity(
+            "ALTER TABLE a MODIFY (b UNSET COMMENT, sortkey COMMENT 'x')",
+            "ALTER TABLE a ALTER COLUMN b UNSET COMMENT, COLUMN sortkey COMMENT 'x'",
+        ).assert_is(exp.Alter)
+        self.assertEqual(
+            self.parse_one("ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET NOT NULL").sql(
+                self.dialect, unsupported_level=ErrorLevel.RAISE
+            ),
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET NOT NULL",
+        )
+
     def test_user_defined_functions(self):
         self.validate_all(
             "CREATE FUNCTION a(x DATE, y BIGINT) RETURNS ARRAY LANGUAGE JAVASCRIPT AS $$ SELECT 1 $$",
@@ -7015,10 +7039,14 @@ SINGLE = TRUE""",
                     f"SELECT * FROM SEMANTIC_VIEW(tbl{metrics_str}{dimensions_str}{fact_str}{where_str}) ORDER BY foo"
                 )
                 self.validate_identity(
-                    f"SELECT * FROM SEMANTIC_VIEW(tbl{dimensions_str}{fact_str}{metrics_str}{where_str})",
-                    f"SELECT * FROM SEMANTIC_VIEW(tbl{metrics_str}{dimensions_str}{fact_str}{where_str})",
+                    f"SELECT * FROM SEMANTIC_VIEW(tbl{dimensions_str}{fact_str}{metrics_str}{where_str})"
                 )
 
+        self.validate_identity("SELECT * FROM SEMANTIC_VIEW(tbl FACTS a.d DIMENSIONS a.b)")
+        self.assertNotEqual(
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl DIMENSIONS a.b METRICS a.c)"),
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl METRICS a.c DIMENSIONS a.b)"),
+        )
         self.validate_identity(
             "SELECT * FROM SEMANTIC_VIEW(foo METRICS a.b, a.c DIMENSIONS a.b, a.c WHERE a.b > '1995-01-01')",
             """SELECT

@@ -4008,7 +4008,8 @@ class Generator:
         elif isinstance(this, exp.WeekStart):
             this_sql = self.weekstart_name(this)
         else:
-            this_sql = this.name
+            name = this.name
+            this_sql = name if exp.SAFE_IDENTIFIER_RE.fullmatch(name) else self.sql(this)
         expression_sql = self.sql(expression, "expression")
 
         return f"EXTRACT({this_sql} FROM {expression_sql})"
@@ -4639,6 +4640,9 @@ class Generator:
         if comment:
             return f"ALTER COLUMN{exists} {this} COMMENT {comment}"
 
+        if expression.args.get("unset_comment"):
+            return f"ALTER COLUMN{exists} {this} UNSET COMMENT"
+
         visible = expression.args.get("visible")
         if visible:
             return f"ALTER COLUMN{exists} {this} SET {visible}"
@@ -4646,7 +4650,7 @@ class Generator:
         allow_null = expression.args.get("allow_null")
         drop = expression.args.get("drop")
 
-        if not drop and not allow_null:
+        if not drop and allow_null is None:
             self.unsupported("Unsupported ALTER COLUMN syntax")
 
         if allow_null is not None:
@@ -6853,7 +6857,13 @@ class Generator:
         facts = self.seg(f"FACTS {facts}") if facts else ""
         where = self.sql(expression, "where")
         where = self.seg(f"WHERE {where}") if where else ""
-        body = self.indent(this + metrics + dimensions + facts + where, skip_first=True)
+
+        if expression.args.get("dimensions_first"):
+            clauses = dimensions + metrics + facts
+        else:
+            clauses = metrics + facts + dimensions
+
+        body = self.indent(this + clauses + where, skip_first=True)
         return f"SEMANTIC_VIEW({body}{self.seg(')', sep='')}"
 
     def getextract_sql(self, expression: exp.GetExtract) -> str:

@@ -775,9 +775,14 @@ class SnowflakeParser(parser.Parser):
 
     TIMESTAMPS = parser.Parser.TIMESTAMPS - {TokenType.TIME}
 
+    ALTER_ALTER_PARSERS: t.ClassVar = {}
+
     ALTER_PARSERS = {
         **parser.Parser.ALTER_PARSERS,
-        "MODIFY": lambda self: self._parse_alter_table_alter(),
+        "ALTER": lambda self: self._parse_wrapped_csv(self._parse_alter_table_alter, optional=True),
+        "MODIFY": lambda self: self._parse_wrapped_csv(
+            self._parse_alter_table_alter, optional=True
+        ),
         "SESSION": lambda self: self._parse_alter_session(),
         "UNSET": lambda self: self.expression(
             exp.Set(
@@ -1139,13 +1144,19 @@ class SnowflakeParser(parser.Parser):
         return expression
 
     def _parse_object_construct_keep_null(self) -> exp.JSONObject:
-        index = self._index
-        column = self._parse_column()
-        if column and column.is_star:
-            return self.expression(exp.JSONObject(expressions=[column]))
+        expression = parser.build_var_map(self._parse_function_args())
 
-        self._retreat(index)
-        return self._parse_json_object(agg=False)
+        if isinstance(expression, exp.StarMap):
+            return self.expression(exp.JSONObject(expressions=[expression.this]))
+
+        return self.expression(
+            exp.JSONObject(
+                expressions=[
+                    exp.JSONKeyValue(this=k, expression=v)
+                    for k, v in zip(expression.keys, expression.values)
+                ]
+            )
+        )
 
     # https://docs.snowflake.com/en/sql-reference/functions/date_part.html
     # https://docs.snowflake.com/en/sql-reference/functions-date-time.html#label-supported-date-time-parts
@@ -1466,7 +1477,10 @@ class SnowflakeParser(parser.Parser):
         return self.expression(exp.CredentialsProperty(expressions=self._parse_wrapped_options()))
 
     def _parse_semantic_view(self) -> exp.SemanticView:
-        kwargs: dict[str, t.Any] = {"this": self._parse_table_parts()}
+        kwargs: dict[str, t.Any] = {
+            "this": self._parse_table_parts(),
+            "dimensions_first": self._match_text_seq("DIMENSIONS", advance=False),
+        }
 
         while self._curr and not self._match(TokenType.R_PAREN, advance=False):
             if self._match_texts(("DIMENSIONS", "METRICS", "FACTS")):

@@ -20,7 +20,7 @@ from sqlglot.errors import (
     merge_errors,
 )
 from sqlglot.helper import ensure_list, i64, seq_get
-from sqlglot.optimizer.scope import find_in_scope
+from sqlglot.optimizer.scope import walk_in_scope
 from sqlglot.time import format_time
 from sqlglot.tokens import Token, Tokenizer, TokenType
 from sqlglot.trie import TrieResult, in_trie, new_trie
@@ -8881,7 +8881,13 @@ class Parser:
         )
 
     def _parse_extract(self) -> exp.Expr:
-        this = self._parse_function() or self._parse_var_or_string(upper=True)
+        if self._curr.token_type in (
+            TokenType.IDENTIFIER,
+            TokenType.BYTE_STRING,
+        ) and not exp.SAFE_IDENTIFIER_RE.fullmatch(self._curr.text):
+            this = self._parse_identifier() or self._parse_primary()
+        else:
+            this = self._parse_function() or self._parse_var_or_string(upper=True)
 
         if not self._match_set((TokenType.FROM, TokenType.COMMA)):
             self.raise_error("Expected FROM or comma after EXTRACT", self._prev)
@@ -9506,7 +9512,19 @@ class Parser:
         #   and Snowflake chose to do the same for familiarity
         #   https://docs.snowflake.com/en/sql-reference/functions/first_value.html#usage-notes
         if isinstance(this, exp.AggFunc):
-            ignore_respect = find_in_scope(this, exp.IgnoreNulls, exp.RespectNulls)
+            ignore_respect = next(
+                (
+                    node
+                    for node in walk_in_scope(
+                        this,
+                        prune=lambda node: (
+                            node is not this and isinstance(node, (exp.AggFunc, exp.Window))
+                        ),
+                    )
+                    if isinstance(node, (exp.IgnoreNulls, exp.RespectNulls))
+                ),
+                None,
+            )
 
             if ignore_respect and ignore_respect is not this:
                 ignore_respect.replace(ignore_respect.this)
@@ -10016,6 +10034,10 @@ class Parser:
         if self._match(TokenType.COMMENT):
             return self.expression(
                 exp.AlterColumn(this=column, comment=self._parse_string(), exists=exists or None)
+            )
+        if self._match_text_seq("UNSET", "COMMENT"):
+            return self.expression(
+                exp.AlterColumn(this=column, unset_comment=True, exists=exists or None)
             )
         if self._match_text_seq("DROP", "NOT", "NULL"):
             return self.expression(

@@ -777,8 +777,11 @@ class SnowflakeParser(parser.Parser):
 
     ALTER_PARSERS = {
         **parser.Parser.ALTER_PARSERS,
-        "ALTER": lambda self: self._parse_alter_table_alter_columns(),
-        "MODIFY": lambda self: self._parse_alter_table_alter_columns(),
+        # ALTER [(] [COLUMN] a COMMENT 'x', [COLUMN] b DROP NOT NULL [)]
+        "ALTER": lambda self: self._parse_wrapped_csv(self._parse_alter_table_alter, optional=True),
+        "MODIFY": lambda self: self._parse_wrapped_csv(
+            self._parse_alter_table_alter, optional=True
+        ),
         "SESSION": lambda self: self._parse_alter_session(),
         "UNSET": lambda self: self.expression(
             exp.Set(
@@ -1138,15 +1141,6 @@ class SnowflakeParser(parser.Parser):
         expression = self._parse_string_agg()
         expression.set("empty_string_on_empty", True)
         return expression
-
-    def _parse_alter_table_alter_columns(self) -> list[exp.Expr]:
-        # ALTER [(] [COLUMN] a COMMENT 'x', [COLUMN] b DROP NOT NULL [)]
-        wrapped = self._match(TokenType.L_PAREN)
-        actions = self._parse_csv(self._parse_alter_table_alter)
-        if wrapped:
-            self._match_r_paren()
-
-        return actions
 
     def _parse_object_construct_keep_null(self) -> exp.JSONObject:
         index = self._index

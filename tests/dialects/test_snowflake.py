@@ -5121,6 +5121,14 @@ class TestSnowflake(Validator):
                     },
                 )
 
+        self.validate_identity(
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c DROP NOT NULL"
+        ).assert_is(exp.Alter)
+        self.validate_identity(
+            "ALTER TABLE a MODIFY (b COMMENT 'x', c SET DATA TYPE VARCHAR(50))",
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET DATA TYPE VARCHAR(50)",
+        ).assert_is(exp.Alter)
+
     def test_user_defined_functions(self):
         self.validate_all(
             "CREATE FUNCTION a(x DATE, y BIGINT) RETURNS ARRAY LANGUAGE JAVASCRIPT AS $$ SELECT 1 $$",

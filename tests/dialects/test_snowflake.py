@@ -7019,6 +7019,10 @@ SINGLE = TRUE""",
                 )
 
         self.validate_identity("SELECT * FROM SEMANTIC_VIEW(tbl FACTS a.d DIMENSIONS a.b)")
+        self.assertNotEqual(
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl DIMENSIONS a.b METRICS a.c)"),
+            self.parse_one("SELECT * FROM SEMANTIC_VIEW(tbl METRICS a.c DIMENSIONS a.b)"),
+        )
         self.validate_identity(
             "SELECT * FROM SEMANTIC_VIEW(foo METRICS a.b, a.c DIMENSIONS a.b, a.c WHERE a.b > '1995-01-01')",
             """SELECT

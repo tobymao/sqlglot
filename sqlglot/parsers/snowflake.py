@@ -1466,7 +1466,10 @@ class SnowflakeParser(parser.Parser):
         return self.expression(exp.CredentialsProperty(expressions=self._parse_wrapped_options()))
 
     def _parse_semantic_view(self) -> exp.SemanticView:
-        kwargs: dict[str, t.Any] = {"this": self._parse_table_parts()}
+        kwargs: dict[str, t.Any] = {
+            "this": self._parse_table_parts(),
+            "dimensions_first": self._match_text_seq("DIMENSIONS", advance=False),
+        }
 
         while self._curr and not self._match(TokenType.R_PAREN, advance=False):
             if self._match_texts(("DIMENSIONS", "METRICS", "FACTS")):

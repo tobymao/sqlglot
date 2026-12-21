@@ -595,6 +595,7 @@ class SnowflakeParser(parser.Parser):
         "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
         "NULLIFZERO": _build_if_from_nullifzero,
         "OBJECT_CONSTRUCT": lambda args: build_object_construct(args),
+        "OBJECT_CONSTRUCT_KEEP_NULL": lambda args: _build_object_construct_keep_null(args),
         "OBJECT_KEYS": exp.JSONKeys.from_arg_list,
         "OCTET_LENGTH": exp.ByteLength.from_arg_list,
         "PARSE_URL": lambda args: exp.ParseUrl(this=seq_get(args, 0), permissive=seq_get(args, 1)),
@@ -766,7 +767,6 @@ class SnowflakeParser(parser.Parser):
         **parser.Parser.FUNCTION_PARSERS,
         "DATE_PART": lambda self: self._parse_date_part(),
         "DIRECTORY": lambda self: self._parse_directory(),
-        "OBJECT_CONSTRUCT_KEEP_NULL": lambda self: self._parse_object_construct_keep_null(),
         "LISTAGG": lambda self: self._parse_listagg(),
         "SEMANTIC_VIEW": lambda self: self._parse_semantic_view(),
         "SUBSTR": lambda self: self._parse_substring(),
@@ -1137,23 +1137,6 @@ class SnowflakeParser(parser.Parser):
         expression = self._parse_string_agg()
         expression.set("empty_string_on_empty", True)
         return expression
-
-    def _parse_object_construct_keep_null(self) -> exp.JSONObject:
-        index = self._index
-        column = self._parse_column()
-        if column and column.is_star:
-            return self.expression(exp.JSONObject(expressions=[column]))
-
-        self._retreat(index)
-        args = self._parse_function_args()
-        return self.expression(
-            exp.JSONObject(
-                expressions=[
-                    self.expression(exp.JSONKeyValue(this=key, expression=value))
-                    for key, value in zip(args[::2], args[1::2])
-                ]
-            )
-        )
 
     # https://docs.snowflake.com/en/sql-reference/functions/date_part.html
     # https://docs.snowflake.com/en/sql-reference/functions-date-time.html#label-supported-date-time-parts
@@ -1558,5 +1541,19 @@ def build_object_construct(args: list) -> exp.StarMap | exp.Struct:
     return exp.Struct(
         expressions=[
             exp.PropertyEQ(this=k, expression=v) for k, v in zip(expression.keys, expression.values)
+        ]
+    )
+
+
+def _build_object_construct_keep_null(args: list) -> exp.JSONObject:
+    expression = parser.build_var_map(args)
+
+    if isinstance(expression, exp.StarMap):
+        return exp.JSONObject(expressions=[expression.this])
+
+    return exp.JSONObject(
+        expressions=[
+            exp.JSONKeyValue(this=k, expression=v)
+            for k, v in zip(expression.keys, expression.values)
         ]
     )

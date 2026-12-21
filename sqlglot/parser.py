@@ -460,7 +460,11 @@ class Parser:
     )
 
     FUNCTIONS: t.ClassVar[dict[str, t.Callable]] = {
-        **{name: func.from_arg_list for name, func in exp.FUNCTION_BY_NAME.items()},
+        **{
+            name: func.from_arg_list
+            for name, func in exp.FUNCTION_BY_NAME.items()
+            if name != "VECTOR_SEARCH"
+        },
         **dict.fromkeys(("COALESCE", "IFNULL", "NVL"), build_coalesce),
         "ARRAY": lambda args, dialect: exp.Array(expressions=args),
         "SORT_ARRAY": build_sort_array,
@@ -5528,6 +5532,7 @@ class Parser:
             source = self._parse_match_recognize(subquery)
             return self._parse_table_joins(source) if joins else source
 
+        source_token = self._prev.token_type
         bracket = parse_bracket and self._parse_bracket(None)
         bracket = self.expression(exp.Table(this=bracket)) if bracket else None
 
@@ -5622,8 +5627,9 @@ class Parser:
         elif (
             isinstance(this, exp.Table)
             and isinstance(this.this, exp.VectorSearch)
-            # Keep the wrapper for qualified names and modifiers such as PIVOT, which
-            # can change the output columns exposed by the function.
+            # DML and parenthesized joins need the wrapper to own their aliases and joins.
+            and not joins
+            and source_token in (TokenType.FROM, TokenType.JOIN, TokenType.COMMA)
             and not any(v for k, v in this.args.items() if k not in ("this", "alias"))
         ):
             vector_search = this.this

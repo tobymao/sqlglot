@@ -22,8 +22,7 @@ class DatabricksParser(SparkParser):
     }
 
     FUNCTIONS: t.ClassVar[dict[str, t.Callable]] = {
-        # Databricks searches an index and returns its columns, not BigQuery's fixed schema.
-        **{k: v for k, v in SparkParser.FUNCTIONS.items() if k != "VECTOR_SEARCH"},
+        **SparkParser.FUNCTIONS,
         "IFF": exp.If.from_arg_list,
         "GETDATE": exp.CurrentTimestamp.from_arg_list,
         "DATEDIFF": build_date_delta(exp.DateDiff),

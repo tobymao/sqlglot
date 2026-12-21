@@ -230,6 +230,12 @@ def qualify_tables(
                             ],
                         )
 
+        # A later unaliased source can shadow the search under the empty key in scope.sources.
+        for udtf_scope in scope.udtf_scopes:
+            search = udtf_scope.expression
+            if isinstance(search, exp.VectorSearch) and not search.alias:
+                _set_alias(search, canonical_aliases)
+
         for table in scope.tables:
             if not table.alias and isinstance(table.parent, (exp.From, exp.Join)):
                 _set_alias(table, canonical_aliases, target_alias=table.name)

@@ -94,17 +94,6 @@ def _build_json_strip_nulls(args: list) -> exp.JSONStripNulls:
     return expression
 
 
-def _build_vector_search(args: list) -> exp.VectorSearch:
-    expression = exp.VectorSearch()
-    for key, arg in zip(exp.VectorSearch.arg_types, args):
-        if isinstance(arg, exp.Kwarg):
-            key = arg.this.name.lower()
-            if key == "query_value":
-                key = "query_table"
-        expression.set(key, arg)
-    return expression
-
-
 def _build_levenshtein(args: list) -> exp.Levenshtein:
     max_dist = seq_get(args, 2)
     return exp.Levenshtein(
@@ -343,7 +332,7 @@ class BigQueryParser(parser.Parser):
         "FORMAT_TIMESTAMP": _build_format_time(exp.TsOrDsToTimestamp),
         "FORMAT_TIME": _build_format_time(exp.TsOrDsToTime),
         "FROM_HEX": exp.Unhex.from_arg_list,
-        "VECTOR_SEARCH": _build_vector_search,
+        "VECTOR_SEARCH": exp.VectorSearch.from_arg_list,
         "WEEK": lambda args: exp.WeekStart(this=exp.var(seq_get(args, 0))),
     }
 
@@ -366,6 +355,7 @@ class BigQueryParser(parser.Parser):
         "GENERATE_BOOL": lambda self: self._parse_generate(exp.GenerateBool),
         "GENERATE_INT": lambda self: self._parse_generate(exp.GenerateInt),
         "GENERATE_DOUBLE": lambda self: self._parse_generate(exp.GenerateDouble),
+        "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
         "FORECAST": lambda self: self._parse_forecast(),
     }
 
@@ -770,6 +760,31 @@ class BigQueryParser(parser.Parser):
                 expr.set(arg.this.name, arg)
 
         return expr
+
+    def _parse_vector_search(self) -> exp.VectorSearch:
+        base = self._parse_table_argument()
+        self._match(TokenType.COMMA)
+        search = exp.VectorSearch(this=base, column_to_search=self._parse_bitwise())
+
+        while self._match(TokenType.COMMA):
+            if self._curr.token_type in (TokenType.TABLE, TokenType.L_PAREN):
+                search.set("query_table", self._parse_table_argument())
+            elif self._match(TokenType.STRING, advance=False):
+                search.set("query_column_to_search", self._parse_string())
+            else:
+                arg = self._parse_lambda()
+                if not isinstance(arg, exp.Kwarg):
+                    self.raise_error("Expected a named argument for VECTOR_SEARCH")
+                    break
+                key = arg.this.name.lower()
+                if key == "query_value":
+                    search.set("query_table", arg)
+                elif key in search.arg_types and key not in ("this", "alias"):
+                    search.set(key, arg)
+                else:
+                    self.raise_error(f"Unknown VECTOR_SEARCH argument: {key}")
+
+        return self.expression(search)
 
     def _parse_export_data(self) -> exp.Export:
         self._match_text_seq("DATA")

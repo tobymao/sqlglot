@@ -5724,6 +5724,7 @@ class Generator:
             expression.args.get("lexical_search_query_value"),
             expression.args.get("top_k"),
             expression.args.get("distance_type"),
+            expression.args.get("max_distance"),
             expression.args.get("options"),
         )
 

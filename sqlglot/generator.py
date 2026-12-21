@@ -4646,7 +4646,7 @@ class Generator:
         allow_null = expression.args.get("allow_null")
         drop = expression.args.get("drop")
 
-        if not drop and not allow_null:
+        if not drop and allow_null is None:
             self.unsupported("Unsupported ALTER COLUMN syntax")
 
         if allow_null is not None:

@@ -775,6 +775,9 @@ class SnowflakeParser(parser.Parser):
 
     TIMESTAMPS = parser.Parser.TIMESTAMPS - {TokenType.TIME}
 
+    # The base ALTER <keyword> actions are column names here: ALTER TABLE t ALTER sortkey COMMENT 'x'
+    ALTER_ALTER_PARSERS: t.ClassVar = {}
+
     ALTER_PARSERS = {
         **parser.Parser.ALTER_PARSERS,
         # ALTER [(] [COLUMN] a COMMENT 'x', [COLUMN] b DROP NOT NULL [)]
@@ -1128,6 +1131,17 @@ class SnowflakeParser(parser.Parser):
             expressions = self._parse_wrapped_csv(self._parse_id_var)
 
         return self.expression(exp.RowAccessProperty(this=policy, expressions=expressions))
+
+    def _parse_alter_table_alter(self) -> exp.Expr | None:
+        index = self._index
+        self._match(TokenType.COLUMN)
+        column = self._parse_field(any_token=True)
+
+        if self._match_text_seq("UNSET", "COMMENT"):
+            return self.expression(exp.AlterColumn(this=column, unset_comment=True))
+
+        self._retreat(index)
+        return super()._parse_alter_table_alter()
 
     def _parse_create(self) -> exp.Create | exp.Command:
         expression = super()._parse_create()

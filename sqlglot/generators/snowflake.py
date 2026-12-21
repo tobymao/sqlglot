@@ -633,7 +633,11 @@ class SnowflakeGenerator(generator.Generator):
     }
 
     def altercolumn_sql(self, expression: exp.AlterColumn) -> str:
-        sql = super().altercolumn_sql(expression)
+        if expression.args.get("unset_comment"):
+            sql = f"ALTER COLUMN {self.sql(expression, 'this')} UNSET COMMENT"
+        else:
+            sql = super().altercolumn_sql(expression)
+
         # ALTER is written once for a list of columns: ALTER COLUMN a COMMENT 'x', COLUMN b DROP NOT NULL
         return sql.removeprefix("ALTER ") if expression.index else sql
 

@@ -360,13 +360,13 @@ class TestSnowflake(Validator):
             },
         )
 
-        ast = self.validate_identity(
-            "SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))"
-        )
-        annotated = annotate_types(ast, dialect="snowflake")
+        self.validate_identity("SELECT RPAD(TO_BINARY('Hi', 'UTF8'), 10, TO_BINARY('_', 'UTF8'))")
+
+        expr = self.validate_identity("SELECT RPAD(x'61', ?, x'78')")
+        annotated = annotate_types(expr, dialect="snowflake")
         self.assertEqual(
             annotated.sql("duckdb"),
-            "SELECT ENCODE('Hi') || REPEAT(ENCODE('_'), GREATEST(0, 10 - OCTET_LENGTH(ENCODE('Hi'))))",
+            "SELECT ARRAY_EXTRACT(LIST_TRANSFORM([{'v': UNHEX('61'), 'n': CAST(? AS BIGINT), 'p': UNHEX('78')}], LAMBDA __pad : CASE WHEN __pad['n'] IS NULL OR __pad['p'] IS NULL THEN NULL WHEN __pad['n'] <= OCTET_LENGTH(__pad['v']) OR OCTET_LENGTH(__pad['p']) = 0 THEN ARRAY_SLICE(__pad['v'], 1, GREATEST(__pad['n'], 0)) ELSE __pad['v'] || REPEAT(__pad['p'], (__pad['n'] - OCTET_LENGTH(__pad['v'])) // OCTET_LENGTH(__pad['p'])) || ARRAY_SLICE(__pad['p'], 1, (__pad['n'] - OCTET_LENGTH(__pad['v'])) % OCTET_LENGTH(__pad['p'])) END), 1)",
         )
 
         self.validate_identity("SELECT SOUNDEX(column_name)")

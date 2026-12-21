@@ -3,7 +3,12 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.typing import EXPRESSION_METADATA, TIMESTAMP_EXPRESSIONS, annotate_int_as_double
+from sqlglot.typing import (
+    EXPRESSION_METADATA,
+    TIMESTAMP_EXPRESSIONS,
+    annotate_binary_concat,
+    annotate_int_as_double,
+)
 
 if t.TYPE_CHECKING:
     from sqlglot.optimizer.annotate_types import TypeAnnotator
@@ -438,6 +443,7 @@ EXPRESSION_METADATA = {
         )
     },
     exp.Concat: {"annotator": _annotate_concat},
+    exp.DPipe: {"annotator": annotate_binary_concat},
     exp.DateFromUnixDate: {"returns": exp.DType.DATE},
     exp.Dot: {
         "annotator": lambda self, e: (

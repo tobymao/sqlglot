@@ -206,7 +206,7 @@ def qualify_tables(
                     if on_qualify:
                         on_qualify(source)
             elif isinstance(source, Scope) and source.is_udtf:
-                _set_alias(udtf := source.expression, canonical_aliases)
+                _set_alias(udtf := _udtf_source(source), canonical_aliases)
 
                 table_alias = udtf.args["alias"]
 
@@ -229,6 +229,15 @@ def qualify_tables(
                                 for c in ensure_list(default_columns)
                             ],
                         )
+
+        # A later unaliased source can shadow the search under the empty key in scope.sources.
+        for udtf_scope in scope.udtf_scopes:
+            if isinstance(udtf_scope.expression, exp.VectorSearch):
+                search = _udtf_source(udtf_scope)
+                if not search.alias:
+                    _set_alias(search, canonical_aliases)
+                if pivot := seq_get(search.args.get("pivots") or [], -1):
+                    _set_alias(pivot, canonical_aliases)
 
         for table in scope.tables:
             if not table.alias and isinstance(table.parent, (exp.From, exp.Join)):
@@ -254,6 +263,13 @@ def qualify_tables(
                 # Amend existing aliases, e.g. t.c -> _0.c if t is aliased to _0
                 column.set("table", exp.to_identifier(canonical_table))
 
+    return expression
+
+
+def _udtf_source(scope: Scope) -> exp.Expr:
+    expression = scope.expression
+    if isinstance(expression, exp.VectorSearch) and isinstance(expression.parent, exp.Table):
+        return expression.parent
     return expression
 
 

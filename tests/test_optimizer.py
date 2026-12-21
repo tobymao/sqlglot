@@ -1068,8 +1068,8 @@ class TestOptimizer(unittest.TestCase):
                 dialect="bigquery",
             ).sql(dialect="bigquery"),
             "WITH `produce` AS (SELECT 'Kale' AS `product`, 51 AS `q1`, 23 AS `q2`) "
-            "SELECT `produce`.`product` AS `product`, `produce`.`quarter` AS `quarter`, "
-            "`produce`.`sales` AS `sales` FROM `produce` AS `produce` "
+            "SELECT `produce`.`product` AS `product`, `produce`.`sales` AS `sales`, "
+            "`produce`.`quarter` AS `quarter` FROM `produce` AS `produce` "
             "UNPIVOT(`sales` FOR `quarter` IN (`produce`.`q1`, `produce`.`q2`)) AS `produce`",
         )
 
@@ -1096,8 +1096,8 @@ class TestOptimizer(unittest.TestCase):
                 dialect="bigquery",
             ).sql(dialect="bigquery"),
             "WITH `produce` AS (SELECT 'Kale' AS `product`, 51 AS `q1`, 23 AS `q2`, 45 AS `q3`, 3 AS `q4`) "
-            "SELECT `produce`.`product` AS `product`, `produce`.`semesters` AS `semesters`, "
-            "`produce`.`first_half` AS `first_half`, `produce`.`second_half` AS `second_half` "
+            "SELECT `produce`.`product` AS `product`, `produce`.`first_half` AS `first_half`, "
+            "`produce`.`second_half` AS `second_half`, `produce`.`semesters` AS `semesters` "
             "FROM `produce` AS `produce` UNPIVOT((`first_half`, `second_half`) FOR `semesters` "
             "IN ((`produce`.`q1`, `produce`.`q2`) AS 'h1', (`produce`.`q3`, `produce`.`q4`) AS 'h2')) AS `produce`",
         )

@@ -1034,7 +1034,15 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
     for expression in expressions:
         if isinstance(expression, exp.Final):
             expression = expression.this
-        if isinstance(expression, exp.Table):
+
+        if isinstance(expression, exp.Table) and expression is not scope.expression:
+            expressions.extend(join.this for join in expression.args.get("joins") or [])
+
+        # The wrapper owns aliases, joins and pivots; the function defines the input columns.
+        node: exp.Expr = expression
+        if isinstance(expression, exp.Table) and isinstance(expression.this, exp.VectorSearch):
+            expression = expression.this
+        elif isinstance(expression, exp.Table):
             table_name = expression.name
             source_name = expression.alias_or_name
 
@@ -1050,17 +1058,10 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
             else:
                 sources[source_name] = expression
 
-            # Make sure to not include the joins twice
-            if expression is not scope.expression:
-                expressions.extend(join.this for join in expression.args.get("joins") or [])
-
             continue
 
         if not isinstance(expression, exp.DerivedTable):
             continue
-
-        # TODO (mypyc): rebind to exp.Expr to avoid DerivedTable/UDTF trait vtable dispatch
-        node: exp.Expr = expression
 
         if isinstance(expression, exp.UDTF):
             lateral_sources = sources
@@ -1084,7 +1085,7 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
 
         for child_scope in _traverse_scope(
             scope.branch(
-                node,
+                expression,
                 lateral_sources=lateral_sources,
                 outer_columns=node.alias_column_names,
                 scope_type=scope_type,
@@ -1198,7 +1199,11 @@ def walk_in_scope(
             not include_udtfs
             and node is not expression
             and isinstance(node, exp.UDTF)
-            and (type(node) is exp.Lateral or isinstance(node.parent, (exp.From, exp.Join)))
+            and (
+                type(node) is exp.Lateral
+                or isinstance(node.parent, (exp.From, exp.Join))
+                or (isinstance(node, exp.VectorSearch) and isinstance(node.parent, exp.Table))
+            )
         ):
             continue
 

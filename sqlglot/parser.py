@@ -5192,7 +5192,9 @@ class Parser:
                 joins = None
                 self._retreat(index)
 
-            kwargs["this"].set("joins", joins if joins else None)
+            if joins:
+                for nested_join in joins:
+                    kwargs["this"] = self._append_table_join(kwargs["this"], nested_join)
 
         kwargs["pivots"] = self._parse_pivots()
 
@@ -5529,6 +5531,7 @@ class Parser:
             source = self._parse_match_recognize(subquery)
             return self._parse_table_joins(source) if joins else source
 
+        source_token = self._prev.token_type
         bracket = parse_bracket and self._parse_bracket(None)
         bracket = self.expression(exp.Table(this=bracket)) if bracket else None
 
@@ -5620,6 +5623,18 @@ class Parser:
                     table_from_rows.set(arg, this.args.get(arg))
 
             this = table_from_rows
+        elif (
+            isinstance(this, exp.Table)
+            and isinstance(this.this, exp.VectorSearch)
+            # DML and parenthesized joins need the wrapper to own their aliases and joins.
+            and not joins
+            and source_token in (TokenType.FROM, TokenType.JOIN, TokenType.COMMA)
+            and not any(v for k, v in this.args.items() if k not in ("this", "alias"))
+        ):
+            vector_search = this.this
+            vector_search.set("alias", this.args.get("alias"))
+            vector_search.add_comments(this.pop_comments())
+            this = vector_search
 
         this = self._parse_match_recognize(this)
         return self._parse_table_joins(this, alias_tokens=alias_tokens) if joins else this
@@ -5839,8 +5854,10 @@ class Parser:
         if "joins" not in relation.arg_types:
             # Keep the VALUES alias before PIVOT so its columns are visible to the pivot.
             moves_alias = (
-                isinstance(relation, exp.Values) and not relation.args.get("pivots")
-            ) or (isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery))
+                isinstance(relation, exp.VectorSearch)
+                or (isinstance(relation, exp.Values) and not relation.args.get("pivots"))
+                or (isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery))
+            )
             alias = relation.args.get("alias") if moves_alias else None
             relation = exp.Table(this=relation, alias=alias and alias.pop())
 

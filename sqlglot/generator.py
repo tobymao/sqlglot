@@ -5715,16 +5715,22 @@ class Generator:
         if isinstance(expression.args["query_table"], exp.Table):
             query_table = f"TABLE {query_table}"
 
-        return self.func(
+        sql = self.func(
             "VECTOR_SEARCH",
             this_sql,
             expression.args.get("column_to_search"),
             query_table,
             expression.args.get("query_column_to_search"),
+            expression.args.get("lexical_search_columns"),
+            expression.args.get("lexical_search_query_value"),
             expression.args.get("top_k"),
             expression.args.get("distance_type"),
+            expression.args.get("max_distance"),
             expression.args.get("options"),
         )
+
+        alias = self.sql(expression, "alias")
+        return f"{sql} AS {alias}" if alias else sql
 
     def forin_sql(self, expression: exp.ForIn) -> str:
         this = self.sql(expression, "this")

@@ -335,17 +335,24 @@ def parse_identifier(name: str | Identifier, dialect: DialectType = None) -> Ide
     Returns:
         The identifier ast node.
     """
-    if isinstance(name, str) and SAFE_IDENTIFIER_RE.match(name):
+    if isinstance(name, Identifier):
+        return name
+
+    if SAFE_IDENTIFIER_RE.match(name):
         # Simple names parse to a single unquoted identifier in all dialects, so we can
         # avoid the tokenizer/parser round-trip for them.
         return Identifier(this=name, quoted=False)
 
     try:
-        expression = maybe_parse(name, dialect=dialect, into=Identifier)
+        # Widen the target so mypyc doesn't cast parameters or placeholders to Identifier.
+        into: type[Expr] = Identifier
+        expression = maybe_parse(name, dialect=dialect, into=into)
+        if isinstance(expression, Identifier):
+            return expression
     except (ParseError, TokenError):
-        expression = to_identifier(name)
+        pass
 
-    return expression
+    return to_identifier(name)
 
 
 INTERVAL_STRING_RE = re.compile(r"\s*(?:@\s*)?(?:([+-])\s*)?([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)\s*")

@@ -333,7 +333,6 @@ class BigQueryParser(parser.Parser):
         "FORMAT_TIMESTAMP": _build_format_time(exp.TsOrDsToTimestamp),
         "FORMAT_TIME": _build_format_time(exp.TsOrDsToTime),
         "FROM_HEX": exp.Unhex.from_arg_list,
-        "VECTOR_SEARCH": exp.VectorSearch.from_arg_list,
         "WEEK": lambda args: exp.WeekStart(this=exp.var(seq_get(args, 0))),
     }
 

@@ -460,11 +460,7 @@ class Parser:
     )
 
     FUNCTIONS: t.ClassVar[dict[str, t.Callable]] = {
-        **{
-            name: func.from_arg_list
-            for name, func in exp.FUNCTION_BY_NAME.items()
-            if name != "VECTOR_SEARCH"
-        },
+        **{name: func.from_arg_list for name, func in exp.FUNCTION_BY_NAME.items()},
         **dict.fromkeys(("COALESCE", "IFNULL", "NVL"), build_coalesce),
         "ARRAY": lambda args, dialect: exp.Array(expressions=args),
         "SORT_ARRAY": build_sort_array,

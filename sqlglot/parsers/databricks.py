@@ -22,7 +22,7 @@ class DatabricksParser(SparkParser):
     }
 
     FUNCTIONS: t.ClassVar[dict[str, t.Callable]] = {
-        **SparkParser.FUNCTIONS,
+        **{k: v for k, v in SparkParser.FUNCTIONS.items() if k != "VECTOR_SEARCH"},
         "IFF": exp.If.from_arg_list,
         "GETDATE": exp.CurrentTimestamp.from_arg_list,
         "DATEDIFF": build_date_delta(exp.DateDiff),

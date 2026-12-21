@@ -3649,7 +3649,10 @@ class DuckDBGenerator(generator.Generator):
                     for name, arg in fields.items()
                 ]
             )
-            value, length, pattern = (exp.column(name, "__pad") for name in fields)
+            # DuckDB rejects `__pad.v` inside HAVING and accepts `__pad['v']`.
+            value, length, pattern = (
+                exp.column("__pad")[exp.Literal.string(name)] for name in fields
+            )
 
         size = exp.ByteLength(this=value)
         width = exp.ByteLength(this=pattern)

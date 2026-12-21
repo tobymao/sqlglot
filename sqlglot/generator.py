@@ -4008,7 +4008,8 @@ class Generator:
         elif isinstance(this, exp.WeekStart):
             this_sql = self.weekstart_name(this)
         else:
-            this_sql = this.name
+            name = this.name
+            this_sql = name if exp.SAFE_IDENTIFIER_RE.fullmatch(name) else self.sql(this)
         expression_sql = self.sql(expression, "expression")
 
         return f"EXTRACT({this_sql} FROM {expression_sql})"

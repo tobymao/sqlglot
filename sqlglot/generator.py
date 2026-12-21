@@ -1958,13 +1958,16 @@ class Generator:
         kind = expression.args["kind"]
         kind = self.dialect.INVERSE_CREATABLE_KIND_MAPPING.get(kind) or kind
         expressions = ""
-        if expression.args.get("wrapped") or expression.args.get("expressions"):
-            if expression.kind in self.UNSUPPORTED_DROP_SIGNATURES:
+        argument_types = expression.args.get("expressions")
+        if argument_types or expression.args.get("wrapped"):
+            unsupported = expression.kind in self.UNSUPPORTED_DROP_SIGNATURES
+            if unsupported:
                 self.unsupported(
                     f"DROP {kind} arguments are not supported by {self.dialect.__class__.__name__}"
                 )
-            else:
-                expressions = f" ({self.expressions(expression, flat=True)})"
+            # Stripping argument types could drop a different routine by name.
+            if argument_types or not unsupported:
+                expressions = f" ({self.expressions(sqls=argument_types, flat=True)})"
         iceberg = (
             " ICEBERG"
             if expression.args.get("iceberg") and self.SUPPORTS_DROP_ALTER_ICEBERG_PROPERTY

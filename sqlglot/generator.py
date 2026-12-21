@@ -4639,6 +4639,9 @@ class Generator:
         if comment:
             return f"ALTER COLUMN{exists} {this} COMMENT {comment}"
 
+        if expression.args.get("unset_comment"):
+            return f"ALTER COLUMN{exists} {this} UNSET COMMENT"
+
         visible = expression.args.get("visible")
         if visible:
             return f"ALTER COLUMN{exists} {this} SET {visible}"

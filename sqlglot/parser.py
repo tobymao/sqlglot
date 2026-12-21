@@ -10017,6 +10017,10 @@ class Parser:
             return self.expression(
                 exp.AlterColumn(this=column, comment=self._parse_string(), exists=exists or None)
             )
+        if self._match_text_seq("UNSET", "COMMENT"):
+            return self.expression(
+                exp.AlterColumn(this=column, unset_comment=True, exists=exists or None)
+            )
         if self._match_text_seq("DROP", "NOT", "NULL"):
             return self.expression(
                 exp.AlterColumn(this=column, drop=True, allow_null=True, exists=exists or None)

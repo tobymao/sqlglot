@@ -1130,17 +1130,6 @@ class SnowflakeParser(parser.Parser):
 
         return self.expression(exp.RowAccessProperty(this=policy, expressions=expressions))
 
-    def _parse_alter_table_alter(self) -> exp.Expr | None:
-        index = self._index
-        self._match(TokenType.COLUMN)
-        column = self._parse_field(any_token=True)
-
-        if self._match_text_seq("UNSET", "COMMENT"):
-            return self.expression(exp.AlterColumn(this=column, unset_comment=True))
-
-        self._retreat(index)
-        return super()._parse_alter_table_alter()
-
     def _parse_create(self) -> exp.Create | exp.Command:
         expression = super()._parse_create()
         if isinstance(expression, exp.Create) and expression.kind in self.NON_TABLE_CREATABLES:

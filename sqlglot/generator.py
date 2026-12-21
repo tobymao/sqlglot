@@ -1953,7 +1953,8 @@ class Generator:
     def drop_sql(self, expression: exp.Drop) -> str:
         tables = self.expressions(expression, key="tables", flat=True)
         expressions = self.expressions(expression, flat=True)
-        expressions = f" ({expressions})" if expressions else ""
+        if expressions or expression.args.get("wrapped"):
+            expressions = f" ({expressions})"
         kind = expression.args["kind"]
         kind = self.dialect.INVERSE_CREATABLE_KIND_MAPPING.get(kind) or kind
         iceberg = (

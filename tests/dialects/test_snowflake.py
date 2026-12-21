@@ -1,6 +1,6 @@
 from unittest import mock
 
-from sqlglot import ParseError, TokenError, UnsupportedError, exp, parse_one, tokenize
+from sqlglot import ErrorLevel, ParseError, TokenError, UnsupportedError, exp, parse_one, tokenize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.qualify import qualify
@@ -5126,6 +5126,24 @@ class TestSnowflake(Validator):
                         "postgres": f"ALTER TABLE a ALTER COLUMN my_column {action} NOT NULL",
                     },
                 )
+
+        self.validate_identity(
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c DROP NOT NULL"
+        ).assert_is(exp.Alter)
+        self.validate_identity(
+            "ALTER TABLE a MODIFY (b COMMENT 'x', c SET DATA TYPE VARCHAR(50))",
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET DATA TYPE VARCHAR(50)",
+        ).assert_is(exp.Alter)
+        self.validate_identity(
+            "ALTER TABLE a MODIFY (b UNSET COMMENT, sortkey COMMENT 'x')",
+            "ALTER TABLE a ALTER COLUMN b UNSET COMMENT, COLUMN sortkey COMMENT 'x'",
+        ).assert_is(exp.Alter)
+        self.assertEqual(
+            self.parse_one("ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET NOT NULL").sql(
+                self.dialect, unsupported_level=ErrorLevel.RAISE
+            ),
+            "ALTER TABLE a ALTER COLUMN b COMMENT 'x', COLUMN c SET NOT NULL",
+        )
 
     def test_user_defined_functions(self):
         self.validate_all(

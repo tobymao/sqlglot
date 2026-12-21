@@ -38,6 +38,16 @@ DATE_PART_FORMATS = {
 }
 
 
+def _has_auto_increment(column: exp.ColumnDef) -> bool:
+    for constraint in column.constraints:
+        kind = constraint.kind
+        if isinstance(kind, exp.AutoIncrementColumnConstraint) or (
+            isinstance(kind, exp.GeneratedAsIdentityColumnConstraint) and kind.expression is None
+        ):
+            return True
+    return False
+
+
 def _transform_create(expression: exp.Expr) -> exp.Expr:
     """Move primary key to a column and place auto_increment after it."""
     schema = expression.this
@@ -53,11 +63,25 @@ def _transform_create(expression: exp.Expr) -> exp.Expr:
                 primary_key = e
 
         if primary_key and len(primary_key.expressions) == 1:
-            column = defs[primary_key.expressions[0].name]
-            column.append(
-                "constraints", exp.ColumnConstraint(kind=exp.PrimaryKeyColumnConstraint())
-            )
-            schema.expressions.remove(primary_key)
+            key = primary_key.expressions[0]
+            desc = None
+            if isinstance(key, exp.Ordered):
+                desc = key.args.get("desc")
+                key = key.this
+
+            column = defs.get(key.name)
+            if (
+                column
+                and not isinstance(key, exp.Collate)
+                and (desc is None or _has_auto_increment(column))
+            ):
+                # Inline PRIMARY KEY DESC is not a rowid alias and cannot use AUTOINCREMENT.
+                if desc:
+                    desc = None
+
+                inline_key = exp.PrimaryKeyColumnConstraint(desc=desc)
+                column.append("constraints", exp.ColumnConstraint(kind=inline_key))
+                schema.expressions.remove(primary_key)
 
         for column in defs.values():
             primary_key_index = -1

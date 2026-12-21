@@ -5619,6 +5619,14 @@ class Parser:
                     table_from_rows.set(arg, this.args.get(arg))
 
             this = table_from_rows
+        elif (
+            isinstance(this, exp.Table) and isinstance(this.this, exp.VectorSearch) and not this.db
+        ):
+            # Expose the output columns to the scope without a catalog lookup for the function.
+            vector_search = this.this
+            vector_search.set("alias", this.args.get("alias"))
+            vector_search.add_comments(this.pop_comments())
+            this = vector_search
 
         this = self._parse_match_recognize(this)
         return self._parse_table_joins(this, alias_tokens=alias_tokens) if joins else this

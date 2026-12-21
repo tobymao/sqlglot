@@ -422,6 +422,11 @@ class TypeAnnotator:
                     values = [expression.this]
             elif isinstance(expression, exp.Unnest):
                 values = [expression]
+            elif isinstance(expression, exp.VectorSearch):
+                return {
+                    name: exp.DType.DOUBLE if name == "distance" else exp.DType.UNKNOWN
+                    for name in expression.named_selects
+                }
             elif not isinstance(expression, exp.TableFromRows):
                 values = expression.expressions[0].expressions
 

@@ -768,7 +768,11 @@ class BigQueryParser(parser.Parser):
         column_to_search = self._parse_bitwise()
         self._match(TokenType.COMMA)
 
-        query_table = self._parse_table_argument()
+        query_table = (
+            self._parse_lambda()
+            if self._match_text_seq("QUERY_VALUE", "=>", advance=False)
+            else self._parse_table_argument()
+        )
 
         expr = self.expression(
             exp.VectorSearch(

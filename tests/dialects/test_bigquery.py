@@ -3027,6 +3027,53 @@ OPTIONS (
             pretty=True,
         )
 
+    def test_vector_search_relation(self):
+        sql = (
+            "SELECT base.item, distance FROM VECTOR_SEARCH("
+            "(SELECT item, features FROM warehouse.inventory.items), 'features', "
+            "query_value => ARRAY<FLOAT64>[0.5, -0.01], top_k => 10, distance_type => 'COSINE') AS v"
+        )
+        ast = self.validate_identity(sql)
+        self.assertIsInstance(ast.args["from_"].this, exp.UDTF)
+        self.assertEqual(ast.find(exp.VectorSearch).named_selects, ["base", "distance"])
+        self.assertEqual([t.name for t in ast.find_all(exp.Table)], ["items"])
+
+        batch = self.validate_identity(
+            "SELECT * FROM VECTOR_SEARCH(TABLE ds.items, 'features', TABLE ds.queries)"
+        )
+        self.assertEqual(batch.find(exp.VectorSearch).named_selects, ["query", "base", "distance"])
+        self.assertEqual([t.name for t in batch.find_all(exp.Table)], ["items", "queries"])
+        self.assertEqual(
+            qualify(batch, dialect="bigquery").named_selects, ["query", "base", "distance"]
+        )
+
+    def test_vector_search_qualify(self):
+        for dialect, vector in (
+            ("trino", "CAST(ARRAY[1.0, -0.2] AS ARRAY(DOUBLE))"),
+            ("bigquery", "ARRAY<FLOAT64>[1.0, -0.2]"),
+        ):
+            with self.subTest(dialect=dialect):
+                ast = parse_one(
+                    "SELECT base.item, distance FROM VECTOR_SEARCH("
+                    "(SELECT item, features FROM warehouse.inventory.items), 'features', "
+                    f"query_value => {vector}, top_k => 10, distance_type => 'COSINE')",
+                    read=dialect,
+                )
+                schema = {
+                    "warehouse": {
+                        "inventory": {"items": {"item": "VARCHAR", "features": "ARRAY<DOUBLE>"}}
+                    }
+                }
+                qualified = qualify(ast, dialect=dialect, schema=schema)
+                annotate_types(qualified, dialect=dialect)
+                self.assertTrue(qualified.selects[1].is_type(exp.DType.DOUBLE))
+                out = qualified.sql("bigquery")
+                self.assertIn("`_0`.`base`.`item`", out)
+                self.assertIn("query_value => ARRAY<FLOAT64>[1.0, -0.2]", out)
+                self.assertEqual(
+                    [t.name for t in parse_one(out, read="bigquery").find_all(exp.Table)], ["items"]
+                )
+
     def test_ml_functions(self):
         ast = self.validate_identity(
             "SELECT * FROM ML.PREDICT(MODEL mydataset.mymodel, (SELECT label, column1, column2 FROM mydataset.mytable))"

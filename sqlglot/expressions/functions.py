@@ -5,14 +5,18 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot.expressions.core import (
+    Binary,
+    Expr,
     Expression,
     Func,
-    Binary,
+    Kwarg,
     SubqueryPredicate,
     ExpOrStr,
     maybe_parse,
     maybe_copy,
+    to_identifier,
 )
+from sqlglot.expressions.query import UDTF
 
 # Re-export from focused submodules (backward compatibility)
 from sqlglot.expressions.math import *  # noqa: F401,F403
@@ -411,7 +415,7 @@ class Predict(Expression, Func):
     arg_types = {"this": True, "expression": True, "params_struct": False}
 
 
-class VectorSearch(Expression, Func):
+class VectorSearch(Expression, Func, UDTF):
     arg_types = {
         "this": True,
         "column_to_search": True,
@@ -420,7 +424,18 @@ class VectorSearch(Expression, Func):
         "top_k": False,
         "distance_type": False,
         "options": False,
+        "alias": False,
     }
+
+    @property
+    def selects(self) -> list[Expr]:
+        if aliases := super().selects:
+            return aliases
+        # Only a query table contributes a query struct to each result row.
+        columns: list[Expr] = [to_identifier("base"), to_identifier("distance")]
+        if not isinstance(self.args.get("query_table"), Kwarg):
+            columns.insert(0, to_identifier("query"))
+        return columns
 
 
 # Data reading

@@ -1145,7 +1145,15 @@ class SnowflakeParser(parser.Parser):
             return self.expression(exp.JSONObject(expressions=[column]))
 
         self._retreat(index)
-        return self._parse_json_object(agg=False)
+        args = self._parse_function_args()
+        return self.expression(
+            exp.JSONObject(
+                expressions=[
+                    self.expression(exp.JSONKeyValue(this=key, expression=value))
+                    for key, value in zip(args[::2], args[1::2])
+                ]
+            )
+        )
 
     # https://docs.snowflake.com/en/sql-reference/functions/date_part.html
     # https://docs.snowflake.com/en/sql-reference/functions-date-time.html#label-supported-date-time-parts

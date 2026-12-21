@@ -5195,7 +5195,9 @@ class Parser:
                 joins = None
                 self._retreat(index)
 
-            kwargs["this"].set("joins", joins if joins else None)
+            if joins:
+                for nested_join in joins:
+                    kwargs["this"] = self._append_table_join(kwargs["this"], nested_join)
 
         kwargs["pivots"] = self._parse_pivots()
 
@@ -5855,8 +5857,10 @@ class Parser:
         if "joins" not in relation.arg_types:
             # Keep the VALUES alias before PIVOT so its columns are visible to the pivot.
             moves_alias = (
-                isinstance(relation, exp.Values) and not relation.args.get("pivots")
-            ) or (isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery))
+                isinstance(relation, exp.VectorSearch)
+                or (isinstance(relation, exp.Values) and not relation.args.get("pivots"))
+                or (isinstance(relation, exp.Lateral) and isinstance(relation.this, exp.Subquery))
+            )
             alias = relation.args.get("alias") if moves_alias else None
             relation = exp.Table(this=relation, alias=alias and alias.pop())
 

@@ -192,6 +192,7 @@ class BigQueryParser(parser.Parser):
     EXTRACT_FUNCTIONS = {"DAYOFWEEK": exp.DayOfWeek.from_arg_list}
 
     PREFIXED_PIVOT_COLUMNS: t.ClassVar = True
+    UNPIVOT_VALUE_COLUMNS_FIRST = True
     LOG_DEFAULTS_TO_LN: t.ClassVar = True
     SUPPORTS_IMPLICIT_UNNEST: t.ClassVar = True
     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = True
@@ -406,6 +407,12 @@ class BigQueryParser(parser.Parser):
 
     def _pivot_column_value_name(self, field: exp.Expr, has_prefix: bool) -> str:
         value = field.unnest()
+        if value.is_int:
+            number = value.to_py()
+            if number < 0:
+                return f"minus_{-number}"
+            return str(number) if has_prefix else f"_{number}"
+
         if type(value) is exp.Cast and value.is_type(exp.DType.DATE) and value.this.is_string:
             # Add leading 0s to month and day in YYYY-M-D date strings
             if match := re.fullmatch(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})", value.name):

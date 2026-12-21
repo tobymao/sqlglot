@@ -775,12 +775,10 @@ class SnowflakeParser(parser.Parser):
 
     TIMESTAMPS = parser.Parser.TIMESTAMPS - {TokenType.TIME}
 
-    # The base ALTER <keyword> actions are column names here: ALTER TABLE t ALTER sortkey COMMENT 'x'
     ALTER_ALTER_PARSERS: t.ClassVar = {}
 
     ALTER_PARSERS = {
         **parser.Parser.ALTER_PARSERS,
-        # ALTER [(] [COLUMN] a COMMENT 'x', [COLUMN] b DROP NOT NULL [)]
         "ALTER": lambda self: self._parse_wrapped_csv(self._parse_alter_table_alter, optional=True),
         "MODIFY": lambda self: self._parse_wrapped_csv(
             self._parse_alter_table_alter, optional=True

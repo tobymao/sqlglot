@@ -989,7 +989,7 @@ class TestSnowflake(Validator):
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(t.* ILIKE 'col1%')")
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(t.* EXCLUDE (col1, col2))")
         self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL(key, value)")
-        self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL('a', x = 1, 'b', y IN (1, 2))")
+        self.validate_identity("OBJECT_CONSTRUCT_KEEP_NULL('a', x = 1, 'b', y IN (1, 2), 'c', z)")
         self.validate_identity(
             "OBJECT_CONSTRUCT_KEEP_NULL('a', x, 'b', y IS NOT NULL)",
             "OBJECT_CONSTRUCT_KEEP_NULL('a', x, 'b', NOT y IS NULL)",

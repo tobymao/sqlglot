@@ -424,6 +424,8 @@ class VectorSearch(Expression, Func, UDTF):
         "top_k": False,
         "distance_type": False,
         "options": False,
+        "lexical_search_columns": False,
+        "lexical_search_query_value": False,
         "alias": False,
     }
 

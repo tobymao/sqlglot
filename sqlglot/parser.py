@@ -5620,9 +5620,12 @@ class Parser:
 
             this = table_from_rows
         elif (
-            isinstance(this, exp.Table) and isinstance(this.this, exp.VectorSearch) and not this.db
+            isinstance(this, exp.Table)
+            and isinstance(this.this, exp.VectorSearch)
+            # Keep the wrapper for qualified names and modifiers such as PIVOT, which
+            # can change the output columns exposed by the function.
+            and not any(v for k, v in this.args.items() if k not in ("this", "alias"))
         ):
-            # Expose the output columns to the scope without a catalog lookup for the function.
             vector_search = this.this
             vector_search.set("alias", this.args.get("alias"))
             vector_search.add_comments(this.pop_comments())

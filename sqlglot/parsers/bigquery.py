@@ -94,6 +94,17 @@ def _build_json_strip_nulls(args: list) -> exp.JSONStripNulls:
     return expression
 
 
+def _build_vector_search(args: list) -> exp.VectorSearch:
+    expression = exp.VectorSearch()
+    for key, arg in zip(exp.VectorSearch.arg_types, args):
+        if isinstance(arg, exp.Kwarg):
+            key = arg.this.name.lower()
+            if key == "query_value":
+                key = "query_table"
+        expression.set(key, arg)
+    return expression
+
+
 def _build_levenshtein(args: list) -> exp.Levenshtein:
     max_dist = seq_get(args, 2)
     return exp.Levenshtein(
@@ -332,6 +343,7 @@ class BigQueryParser(parser.Parser):
         "FORMAT_TIMESTAMP": _build_format_time(exp.TsOrDsToTimestamp),
         "FORMAT_TIME": _build_format_time(exp.TsOrDsToTime),
         "FROM_HEX": exp.Unhex.from_arg_list,
+        "VECTOR_SEARCH": _build_vector_search,
         "WEEK": lambda args: exp.WeekStart(this=exp.var(seq_get(args, 0))),
     }
 
@@ -354,7 +366,6 @@ class BigQueryParser(parser.Parser):
         "GENERATE_BOOL": lambda self: self._parse_generate(exp.GenerateBool),
         "GENERATE_INT": lambda self: self._parse_generate(exp.GenerateInt),
         "GENERATE_DOUBLE": lambda self: self._parse_generate(exp.GenerateDouble),
-        "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
         "FORECAST": lambda self: self._parse_forecast(),
     }
 
@@ -757,38 +768,6 @@ class BigQueryParser(parser.Parser):
             # "num_rows => 1" sets the expr's `num_rows` arg
             if arg:
                 expr.set(arg.this.name, arg)
-
-        return expr
-
-    def _parse_vector_search(self) -> exp.VectorSearch:
-        base_table = self._parse_table_argument()
-
-        self._match(TokenType.COMMA)
-
-        column_to_search = self._parse_bitwise()
-        self._match(TokenType.COMMA)
-
-        query_table = (
-            self._parse_lambda()
-            if self._match_text_seq("QUERY_VALUE", "=>", advance=False)
-            else self._parse_table_argument()
-        )
-
-        expr = self.expression(
-            exp.VectorSearch(
-                this=base_table, column_to_search=column_to_search, query_table=query_table
-            )
-        )
-
-        while self._match(TokenType.COMMA):
-            # query_column_to_search can be named argument or positional
-            if self._match(TokenType.STRING, advance=False):
-                query_column = self._parse_string()
-                expr.set("query_column_to_search", query_column)
-            else:
-                arg = self._parse_lambda()
-                if arg:
-                    expr.set(arg.this.name, arg)
 
         return expr
 

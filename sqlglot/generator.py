@@ -5720,6 +5720,8 @@ class Generator:
             expression.args.get("column_to_search"),
             query_table,
             expression.args.get("query_column_to_search"),
+            expression.args.get("lexical_search_columns"),
+            expression.args.get("lexical_search_query_value"),
             expression.args.get("top_k"),
             expression.args.get("distance_type"),
             expression.args.get("options"),

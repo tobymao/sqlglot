@@ -192,6 +192,7 @@ class BigQueryParser(parser.Parser):
     EXTRACT_FUNCTIONS = {"DAYOFWEEK": exp.DayOfWeek.from_arg_list}
 
     PREFIXED_PIVOT_COLUMNS: t.ClassVar = True
+    UNPIVOT_VALUE_COLUMNS_FIRST = True
     LOG_DEFAULTS_TO_LN: t.ClassVar = True
     SUPPORTS_IMPLICIT_UNNEST: t.ClassVar = True
     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = True
@@ -405,6 +406,12 @@ class BigQueryParser(parser.Parser):
 
     def _pivot_column_value_name(self, field: exp.Expr, has_prefix: bool) -> str:
         value = field.unnest()
+        if value.is_int:
+            number = value.to_py()
+            if number < 0:
+                return f"minus_{-number}"
+            return str(number) if has_prefix else f"_{number}"
+
         if type(value) is exp.Cast and value.is_type(exp.DType.DATE) and value.this.is_string:
             # Add leading 0s to month and day in YYYY-M-D date strings
             if match := re.fullmatch(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})", value.name):
@@ -761,32 +768,29 @@ class BigQueryParser(parser.Parser):
         return expr
 
     def _parse_vector_search(self) -> exp.VectorSearch:
-        base_table = self._parse_table_argument()
-
+        base = self._parse_table_argument()
         self._match(TokenType.COMMA)
-
-        column_to_search = self._parse_bitwise()
-        self._match(TokenType.COMMA)
-
-        query_table = self._parse_table_argument()
-
-        expr = self.expression(
-            exp.VectorSearch(
-                this=base_table, column_to_search=column_to_search, query_table=query_table
-            )
-        )
+        search = exp.VectorSearch(this=base, column_to_search=self._parse_bitwise())
 
         while self._match(TokenType.COMMA):
-            # query_column_to_search can be named argument or positional
-            if self._match(TokenType.STRING, advance=False):
-                query_column = self._parse_string()
-                expr.set("query_column_to_search", query_column)
+            if self._curr.token_type in (TokenType.TABLE, TokenType.L_PAREN):
+                search.set("query_table", self._parse_table_argument())
+            elif self._match(TokenType.STRING, advance=False):
+                search.set("query_column_to_search", self._parse_string())
             else:
                 arg = self._parse_lambda()
-                if arg:
-                    expr.set(arg.this.name, arg)
+                if not isinstance(arg, exp.Kwarg):
+                    self.raise_error("Expected a named argument for VECTOR_SEARCH")
+                    break
+                key = arg.this.name.lower()
+                if key == "query_value":
+                    search.set("query_table", arg)
+                elif key in search.arg_types and key not in ("this", "alias"):
+                    search.set(key, arg)
+                else:
+                    self.raise_error(f"Unknown VECTOR_SEARCH argument: {key}")
 
-        return expr
+        return self.expression(search)
 
     def _parse_export_data(self) -> exp.Export:
         self._match_text_seq("DATA")

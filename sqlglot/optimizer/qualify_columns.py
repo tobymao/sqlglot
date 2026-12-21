@@ -1044,7 +1044,21 @@ def _convert_columns_to_dots(
                     column_table = None
                     break
 
-                column_table = source_resolver.get_table(root.assert_is(exp.Identifier))
+                identifier = root.assert_is(exp.Identifier)
+                # A PIVOT sees only its input, even if another joined source has the same struct.
+                if (
+                    len(selected_sources) > 1
+                    and scope.pivots
+                    and isinstance(pivot := column.find_ancestor(exp.Pivot, exp.Select), exp.Pivot)
+                    and not pivot.unpivot
+                    and pivot.parent
+                    and (name := pivot.parent.alias_or_name) in selected_sources
+                ):
+                    column_table = source_resolver.get_table(
+                        identifier, {name: source_resolver.get_source_columns(name)}
+                    )
+                else:
+                    column_table = source_resolver.get_table(identifier)
                 if column_table:
                     break
 

@@ -1922,7 +1922,7 @@ class Pivot(Expression):
                 for ident in (e.expressions if isinstance(e, Tuple) else [e])
                 if isinstance(ident, Identifier)
             ]
-            # T-SQL emits the value column(s) ahead of the name column, everyone else emits them after it
+            # BigQuery and T-SQL emit the value columns before the name column.
             ordered = (
                 value_columns + name_columns
                 if self.args.get("value_columns_first")

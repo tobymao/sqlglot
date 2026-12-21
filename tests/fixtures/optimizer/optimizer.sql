@@ -812,8 +812,8 @@ ORDER BY
 SELECT * FROM produce AS produce(product, q1, q2, q3, q4) UNPIVOT(sales FOR quarter IN (q1, q2, q3, q4));
 SELECT
   `produce`.`product` AS `product`,
-  `produce`.`quarter` AS `quarter`,
-  `produce`.`sales` AS `sales`
+  `produce`.`sales` AS `sales`,
+  `produce`.`quarter` AS `quarter`
 FROM `produce` AS `produce`
 UNPIVOT(`sales` FOR `quarter` IN (`produce`.`q1`, `produce`.`q2`, `produce`.`q3`, `produce`.`q4`)) AS `produce`;
 
@@ -823,9 +823,9 @@ UNPIVOT(`sales` FOR `quarter` IN (`produce`.`q1`, `produce`.`q2`, `produce`.`q3`
 SELECT * FROM produce AS produce(product, q1, q2, q3, q4) UNPIVOT((first_half_sales, second_half_sales) FOR semesters IN ((Q1, Q2) AS 'semester_1', (Q3, Q4) AS 'semester_2'));
 SELECT
   `produce`.`product` AS `product`,
-  `produce`.`semesters` AS `semesters`,
   `produce`.`first_half_sales` AS `first_half_sales`,
-  `produce`.`second_half_sales` AS `second_half_sales`
+  `produce`.`second_half_sales` AS `second_half_sales`,
+  `produce`.`semesters` AS `semesters`
 FROM `produce` AS `produce`
 UNPIVOT((`first_half_sales`, `second_half_sales`) FOR 
   `semesters` IN (

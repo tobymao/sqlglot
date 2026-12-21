@@ -6839,22 +6839,21 @@ class Generator:
         return self.sql(case)
 
     def semanticview_sql(self, expression: exp.SemanticView) -> str:
-        this = self.sql(expression, "this")
-        this = self.seg(this, sep="")
-        dimensions = self.expressions(
-            expression, "dimensions", dynamic=True, skip_first=True, skip_last=True
-        )
-        dimensions = self.seg(f"DIMENSIONS {dimensions}") if dimensions else ""
-        metrics = self.expressions(
-            expression, "metrics", dynamic=True, skip_first=True, skip_last=True
-        )
-        metrics = self.seg(f"METRICS {metrics}") if metrics else ""
-        facts = self.expressions(expression, "facts", dynamic=True, skip_first=True, skip_last=True)
-        facts = self.seg(f"FACTS {facts}") if facts else ""
-        where = self.sql(expression, "where")
-        where = self.seg(f"WHERE {where}") if where else ""
-        body = self.indent(this + metrics + dimensions + facts + where, skip_first=True)
-        return f"SEMANTIC_VIEW({body}{self.seg(')', sep='')}"
+        body = self.seg(self.sql(expression, "this"), sep="")
+
+        # The clauses are generated in the order they were written, which is the order of the result's columns
+        for key, value in expression.args.items():
+            if key == "this" or not value:
+                continue
+
+            clause = (
+                self.expressions(expression, key, dynamic=True, skip_first=True, skip_last=True)
+                if isinstance(value, list)
+                else self.sql(value)
+            )
+            body += self.seg(f"{key.upper()} {clause}")
+
+        return f"SEMANTIC_VIEW({self.indent(body, skip_first=True)}{self.seg(')', sep='')}"
 
     def getextract_sql(self, expression: exp.GetExtract) -> str:
         this = expression.this

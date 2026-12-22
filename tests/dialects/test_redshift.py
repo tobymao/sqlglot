@@ -957,13 +957,21 @@ FROM (
         )
 
     def test_fetch_to_limit(self):
-        self.validate_all(
-            "SELECT * FROM t FETCH FIRST 1 ROWS ONLY",
-            write={
-                "redshift": "SELECT * FROM t LIMIT 1",
-                "postgres": "SELECT * FROM t FETCH FIRST 1 ROWS ONLY",
-            },
-        )
+        for fetch, count, postgres in (
+            ("FIRST 1 ROWS", 1, "FIRST 1 ROWS"),
+            ("NEXT 2 ROWS", 2, "NEXT 2 ROWS"),
+            ("2 ROWS", 2, "FIRST 2 ROWS"),
+            ("ROW", 1, "FIRST ROWS"),
+            ("ROWS", 1, "FIRST ROWS"),
+        ):
+            with self.subTest(fetch=fetch):
+                self.validate_all(
+                    f"SELECT * FROM t FETCH {fetch} ONLY",
+                    write={
+                        "redshift": f"SELECT * FROM t LIMIT {count}",
+                        "postgres": f"SELECT * FROM t FETCH {postgres} ONLY",
+                    },
+                )
 
     def test_to_timestamp(self):
         # Redshift's TO_TIMESTAMP returns TIMESTAMPTZ

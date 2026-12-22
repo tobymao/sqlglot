@@ -34,7 +34,34 @@ class RedshiftParser(PostgresParser):
     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.HIGH
     STRING_AGG_DEFAULT_SEPARATOR = ""
 
-    ID_VAR_TOKENS = {*PostgresParser.ID_VAR_TOKENS, TokenType.QUALIFY}
+    ID_VAR_TOKENS = PostgresParser.ID_VAR_TOKENS | {
+        TokenType.ALTER,
+        TokenType.DROP,
+        TokenType.FETCH,
+        TokenType.GLOB,
+        TokenType.INSERT,
+        TokenType.LATERAL,
+        TokenType.QUALIFY,
+        TokenType.RETURNING,
+        TokenType.REVOKE,
+        TokenType.ROLLBACK,
+        TokenType.TABLE_SAMPLE,
+        TokenType.UNCACHE,
+        TokenType.VARIADIC,
+        TokenType.XOR,
+    }
+
+    TABLE_ALIAS_TOKENS = ID_VAR_TOKENS - PostgresParser.JOIN_SIDES - {TokenType.NATURAL}
+
+    # The table fast path must also allow these aliases before checking for joins.
+    TABLE_TERMINATORS = PostgresParser.TABLE_TERMINATORS - {
+        TokenType.ANTI,
+        TokenType.ASOF,
+        TokenType.SEMI,
+        TokenType.STRAIGHT_JOIN,
+    }
+
+    AMBIGUOUS_ALIAS_TOKENS = (*PostgresParser.AMBIGUOUS_ALIAS_TOKENS, TokenType.FETCH)
 
     FUNCTIONS = {
         **{
@@ -78,7 +105,7 @@ class RedshiftParser(PostgresParser):
     }
 
     NO_PAREN_FUNCTION_PARSERS = {
-        **PostgresParser.NO_PAREN_FUNCTION_PARSERS,
+        **{k: v for k, v in PostgresParser.NO_PAREN_FUNCTION_PARSERS.items() if k != "VARIADIC"},
         "APPROXIMATE": lambda self: self._parse_approximate_count(),
         "SYSDATE": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),
     }
@@ -119,6 +146,23 @@ class RedshiftParser(PostgresParser):
         )
 
         return self.expression(exp.Pivot(this=table, unpivot=True)) if unpivot else table
+
+    def _parse_limit(
+        self,
+        this: exp.Expr | None = None,
+        top: bool = False,
+        skip_limit_token: bool = False,
+    ) -> exp.Expr | None:
+        if self._curr.token_type == TokenType.FETCH and self._next.token_type not in (
+            TokenType.FIRST,
+            TokenType.NEXT,
+            TokenType.NUMBER,
+            TokenType.ROW,
+            TokenType.ROWS,
+        ):
+            return this
+
+        return super()._parse_limit(this, top, skip_limit_token)
 
     def _parse_convert(self, strict: bool, safe: bool | None = None) -> exp.Expr | None:
         to = self._parse_types()

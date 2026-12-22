@@ -1948,7 +1948,7 @@ class Parser:
 
     PARTITION_KEYWORDS: t.ClassVar = {"PARTITION", "SUBPARTITION"}
 
-    AMBIGUOUS_ALIAS_TOKENS: t.ClassVar = (TokenType.LIMIT, TokenType.OFFSET)
+    AMBIGUOUS_ALIAS_TOKENS: t.ClassVar[tuple[TokenType, ...]] = (TokenType.LIMIT, TokenType.OFFSET)
 
     OPERATION_MODIFIERS: t.ClassVar[set[str]] = set()
 

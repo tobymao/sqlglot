@@ -601,6 +601,11 @@ class ClickHouseGenerator(generator.Generator):
 
         return prefix + self.func("has", arr.this.unnest(), this)
 
+    def propertyeq_sql(self, expression: exp.PropertyEQ) -> str:
+        if expression.arg_key == "settings":
+            return self.binary(expression, "=")
+        return super().propertyeq_sql(expression)
+
     def eq_sql(self, expression: exp.EQ) -> str:
         return self._any_to_has(expression, super().eq_sql)
 

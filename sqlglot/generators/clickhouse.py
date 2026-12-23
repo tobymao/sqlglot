@@ -155,12 +155,15 @@ def _percentile_sql(
     arg = value.this if isinstance(value, exp.Order) else value
     distinct = isinstance(arg, exp.Distinct)
     value = arg.expressions[0] if distinct else arg
+    operand = value.unnest()
+    if not isinstance(operand, (exp.Column, exp.Literal)):
+        self._with_inferred_type(operand)
 
     if isinstance(level, exp.Array) or level.is_type(exp.DType.ARRAY):
         self.unsupported("ClickHouse scalar percentiles do not support array levels")
-    elif value.is_string or value.is_type(*exp.DataType.TEXT_TYPES):
+    elif operand.is_string or operand.is_type(*exp.DataType.TEXT_TYPES):
         self.unsupported("ClickHouse quantiles do not support strings")
-    elif not discrete and (operand := value.unnest()).is_type(*exp.DataType.TEMPORAL_TYPES):
+    elif not discrete and operand.is_type(*exp.DataType.TEMPORAL_TYPES):
         # Native median is approximate but preserves dates and timestamps.
         if isinstance(func, exp.Median) and not operand.is_type(
             exp.DType.DATE32, exp.DType.TIME, exp.DType.TIMETZ
@@ -187,7 +190,7 @@ def _percentile_sql(
             return self.func(quantile, value, "1")
 
         # Inclusive rejects Decimal and wide integers, including those behind untyped columns.
-        if not value.is_number and not value.is_type(
+        if not operand.is_number and not operand.is_type(
             exp.DType.TINYINT,
             exp.DType.SMALLINT,
             exp.DType.INT,
@@ -198,7 +201,14 @@ def _percentile_sql(
             exp.DType.UBIGINT,
             *exp.DataType.FLOAT_TYPES,
         ):
-            return self.func(quantile, self.func("toFloat64", value))
+            if not distinct:
+                return self.func(quantile, self.func("toFloat64", value))
+
+            # Casting before DISTINCT can merge different values, so leave unknown inputs native.
+            if operand.type and not operand.is_type(exp.DType.UNKNOWN):
+                self.unsupported(
+                    "ClickHouse cannot safely convert DISTINCT percentile inputs to Float64"
+                )
         return self.func(quantile, value)
 
     if isinstance(expression, exp.WithinGroup):

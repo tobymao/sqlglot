@@ -203,14 +203,26 @@ def _percentile_sql(
         name = "quantileExactWeightedOrNull" if discrete else "quantileExactInclusiveOrNull"
         if distinct:
             name += "Distinct"
+
+        condition = None if numeric_level else self.func("isNotNull", level)
         if desc:
             level = 1 - level
         elif not discrete and not order and not numeric_level:
             # DuckDB's unordered quantile level can be a negative constant expression.
             level = self.func("if", level < 0, 1 + level, level)
+        if condition:
+            # ClickHouse rejects NULL parameters. Skip all rows so OrNull returns NULL.
+            level = self.func("ifNull", level, "0")
+            if isinstance(expression.parent, exp.Filter):
+                # FILTER already adds If, and ClickHouse rejects nested If combinators.
+                value = self.func("if", condition, value, "NULL")
+                condition = None
+            else:
+                name += "If"
+
         quantile = self.func(name, level)
         if discrete:
-            return self.func(quantile, value, "1")
+            return self.func(quantile, value, "1", condition)
 
         # Inclusive rejects Decimal and wide integers, including those behind untyped columns.
         if not operand.is_number and not operand.is_type(
@@ -225,14 +237,14 @@ def _percentile_sql(
             *exp.DataType.FLOAT_TYPES,
         ):
             if not distinct:
-                return self.func(quantile, self.func("toFloat64", value))
+                return self.func(quantile, self.func("toFloat64", value), condition)
 
             # Casting before DISTINCT can merge different values, so leave unknown inputs native.
             if operand.type and not operand.is_type(exp.DType.UNKNOWN):
                 self.unsupported(
                     "ClickHouse cannot safely convert DISTINCT percentile inputs to Float64"
                 )
-        return self.func(quantile, value)
+        return self.func(quantile, value, condition)
 
     if isinstance(expression, exp.WithinGroup):
         return self.withingroup_sql(expression)

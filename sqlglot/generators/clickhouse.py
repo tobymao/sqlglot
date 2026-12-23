@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import datetime
 import typing as t
-from decimal import Decimal
 
 from sqlglot import exp, generator
 from sqlglot.dialects.dialect import (
@@ -82,36 +81,36 @@ def _quantile_sql(self: ClickHouseGenerator, expression: exp.Quantile) -> str:
     return func + args
 
 
+def _is_percentile_array(expression: exp.Expr) -> bool:
+    # These array expressions can have UNKNOWN type in ClickHouse.
+    return expression.is_type(*exp.DataType.ARRAY_TYPES) or isinstance(
+        expression, (exp.Array, exp.ArrayFilter, exp.ArrayIntersect, exp.Transform)
+    )
+
+
 def _is_negative_discrete_level(level: exp.Expr) -> bool:
     if not isinstance(level, (exp.Binary, exp.Cast, exp.Neg)):
         return False
 
-    # Simplification mutates the tree; preserve the original expression for generation.
-    folded: exp.Expr = simplify(level.copy())
+    # Fold a copy for sign detection only; preserve the original level for generation.
+    folded = simplify(level.copy())
     negated = isinstance(folded, exp.Neg)
-    if negated:
-        folded = folded.this
+    value = folded.this if negated else folded
+    if isinstance(value, exp.Cast) and value.to.is_type(*exp.DataType.FLOAT_TYPES):
+        value = value.this
 
-    # The simplifier leaves division of integer literals alone even for fractional division.
-    if isinstance(folded, exp.Div) and not folded.args.get("typed"):
-        if not (folded.this.is_int and folded.expression.is_int):
-            return False
-        number = folded.this.to_py() * folded.expression.to_py()
-    elif isinstance(folded, exp.Cast) and folded.this.is_number:
-        number = folded.this.to_py()
-        target = folded.to
-        if target.is_type(exp.DType.DECIMAL) and len(target.expressions) == 2:
-            # A fraction smaller than one unit at the target scale may round to zero.
-            scale = target.expressions[1].this
-            if not scale.is_int or Decimal(number).adjusted() < -scale.to_py():
-                return False
-        elif not target.is_type(*exp.DataType.FLOAT_TYPES):
-            return False
-    elif folded.is_number:
-        number = folded.to_py()
+    if value.is_number:
+        number = value.to_py()
+    elif (
+        isinstance(value, exp.Div)
+        and not value.args.get("typed")
+        and value.this.is_int
+        and value.expression.is_int
+    ):
+        # simplify leaves integer literals in fractional divisions like -1 / 4.
+        number = value.this.to_py() * value.expression.to_py()
     else:
         return False
-
     return number > 0 if negated else number < 0
 
 
@@ -144,13 +143,15 @@ def _percentile_sql(
                 order = None
 
     level = level.unnest()
+    numeric_level = level.is_number
+    if not numeric_level and not isinstance(level, exp.Array):
+        self._with_inferred_type(level)
+
     discrete = isinstance(func, exp.PercentileDisc)
     desc = order and order.expressions[0].args.get("desc")
     # DuckDB also encodes descending order with a negative quantile.
-    if isinstance(level, exp.Neg) and level.is_number and level.to_py() < 0:
+    if numeric_level and isinstance(level, exp.Neg) and level.to_py() < 0:
         level, desc = level.this, True
-    elif discrete and not order and not level.is_number:
-        desc = _is_negative_discrete_level(level)
 
     arg = value.this if isinstance(value, exp.Order) else value
     distinct = isinstance(arg, exp.Distinct)
@@ -159,20 +160,42 @@ def _percentile_sql(
     if not isinstance(operand, (exp.Column, exp.Literal)):
         self._with_inferred_type(operand)
 
-    if isinstance(level, exp.Array) or level.is_type(exp.DType.ARRAY):
-        self.unsupported("ClickHouse scalar percentiles do not support array levels")
+    # Overloaded list concatenations (||, CONCAT) can be inferred as text.
+    if not numeric_level and (
+        _is_percentile_array(level) or level.is_type(*exp.DataType.TEXT_TYPES)
+    ):
+        self.unsupported("ClickHouse percentiles require scalar numeric levels")
+    elif not numeric_level and any(
+        cast.to.is_type(exp.DType.DECIMAL, *exp.DataType.INTEGER_TYPES)
+        and not cast.this.is_int
+        and not cast.this.is_type(*exp.DataType.INTEGER_TYPES)
+        for cast in level.find_all(exp.Cast)
+    ):
+        self.unsupported("ClickHouse may truncate percentile levels during numeric casts")
+    elif _is_percentile_array(operand):
+        self.unsupported("ClickHouse quantiles do not support array inputs")
     elif operand.is_string or operand.is_type(*exp.DataType.TEXT_TYPES):
         self.unsupported("ClickHouse quantiles do not support strings")
+    elif operand.is_type(
+        exp.DType.DATE32,
+        exp.DType.TIME,
+        exp.DType.TIMETZ,
+        exp.DType.TIMESTAMPLTZ,
+        exp.DType.TIMESTAMP_MS,
+        exp.DType.TIMESTAMP_NS,
+        exp.DType.TIMESTAMP_S,
+    ):
+        self.unsupported("ClickHouse quantiles do not support this temporal type")
     elif not discrete and operand.is_type(*exp.DataType.TEMPORAL_TYPES):
         # Native median is approximate but preserves dates and timestamps.
-        if isinstance(func, exp.Median) and not operand.is_type(
-            exp.DType.DATE32, exp.DType.TIME, exp.DType.TIMETZ
-        ):
+        if isinstance(func, exp.Median):
             return self.func("medianOrNull", arg)
         self.unsupported("ClickHouse continuous percentiles do not preserve temporal types")
     elif isinstance(expression.parent, exp.RespectNulls):
         self.unsupported("ClickHouse percentiles do not support RESPECT NULLS")
-    elif discrete and desc:
+    elif discrete and (
+        desc or (not order and not numeric_level and _is_negative_discrete_level(level))
+    ):
         # Complementing the level selects the wrong rank when level * count is integral.
         self.unsupported("ClickHouse does not support descending discrete percentiles")
     else:
@@ -182,7 +205,7 @@ def _percentile_sql(
             name += "Distinct"
         if desc:
             level = 1 - level
-        elif not discrete and not order and not level.is_number:
+        elif not discrete and not order and not numeric_level:
             # DuckDB's unordered quantile level can be a negative constant expression.
             level = self.func("if", level < 0, 1 + level, level)
         quantile = self.func(name, level)

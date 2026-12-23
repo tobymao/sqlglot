@@ -61,8 +61,6 @@ class RedshiftParser(PostgresParser):
         TokenType.STRAIGHT_JOIN,
     }
 
-    AMBIGUOUS_ALIAS_TOKENS = (*PostgresParser.AMBIGUOUS_ALIAS_TOKENS, TokenType.FETCH)
-
     FUNCTIONS = {
         **{
             k: v for k, v in PostgresParser.FUNCTIONS.items() if k not in ("CARDINALITY", "GET_BIT")
@@ -147,22 +145,20 @@ class RedshiftParser(PostgresParser):
 
         return self.expression(exp.Pivot(this=table, unpivot=True)) if unpivot else table
 
-    def _parse_limit(
-        self,
-        this: exp.Expr | None = None,
-        top: bool = False,
-        skip_limit_token: bool = False,
-    ) -> exp.Expr | None:
-        if self._curr.token_type == TokenType.FETCH and self._next.token_type not in (
+    def _can_parse_limit_or_offset(self) -> bool:
+        if self._curr.token_type != TokenType.FETCH:
+            return super()._can_parse_limit_or_offset()
+
+        if self._next.token_type in self.PLACEHOLDER_PARSERS or self._next.token_type in (
             TokenType.FIRST,
             TokenType.NEXT,
             TokenType.NUMBER,
-            TokenType.ROW,
-            TokenType.ROWS,
         ):
-            return this
+            return True
 
-        return super()._parse_limit(this, top, skip_limit_token)
+        # FETCH (n) can be an alias with a column list; FETCH (n) ROWS ONLY is a clause.
+        fetch = self._try_parse(self._parse_limit, retreat=True)
+        return bool(fetch and fetch.args.get("limit_options"))
 
     def _parse_convert(self, strict: bool, safe: bool | None = None) -> exp.Expr | None:
         to = self._parse_types()

@@ -1948,7 +1948,7 @@ class Parser:
 
     PARTITION_KEYWORDS: t.ClassVar = {"PARTITION", "SUBPARTITION"}
 
-    AMBIGUOUS_ALIAS_TOKENS: t.ClassVar[tuple[TokenType, ...]] = (TokenType.LIMIT, TokenType.OFFSET)
+    AMBIGUOUS_ALIAS_TOKENS: t.ClassVar = (TokenType.LIMIT, TokenType.OFFSET)
 
     OPERATION_MODIFIERS: t.ClassVar[set[str]] = set()
 
@@ -6399,7 +6399,7 @@ class Parser:
 
             return limit_exp
 
-        if self._match(TokenType.FETCH):
+        if not top and self._match(TokenType.FETCH):
             direction = (
                 self._prev.text.upper()
                 if self._match_set((TokenType.FIRST, TokenType.NEXT))

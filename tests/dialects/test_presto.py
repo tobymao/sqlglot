@@ -1395,8 +1395,11 @@ class TestPresto(Validator):
         query = self.validate_identity(
             """SELECT JSON_EXTRACT_SCALAR(TRY(FILTER(CAST(JSON_EXTRACT('{"k1": [{"k2": "{\\"k3\\": 1}", "k4": "v"}]}', '$.k1') AS ARRAY(MAP(VARCHAR, VARCHAR))), x -> x['k4'] = 'v')[1]['k2']), '$.k3')"""
         )
+        with self.assertLogs(generator_logger, level="WARNING") as logs:
+            spark_sql = annotate_types(query, dialect=self.dialect).sql("spark")
+        self.assertIn("Unsupported TRY function", logs.output[0])
         self.assertEqual(
-            annotate_types(query, dialect=self.dialect).sql("spark"),
+            spark_sql,
             """SELECT GET_JSON_OBJECT(FILTER(FROM_JSON(GET_JSON_OBJECT('{"k1": [{"k2": "{\\\\"k3\\\\": 1}", "k4": "v"}]}', '$.k1'), 'ARRAY<MAP<STRING, STRING>>'), x -> x['k4'] = 'v')[0]['k2'], '$.k3')""",
         )
 

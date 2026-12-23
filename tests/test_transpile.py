@@ -4,6 +4,7 @@ from unittest import mock
 
 from sqlglot import Dialect, exp, parse_one, transpile
 from sqlglot.errors import ErrorLevel, ParseError, UnsupportedError
+from sqlglot.generator import logger as generator_logger
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.qualify import qualify
 from sqlglot.parser import logger as parser_logger
@@ -95,12 +96,21 @@ class TestTranspile(unittest.TestCase):
         self.assertIsNone(grouped.args["group"].expressions[0].type)
 
         # The schema only adds types, so unknown columns stay unqualified and untyped
-        for sql in ("SELECT 1, ARRAY(1)[0] FROM t", "SELECT STRUCT(a, b) FROM t"):
-            with self.subTest(sql=sql):
-                self.assertEqual(
-                    transpile(sql, read="spark", write="trino", schema={}),
-                    transpile(sql, read="spark", write="trino"),
-                )
+        sql = "SELECT 1, ARRAY(1)[0] FROM t"
+        self.assertEqual(
+            transpile(sql, read="spark", write="trino", schema={}),
+            transpile(sql, read="spark", write="trino"),
+        )
+
+        sql = "SELECT STRUCT(a, b) FROM t"
+        for options in ({}, {"schema": {}}):
+            with self.subTest(options=options):
+                with self.assertLogs(generator_logger, level="WARNING") as logs:
+                    self.assertEqual(
+                        transpile(sql, read="spark", write="trino", **options),
+                        ["SELECT ROW(a, b) FROM t"],
+                    )
+                self.assertIn("Cannot convert untyped key-value definitions", logs.output[0])
 
     def test_weird_chars(self):
         self.assertEqual(transpile("0Êß")[0], "0 AS Êß")

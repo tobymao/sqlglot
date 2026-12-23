@@ -271,11 +271,16 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
     if not decimals:
         return self.func("ROUND", this)
 
-    # ROUND(double precision, integer) is not permitted in Postgres
-    # so it's necessary to cast to decimal before rounding.
-    if self._with_inferred_type(this).is_type(exp.DType.DOUBLE):
-        decimal_type = exp.DType.DECIMAL.into_expr(expressions=expression.expressions)
-        this = exp.cast(this, decimal_type)
+    # Two-argument ROUND requires NUMERIC. Both aggregates generate PERCENTILE_CONT,
+    # which returns double precision even for decimal inputs in Postgres.
+    value = this
+    while isinstance(value, (exp.Paren, exp.Filter, exp.WithinGroup)):
+        value = value.this
+
+    if isinstance(value, (exp.Median, exp.PercentileCont)) or self._with_inferred_type(
+        this
+    ).is_type(*exp.DataType.FLOAT_TYPES):
+        this = exp.cast(this, exp.DType.DECIMAL)
 
     return self.func("ROUND", this, decimals)
 

@@ -14,6 +14,7 @@ class Trino(Presto):
     LOG_BASE_FIRST = True
     CONCAT_WS_COALESCE = True
     NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = True
+    MATCH_RECOGNIZE_REQUIRES_FULL_ALIAS_LIST = True
 
     def int_literal_type(self, expression: exp.Literal) -> exp.DataType | exp.DType:
         value = int(expression.to_py())

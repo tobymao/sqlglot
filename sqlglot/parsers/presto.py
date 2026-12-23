@@ -115,8 +115,11 @@ class PrestoParser(parser.Parser):
         TokenType.SEMI,
     }
 
+    EXTRACT_FUNCTIONS = dict.fromkeys(("DAY_OF_WEEK", "DOW"), exp.DayOfWeekIso.from_arg_list)
+
     FUNCTIONS = {
         **parser.Parser.FUNCTIONS,
+        **EXTRACT_FUNCTIONS,
         "ARBITRARY": exp.AnyValue.from_arg_list,
         "APPROX_DISTINCT": exp.ApproxDistinct.from_arg_list,
         "APPROX_PERCENTILE": _build_approx_percentile,
@@ -139,8 +142,6 @@ class PrestoParser(parser.Parser):
         "DATE_FORMAT": build_formatted_time(exp.TimeToStr),
         "DATE_PARSE": build_formatted_time(exp.StrToTime),
         "DATE_TRUNC": _build_date_trunc,
-        "DAY_OF_WEEK": exp.DayOfWeekIso.from_arg_list,
-        "DOW": exp.DayOfWeekIso.from_arg_list,
         "DOY": exp.DayOfYear.from_arg_list,
         "ELEMENT_AT": lambda args: exp.Bracket(
             this=seq_get(args, 0), expressions=[seq_get(args, 1)], source_offset=1, safe=True

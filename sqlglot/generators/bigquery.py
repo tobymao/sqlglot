@@ -1078,7 +1078,7 @@ class BigQueryGenerator(generator.Generator):
         return self.sql(exp.Extract(this=exp.var("DAYOFWEEK"), expression=expression.this))
 
     def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
-        unsupported = session_at_time_zone_sql(self, expression)
+        unsupported = session_at_time_zone_sql(self, expression, zoneless_as_utc=True)
         if unsupported is not None:
             return unsupported
 
@@ -1175,7 +1175,7 @@ class BigQueryGenerator(generator.Generator):
             and expression.to.this in ZONELESS_TYPES
             and not expression.args.get("format")
             and not safe_prefix
-            and is_wall_clock_at_time_zone(this)
+            and is_wall_clock_at_time_zone(this, zoneless_as_utc=True)
         ):
             return self._datetime_at_zone_sql(this)
 

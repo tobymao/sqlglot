@@ -496,7 +496,7 @@ class TestPresto(Validator):
         self.validate_all(
             "SELECT CAST('2012-10-31 00:00:00' AS TIMESTAMP) AT TIME ZONE 'America/Sao_Paulo'",
             write={
-                "bigquery": "SELECT AT_TIMEZONE(CAST('2012-10-31 00:00:00' AS DATETIME), 'America/Sao_Paulo')",
+                "bigquery": "SELECT TIMESTAMP(DATETIME(CAST(CAST('2012-10-31 00:00:00' AS DATETIME) AS TIMESTAMP), 'America/Sao_Paulo'))",
             },
         )
         self.validate_all(
@@ -529,13 +529,32 @@ class TestPresto(Validator):
             },
         )
 
-        # Presto's AT TIME ZONE keeps the instant, so a comparison or a zoneless operand stays as is
-        for sql in (
-            "SELECT AT_TIMEZONE(WITH_TIMEZONE(x, 'UTC'), 'America/Los_Angeles') = WITH_TIMEZONE(x, 'UTC')",
-            "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'UTC') AS TIMESTAMP)",
+        # BigQuery reads a zoneless operand as UTC
+        self.validate_all(
+            "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles') AS TIMESTAMP)",
+            write={
+                "bigquery": "SELECT DATETIME(CAST(CAST(x AS DATETIME) AS TIMESTAMP), 'America/Los_Angeles')",
+            },
+        )
+
+        # Presto's AT TIME ZONE keeps the instant, so a comparison stays as is, and outside BigQuery
+        # so does a zoneless operand
+        for sql, dialects in (
+            (
+                "SELECT AT_TIMEZONE(WITH_TIMEZONE(x, 'UTC'), 'America/Los_Angeles') = WITH_TIMEZONE(x, 'UTC')",
+                ("bigquery", "duckdb", "postgres"),
+            ),
+            (
+                "SELECT AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles') > CAST(y AS TIMESTAMP)",
+                ("bigquery",),
+            ),
+            (
+                "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'UTC') AS TIMESTAMP)",
+                ("duckdb", "postgres"),
+            ),
         ):
             with self.subTest(sql):
-                for dialect in ("bigquery", "duckdb", "postgres"):
+                for dialect in dialects:
                     with self.assertRaises(UnsupportedError):
                         self.parse_one(sql).sql(dialect, unsupported_level=ErrorLevel.RAISE)
 

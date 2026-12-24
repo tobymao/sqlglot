@@ -546,7 +546,7 @@ class ClickHouseParser(parser.Parser):
         **parser.Parser.QUERY_MODIFIER_PARSERS,
         TokenType.SETTINGS: lambda self: (
             "settings",
-            self._advance() or self._parse_csv(self._parse_assignment),
+            self._advance() or self._parse_csv(self._parse_setting),
         ),
         TokenType.FORMAT: lambda self: ("format", self._advance() or self._parse_id_var()),
     }
@@ -660,6 +660,23 @@ class ClickHouseParser(parser.Parser):
         return self.expression(
             exp.Anonymous(this="extract", expressions=[this, self._parse_bitwise()])
         )
+
+    def _parse_setting(self) -> exp.Expr | None:
+        name = self._parse_identifier() or self._parse_var(tokens=self.ID_VAR_TOKENS)
+        while self._match(TokenType.DOT):
+            part = self._parse_identifier() or self._parse_var(any_token=True)
+            name = self.expression(exp.Dot(this=name, expression=part))
+
+        if not self._match(TokenType.EQ):
+            return name
+
+        comments = self._prev_comments
+        value = (
+            self.expression(exp.var(self._prev.text))
+            if self._match(TokenType.DEFAULT)
+            else self._parse_assignment()
+        )
+        return self.expression(exp.PropertyEQ(this=name, expression=value), comments=comments)
 
     def _parse_assignment(self) -> exp.Expr | None:
         this = super()._parse_assignment()

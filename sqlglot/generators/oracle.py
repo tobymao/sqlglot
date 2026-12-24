@@ -30,6 +30,7 @@ class OracleGenerator(generator.Generator):
     SUPPORTS_MULTI_ARG_CHR = False
     LOCKING_READS_SUPPORTED = True
     SUPPORTS_MERGE_WHERE = True
+    UNSUPPORTED_DROP_SIGNATURES = ("FUNCTION", "PROCEDURE")
     CAST_TO_INT_ROUNDS = True
     JOIN_HINTS = False
     TABLE_HINTS = False

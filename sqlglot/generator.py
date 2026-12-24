@@ -693,6 +693,9 @@ class Generator:
     # - DuckDB:    DROP TABLE a.b;
     SUPPORTS_DROP_ALTER_ICEBERG_PROPERTY = True
 
+    # Routine kinds that can only be dropped by name, without an argument list.
+    UNSUPPORTED_DROP_SIGNATURES: t.ClassVar[tuple[str, ...]] = ()
+
     TYPE_MAPPING: t.ClassVar = {
         exp.DType.DATETIME2: "TIMESTAMP",
         exp.DType.NCHAR: "CHAR",
@@ -1952,10 +1955,19 @@ class Generator:
 
     def drop_sql(self, expression: exp.Drop) -> str:
         tables = self.expressions(expression, key="tables", flat=True)
-        expressions = self.expressions(expression, flat=True)
-        expressions = f" ({expressions})" if expressions else ""
         kind = expression.args["kind"]
         kind = self.dialect.INVERSE_CREATABLE_KIND_MAPPING.get(kind) or kind
+        expressions = ""
+        argument_types = expression.args.get("expressions")
+        if argument_types or expression.args.get("wrapped"):
+            unsupported = expression.kind in self.UNSUPPORTED_DROP_SIGNATURES
+            if unsupported:
+                self.unsupported(
+                    f"DROP {kind} arguments are not supported by {self.dialect.__class__.__name__}"
+                )
+            # Stripping argument types could drop a different routine by name.
+            if argument_types or not unsupported:
+                expressions = f" ({self.expressions(sqls=argument_types, flat=True)})"
         iceberg = (
             " ICEBERG"
             if expression.args.get("iceberg") and self.SUPPORTS_DROP_ALTER_ICEBERG_PROPERTY

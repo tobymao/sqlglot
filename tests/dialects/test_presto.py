@@ -619,6 +619,47 @@ class TestPresto(Validator):
             },
         )
 
+    def test_session_time_zone(self):
+        def bigquery(sql, session_time_zone):
+            expression = parse_one(sql, read=f"trino, session_time_zone={session_time_zone}")
+            self.assertEqual(expression.sql("trino"), sql)
+            return expression.sql("bigquery", unsupported_level=ErrorLevel.RAISE)
+
+        at_la = "AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles')"
+
+        for zone, trino, expected in (
+            ("UTC", "DATE_FORMAT({}, '%Y-%m')", "FORMAT_DATE('%Y-%m', {})"),
+            ("UTC", "CAST({} AS DATE)", "CAST({} AS DATE)"),
+            ("Etc/UTC", "CAST({} AS TIMESTAMP)", "CAST({} AS DATETIME)"),
+            ("+05:30", "DATE({})", "DATE({})"),
+        ):
+            with self.subTest(zone=zone, trino=trino):
+                datetime = (
+                    f"DATETIME(TIMESTAMP(CAST(x AS DATETIME), '{zone}'), 'America/Los_Angeles')"
+                )
+                self.assertEqual(bigquery(trino.format(at_la), zone), expected.format(datetime))
+
+        # The setting doesn't affect an operand with a zone
+        self.assertEqual(
+            bigquery(
+                "AT_TIMEZONE(CAST(x AS TIMESTAMP WITH TIME ZONE), 'America/Los_Angeles')",
+                "Europe/Berlin",
+            ),
+            "TIMESTAMP(DATETIME(CAST(x AS TIMESTAMP), 'America/Los_Angeles'))",
+        )
+
+        for zone, sql in (
+            ("UTC", at_la),
+            ("UTC", f"COUNT(DISTINCT {at_la})"),
+            ("UTC", f"DATE_TRUNC('HOUR', {at_la})"),
+            ("UTC", f"CAST({at_la} AS VARCHAR)"),
+            ("UTC", f"FORMAT_DATETIME({at_la}, 'Z')"),
+            ("UTC", "CAST(AT_TIMEZONE(x, 'America/Los_Angeles') AS DATE)"),
+            ("Europe/Berlin", f"CAST({at_la} AS DATE)"),
+        ):
+            with self.subTest(zone=zone, sql=sql), self.assertRaises(UnsupportedError):
+                bigquery(sql, zone)
+
     def test_date_trunc_preserves_input_type(self):
         # DATE_TRUNC returns the type of its input, but DuckDB's returns TIMESTAMP for a DATE:
         # https://github.com/duckdb/duckdb/pull/20120

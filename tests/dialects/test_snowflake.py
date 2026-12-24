@@ -6350,6 +6350,97 @@ MATCH_RECOGNIZE (
         ast = parse_one('SHOW IMPORTED KEYS IN "TEST"."PUBLIC"."foo"', read="snowflake")
         self.assertEqual(ast.find(exp.Table).sql(dialect="snowflake"), '"TEST"."PUBLIC"."foo"')
 
+    def test_show_exported_keys(self):
+        self.validate_identity("SHOW EXPORTED KEYS")
+        self.validate_identity("SHOW EXPORTED KEYS IN ACCOUNT")
+        self.validate_identity("SHOW EXPORTED KEYS IN DATABASE foo")
+        self.validate_identity("SHOW EXPORTED KEYS IN SCHEMA foo.bar")
+        self.validate_identity("SHOW EXPORTED KEYS IN TABLE foo")
+        self.validate_identity(
+            'SHOW TERSE EXPORTED KEYS IN "TEST"."PUBLIC"."foo"',
+            'SHOW EXPORTED KEYS IN TABLE "TEST"."PUBLIC"."foo"',
+        )
+
+    def test_show_roles(self):
+        self.validate_identity("SHOW ROLES")
+        self.validate_identity("SHOW TERSE ROLES")
+        self.validate_identity("SHOW ROLES IN CLASS SNOWFLAKE.CORE.BUDGET")
+        self.validate_identity("SHOW ROLES LIKE '%a%' STARTS WITH 'A' LIMIT 10 FROM 'AB'")
+
+        ast = self.parse_one("SHOW TERSE ROLES LIKE 'a'")
+        self.assertIsInstance(ast, exp.Show)
+        self.assertEqual(ast.this, "ROLES")
+        self.assertTrue(ast.args.get("terse"))
+
+    def test_show_parameters(self):
+        self.validate_identity("SHOW PARAMETERS")
+        self.validate_identity("SHOW PARAMETERS LIKE '%time%'")
+        self.validate_identity("SHOW PARAMETERS IN DATABASE")
+        self.validate_identity("SHOW PARAMETERS IN TABLE foo.bar.baz")
+
+        for scope_kind in ("SESSION", "ACCOUNT", "USER", "TASK", "PIPE", "WAREHOUSE", "SCHEMA"):
+            with self.subTest(f"SHOW PARAMETERS IN {scope_kind}"):
+                ast = self.validate_identity(f"SHOW PARAMETERS LIKE 'a' IN {scope_kind}")
+                self.assertEqual(ast.args.get("scope_kind"), scope_kind)
+                self.assertIsNone(ast.args.get("scope"))
+                self.validate_identity(
+                    f"SHOW PARAMETERS LIKE 'a' FOR {scope_kind}",
+                    f"SHOW PARAMETERS LIKE 'a' IN {scope_kind}",
+                )
+
+        for scope_kind in ("USER", "TASK", "PIPE", "WAREHOUSE", "DATABASE", "SCHEMA"):
+            with self.subTest(f"SHOW PARAMETERS IN {scope_kind} foo"):
+                ast = self.validate_identity(f"SHOW PARAMETERS IN {scope_kind} foo")
+                self.assertEqual(ast.args.get("scope_kind"), scope_kind)
+                self.assertEqual(ast.args["scope"].name, "foo")
+
+    def test_show_grants(self):
+        self.validate_identity("SHOW GRANTS")
+        self.validate_identity("SHOW GRANTS LIMIT 10")
+        self.validate_identity("SHOW GRANTS ON ACCOUNT")
+        self.validate_identity("SHOW GRANTS ON ACCOUNT LIMIT 10")
+        self.validate_identity("SHOW GRANTS ON TABLE foo.bar.baz LIMIT 10")
+        self.validate_identity("SHOW GRANTS ON FILE FORMAT foo")
+        self.validate_identity("SHOW GRANTS ON DATABASE ROLE foo.bar")
+        self.validate_identity("SHOW GRANTS TO ROLE analyst")
+        self.validate_identity("SHOW GRANTS TO ROLE analyst INCLUDE HIERARCHY LIMIT 10")
+        self.validate_identity("SHOW GRANTS TO DATABASE ROLE foo.bar INCLUDE HIERARCHY")
+        self.validate_identity("SHOW GRANTS TO APPLICATION ROLE foo.bar")
+        self.validate_identity("SHOW GRANTS TO SHARE foo")
+        self.validate_identity('SHOW GRANTS TO ROLE "LIMIT"')
+        self.validate_identity("SHOW GRANTS OF ROLE analyst")
+        self.validate_identity("SHOW FUTURE GRANTS IN SCHEMA foo.bar")
+        self.validate_identity("SHOW FUTURE GRANTS IN DATABASE foo LIMIT 10")
+        self.validate_identity("SHOW FUTURE GRANTS TO ROLE analyst INCLUDE HIERARCHY")
+
+        ast = self.parse_one('SHOW GRANTS TO USER "Ana"')
+        self.assertIsInstance(ast, exp.Show)
+        self.assertEqual(ast.args.get("relation"), "TO")
+        self.assertEqual(ast.args.get("scope_kind"), "USER")
+        self.assertEqual(ast.args["scope"].name, "Ana")
+
+        for sql in (
+            "SHOW GRANTS TO SERVICE ROLE svc!endpoint_role",
+            "SHOW GRANTS TO SHARE foo IN APPLICATION PACKAGE bar",
+            "SHOW GRANTS TO ROLE",
+        ):
+            with self.subTest(sql):
+                self.validate_identity(sql, check_command_warning=True)
+
+    def test_show_user_functions(self):
+        self.validate_identity("SHOW USER FUNCTIONS")
+        self.validate_identity("SHOW USER FUNCTIONS LIKE 'foo' IN DATABASE bar")
+        self.validate_identity(
+            "SHOW USER FUNCTIONS IN foo.bar", "SHOW USER FUNCTIONS IN SCHEMA foo.bar"
+        )
+
+    def test_show_materialized_views(self):
+        self.validate_identity("SHOW MATERIALIZED VIEWS")
+        self.validate_identity("SHOW MATERIALIZED VIEWS LIKE 'foo' IN ACCOUNT")
+        self.validate_identity(
+            "SHOW MATERIALIZED VIEWS IN foo.bar", "SHOW MATERIALIZED VIEWS IN SCHEMA foo.bar"
+        )
+
     def test_show_sequences(self):
         self.validate_identity("SHOW TERSE SEQUENCES")
         self.validate_identity("SHOW SEQUENCES")

@@ -110,7 +110,8 @@ def _is_negative_discrete_level(level: exp.Expr) -> bool:
         # simplify leaves integer literals in fractional divisions like -1 / 4.
         number = value.this.to_py() * value.expression.to_py()
     else:
-        return False
+        # An unresolved outer negation may still request descending order, e.g. -SQRT(0.25).
+        return negated
     return number > 0 if negated else number < 0
 
 

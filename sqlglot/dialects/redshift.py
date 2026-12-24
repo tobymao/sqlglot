@@ -73,6 +73,9 @@ class Redshift(Postgres):
             "USER": TokenType.CURRENT_USER,
             "VARBYTE": TokenType.VARBINARY,
         }
+        KEYWORDS.pop("PARTITIONED_BY")
+        KEYWORDS.pop("REGEXP")
+        KEYWORDS.pop("RLIKE")
         KEYWORDS.pop("VALUES")
 
         # Redshift allows # to appear as a table identifier prefix

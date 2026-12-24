@@ -25,7 +25,7 @@ from sqlglot.dialects.dialect import (
 )
 from sqlglot.generator import unsupported_args
 from sqlglot.helper import is_int
-from sqlglot.optimizer.simplify import simplify_parens
+from sqlglot.optimizer.simplify import simplify, simplify_parens
 from collections import defaultdict
 
 DATETIME_DELTA = t.Union[exp.DateAdd, exp.DateDiff, exp.DateSub, exp.TimestampSub, exp.TimestampAdd]
@@ -79,6 +79,177 @@ def _quantile_sql(self: ClickHouseGenerator, expression: exp.Quantile) -> str:
         func = self.func("quantile" if approx else "quantileExact", quantile)
 
     return func + args
+
+
+def _is_percentile_array(expression: exp.Expr) -> bool:
+    # These array expressions can have UNKNOWN type in ClickHouse.
+    return expression.is_type(*exp.DataType.ARRAY_TYPES) or isinstance(
+        expression, (exp.Array, exp.ArrayFilter, exp.ArrayIntersect, exp.Transform)
+    )
+
+
+def _is_negative_discrete_level(level: exp.Expr) -> bool:
+    if not isinstance(level, (exp.Binary, exp.Cast, exp.Neg)):
+        return False
+
+    # Fold a copy for sign detection only; preserve the original level for generation.
+    folded = simplify(level.copy())
+    negated = isinstance(folded, exp.Neg)
+    value = folded.this if negated else folded
+    if isinstance(value, exp.Cast) and value.to.is_type(*exp.DataType.FLOAT_TYPES):
+        value = value.this
+
+    if value.is_number:
+        number = value.to_py()
+    elif (
+        isinstance(value, exp.Div)
+        and not value.args.get("typed")
+        and value.this.is_int
+        and value.expression.is_int
+    ):
+        # simplify leaves integer literals in fractional divisions like -1 / 4.
+        number = value.this.to_py() * value.expression.to_py()
+    else:
+        # An unresolved outer negation may still request descending order, e.g. -SQRT(0.25).
+        return negated
+    return number > 0 if negated else number < 0
+
+
+def _percentile_sql(
+    self: ClickHouseGenerator,
+    expression: exp.WithinGroup | exp.PercentileCont | exp.PercentileDisc | exp.Median,
+) -> str:
+    if isinstance(expression, exp.WithinGroup):
+        func = expression.this
+        if not isinstance(func, exp.PERCENTILES):
+            return self.withingroup_sql(expression)
+
+        order = expression.expression
+        value, level = order.expressions[0].this, func.this
+    else:
+        func = expression
+        value = func.this
+        level = exp.Literal.number(0.5) if isinstance(func, exp.Median) else func.expression
+        if not level:
+            return self.function_fallback_sql(func)
+
+        order = level if isinstance(level, exp.Order) else None
+        if order:
+            level = order.this
+            # DuckDB ignores argument ordering for windowed quantiles.
+            parent = func.parent
+            if isinstance(parent, exp.Filter):
+                parent = parent.parent
+            if isinstance(parent, exp.Window):
+                order = None
+
+    level = level.unnest()
+    numeric_level = level.is_number
+    if not numeric_level and not isinstance(level, exp.Array):
+        self._with_inferred_type(level)
+
+    discrete = isinstance(func, exp.PercentileDisc)
+    desc = order and order.expressions[0].args.get("desc")
+    # DuckDB also encodes descending order with a negative quantile.
+    if numeric_level and isinstance(level, exp.Neg) and level.to_py() < 0:
+        level, desc = level.this, True
+
+    arg = value.this if isinstance(value, exp.Order) else value
+    distinct = isinstance(arg, exp.Distinct)
+    value = arg.expressions[0] if distinct else arg
+    operand = value.unnest()
+    if not isinstance(operand, (exp.Column, exp.Literal)):
+        self._with_inferred_type(operand)
+
+    # Overloaded list concatenations (||, CONCAT) can be inferred as text.
+    if not numeric_level and (
+        _is_percentile_array(level) or level.is_type(*exp.DataType.TEXT_TYPES)
+    ):
+        self.unsupported("ClickHouse percentiles require scalar numeric levels")
+    elif not numeric_level and any(
+        cast.to.is_type(exp.DType.DECIMAL, *exp.DataType.INTEGER_TYPES)
+        and not cast.this.is_int
+        and not cast.this.is_type(*exp.DataType.INTEGER_TYPES)
+        for cast in level.find_all(exp.Cast)
+    ):
+        self.unsupported("ClickHouse may truncate percentile levels during numeric casts")
+    elif _is_percentile_array(operand):
+        self.unsupported("ClickHouse quantiles do not support array inputs")
+    elif operand.is_string or operand.is_type(*exp.DataType.TEXT_TYPES):
+        self.unsupported("ClickHouse quantiles do not support strings")
+    elif operand.is_type(
+        exp.DType.DATE32,
+        exp.DType.TIME,
+        exp.DType.TIMETZ,
+        exp.DType.TIMESTAMPLTZ,
+        exp.DType.TIMESTAMP_MS,
+        exp.DType.TIMESTAMP_NS,
+        exp.DType.TIMESTAMP_S,
+    ):
+        self.unsupported("ClickHouse quantiles do not support this temporal type")
+    elif not discrete and operand.is_type(*exp.DataType.TEMPORAL_TYPES):
+        # Native median is approximate but preserves dates and timestamps.
+        if isinstance(func, exp.Median):
+            return self.func("medianOrNull", arg)
+        self.unsupported("ClickHouse continuous percentiles do not preserve temporal types")
+    elif isinstance(expression.parent, exp.RespectNulls):
+        self.unsupported("ClickHouse percentiles do not support RESPECT NULLS")
+    elif discrete and (
+        desc or (not order and not numeric_level and _is_negative_discrete_level(level))
+    ):
+        # Complementing the level selects the wrong rank when level * count is integral.
+        self.unsupported("ClickHouse does not support descending discrete percentiles")
+    else:
+        # OrNull preserves NULL on empty input instead of returning NaN or zero.
+        name = "quantileExactWeightedOrNull" if discrete else "quantileExactInclusiveOrNull"
+        if distinct:
+            name += "Distinct"
+
+        condition = None if numeric_level else self.func("isNotNull", level)
+        if desc:
+            level = 1 - level
+        elif not discrete and not order and not numeric_level:
+            # DuckDB's unordered quantile level can be a negative constant expression.
+            level = self.func("if", level < 0, 1 + level, level)
+        if condition:
+            # ClickHouse rejects NULL parameters. Skip all rows so OrNull returns NULL.
+            level = self.func("ifNull", level, "0")
+            if isinstance(expression.parent, exp.Filter):
+                # FILTER already adds If, and ClickHouse rejects nested If combinators.
+                value = self.func("if", condition, value, "NULL")
+                condition = None
+            else:
+                name += "If"
+
+        quantile = self.func(name, level)
+        if discrete:
+            return self.func(quantile, value, "1", condition)
+
+        # Inclusive rejects Decimal and wide integers, including those behind untyped columns.
+        if not operand.is_number and not operand.is_type(
+            exp.DType.TINYINT,
+            exp.DType.SMALLINT,
+            exp.DType.INT,
+            exp.DType.BIGINT,
+            exp.DType.UTINYINT,
+            exp.DType.USMALLINT,
+            exp.DType.UINT,
+            exp.DType.UBIGINT,
+            *exp.DataType.FLOAT_TYPES,
+        ):
+            if not distinct:
+                return self.func(quantile, self.func("toFloat64", value), condition)
+
+            # Casting before DISTINCT can merge different values, so leave unknown inputs native.
+            if operand.type and not operand.is_type(exp.DType.UNKNOWN):
+                self.unsupported(
+                    "ClickHouse cannot safely convert DISTINCT percentile inputs to Float64"
+                )
+        return self.func(quantile, value, condition)
+
+    if isinstance(expression, exp.WithinGroup):
+        return self.withingroup_sql(expression)
+    return self.function_fallback_sql(expression)
 
 
 def _datetime_delta_sql(name: str) -> t.Callable[[generator.Generator, DATETIME_DELTA], str]:
@@ -356,11 +527,14 @@ class ClickHouseGenerator(generator.Generator):
         exp.LogicalAnd: lambda self, e: self.func("minOrNull", e.this.neq(0)),
         exp.LogicalOr: lambda self, e: self.func("maxOrNull", e.this.neq(0)),
         exp.Map: _map_sql,
-        exp.Median: rename_func("median"),
+        exp.Median: _percentile_sql,
         exp.Nullif: rename_func("nullIf"),
         exp.PartitionedByProperty: lambda self, e: f"PARTITION BY {self.sql(e, 'this')}",
+        exp.PercentileCont: _percentile_sql,
+        exp.PercentileDisc: _percentile_sql,
         exp.Pivot: no_pivot_sql,
         exp.Quantile: _quantile_sql,
+        exp.WithinGroup: _percentile_sql,
         exp.RegexpLike: lambda self, e: self.func("match", e.this, e.expression),
         exp.Rand: rename_func("randCanonical"),
         exp.StartsWith: rename_func("startsWith"),

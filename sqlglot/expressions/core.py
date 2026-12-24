@@ -2330,7 +2330,8 @@ class AtIndex(Expression):
 
 
 class AtTimeZone(Expression):
-    # session_zone: a zoneless operand is read in the session time zone (e.g. Presto, Trino)
+    # session_zone: a zoneless operand is read in the session time zone (e.g. Presto, Trino),
+    # either True when that zone is unknown or the zone's name
     arg_types = {"this": True, "zone": True, "session_zone": False}
 
 

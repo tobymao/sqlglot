@@ -1078,7 +1078,7 @@ class BigQueryGenerator(generator.Generator):
         return self.sql(exp.Extract(this=exp.var("DAYOFWEEK"), expression=expression.this))
 
     def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
-        unsupported = session_at_time_zone_sql(self, expression, zoneless_as_utc=True)
+        unsupported = session_at_time_zone_sql(self, expression, reads_session_zone=True)
         if unsupported is not None:
             return unsupported
 
@@ -1093,10 +1093,18 @@ class BigQueryGenerator(generator.Generator):
 
     def _datetime_at_zone_sql(self, expression: exp.AtTimeZone) -> str:
         this = expression.this
-        if expression.args.get("session_zone") and not isinstance(this, exp.Timestamp):
+        session_zone = expression.args.get("session_zone")
+        if session_zone and not isinstance(this, exp.Timestamp):
             # DATETIME(<ts>, <zone>) only accepts a TIMESTAMP and BigQuery reads a DATETIME
-            # cast to TIMESTAMP as UTC, so this assumes the source session time zone is UTC
-            this = exp.cast(this, exp.DType.TIMESTAMPTZ)
+            # cast to TIMESTAMP as UTC, so a zoneless operand needs the session zone unless it's UTC
+            if (
+                isinstance(session_zone, str)
+                and session_zone.upper() != "UTC"
+                and this.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME, exp.DType.TIMESTAMPNTZ)
+            ):
+                this = exp.Timestamp(this=this, zone=exp.Literal.string(session_zone))
+            else:
+                this = exp.cast(this, exp.DType.TIMESTAMPTZ)
 
         return self.func("DATETIME", this, expression.args.get("zone"))
 
@@ -1175,7 +1183,7 @@ class BigQueryGenerator(generator.Generator):
             and expression.to.this in ZONELESS_TYPES
             and not expression.args.get("format")
             and not safe_prefix
-            and is_wall_clock_at_time_zone(this, zoneless_as_utc=True)
+            and is_wall_clock_at_time_zone(this, reads_session_zone=True)
         ):
             return self._datetime_at_zone_sql(this)
 

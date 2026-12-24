@@ -87,6 +87,8 @@ class Presto(Dialect):
     SUPPORTED_SETTINGS = {
         *Dialect.SUPPORTED_SETTINGS,
         "variant_extract_is_json_extract",
+        # The session time zone, which AT TIME ZONE reads a zoneless operand in
+        "session_time_zone",
     }
 
     class Tokenizer(tokens.Tokenizer):

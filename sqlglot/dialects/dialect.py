@@ -2111,14 +2111,17 @@ def no_timestamp_sql(self: Generator, expression: exp.Timestamp) -> str:
     return self.func("TIMESTAMP", expression.this, zone)
 
 
-def is_wall_clock_at_time_zone(expression: exp.AtTimeZone, zoneless_as_utc: bool = False) -> bool:
+def is_wall_clock_at_time_zone(
+    expression: exp.AtTimeZone, reads_session_zone: bool = False
+) -> bool:
     """
     Presto's AT TIME ZONE keeps the instant and only changes the zone, while other engines return
     the zone's wall clock. The two agree when the result is used as a wall clock (truncated,
-    formatted or cast), but not when it is compared, and Presto reads a zoneless operand in the
-    session time zone, which is unknown here unless `zoneless_as_utc` assumes it is UTC.
+    formatted or cast), but not when it is compared. Presto reads a zoneless operand in the session
+    time zone, which only a generator that `reads_session_zone` can use, and only when it is known.
     """
-    if not expression.args.get("session_zone"):
+    session_zone = expression.args.get("session_zone")
+    if not session_zone:
         return True
 
     parent = expression.parent
@@ -2128,7 +2131,7 @@ def is_wall_clock_at_time_zone(expression: exp.AtTimeZone, zoneless_as_utc: bool
     return not (
         isinstance(parent, exp.Predicate)
         or (
-            not zoneless_as_utc
+            not (reads_session_zone and isinstance(session_zone, str))
             and expression.this.is_type(
                 exp.DType.TIMESTAMP, exp.DType.DATETIME, exp.DType.TIMESTAMPNTZ
             )
@@ -2137,10 +2140,10 @@ def is_wall_clock_at_time_zone(expression: exp.AtTimeZone, zoneless_as_utc: bool
 
 
 def session_at_time_zone_sql(
-    self: Generator, expression: exp.AtTimeZone, zoneless_as_utc: bool = False
+    self: Generator, expression: exp.AtTimeZone, reads_session_zone: bool = False
 ) -> str | None:
     """Leaves a Presto AT TIME ZONE that has no wall-clock equivalent as AT_TIMEZONE."""
-    if is_wall_clock_at_time_zone(expression, zoneless_as_utc):
+    if is_wall_clock_at_time_zone(expression, reads_session_zone):
         return None
 
     self.unsupported("AT TIME ZONE on a zoneless value or in a comparison is not supported")

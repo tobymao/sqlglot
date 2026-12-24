@@ -496,7 +496,7 @@ class TestPresto(Validator):
         self.validate_all(
             "SELECT CAST('2012-10-31 00:00:00' AS TIMESTAMP) AT TIME ZONE 'America/Sao_Paulo'",
             write={
-                "bigquery": "SELECT TIMESTAMP(DATETIME(CAST(CAST('2012-10-31 00:00:00' AS DATETIME) AS TIMESTAMP), 'America/Sao_Paulo'))",
+                "bigquery": "SELECT AT_TIMEZONE(CAST('2012-10-31 00:00:00' AS DATETIME), 'America/Sao_Paulo')",
             },
         )
         self.validate_all(
@@ -529,34 +529,40 @@ class TestPresto(Validator):
             },
         )
 
-        # BigQuery reads a zoneless operand as UTC
-        self.validate_all(
-            "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles') AS TIMESTAMP)",
-            write={
-                "bigquery": "SELECT DATETIME(CAST(CAST(x AS DATETIME) AS TIMESTAMP), 'America/Los_Angeles')",
-            },
-        )
-
-        # Presto's AT TIME ZONE keeps the instant, so a comparison stays as is, and outside BigQuery
-        # so does a zoneless operand
-        for sql, dialects in (
-            (
-                "SELECT AT_TIMEZONE(WITH_TIMEZONE(x, 'UTC'), 'America/Los_Angeles') = WITH_TIMEZONE(x, 'UTC')",
-                ("bigquery", "duckdb", "postgres"),
-            ),
-            (
-                "SELECT AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles') > CAST(y AS TIMESTAMP)",
-                ("bigquery",),
-            ),
-            (
-                "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'UTC') AS TIMESTAMP)",
-                ("duckdb", "postgres"),
-            ),
+        # Presto's AT TIME ZONE keeps the instant, so a comparison or a zoneless operand stays as is
+        for sql in (
+            "SELECT AT_TIMEZONE(WITH_TIMEZONE(x, 'UTC'), 'America/Los_Angeles') = WITH_TIMEZONE(x, 'UTC')",
+            "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'UTC') AS TIMESTAMP)",
         ):
             with self.subTest(sql):
-                for dialect in dialects:
+                for dialect in ("bigquery", "duckdb", "postgres"):
                     with self.assertRaises(UnsupportedError):
                         self.parse_one(sql).sql(dialect, unsupported_level=ErrorLevel.RAISE)
+
+        # With the session time zone given, BigQuery reads a zoneless operand in it
+        sql = "SELECT CAST(AT_TIMEZONE(CAST(x AS TIMESTAMP), 'America/Los_Angeles') AS TIMESTAMP)"
+        for session_time_zone, bigquery in (
+            (
+                "UTC",
+                "SELECT DATETIME(CAST(CAST(x AS DATETIME) AS TIMESTAMP), 'America/Los_Angeles')",
+            ),
+            (
+                "America/New_York",
+                "SELECT DATETIME(TIMESTAMP(CAST(x AS DATETIME), 'America/New_York'), 'America/Los_Angeles')",
+            ),
+        ):
+            with self.subTest(session_time_zone):
+                read = f"presto, session_time_zone={session_time_zone}"
+                expression = parse_one(sql, read=read)
+                self.assertEqual(expression.sql("bigquery"), bigquery)
+                self.assertEqual(expression.sql("presto"), sql)
+
+        expression = parse_one(
+            "SELECT CAST(x AS TIMESTAMP) AT TIME ZONE 'America/Los_Angeles' > CAST(y AS TIMESTAMP)",
+            read="trino, session_time_zone=UTC",
+        )
+        with self.assertRaises(UnsupportedError):
+            expression.sql("bigquery", unsupported_level=ErrorLevel.RAISE)
 
         with self.assertRaises(UnsupportedError):
             self.parse_one("SELECT WITH_TIMEZONE(ts, zone)").sql(

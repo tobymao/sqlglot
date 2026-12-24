@@ -880,13 +880,20 @@ class SnowflakeParser(parser.Parser):
         "INDEXES": _show_parser("INDEXES"),
         "PRIMARY KEYS": _show_parser("PRIMARY KEYS"),
         "IMPORTED KEYS": _show_parser("IMPORTED KEYS"),
+        "EXPORTED KEYS": _show_parser("EXPORTED KEYS"),
         "UNIQUE KEYS": _show_parser("UNIQUE KEYS"),
         "SEQUENCES": _show_parser("SEQUENCES"),
         "STAGES": _show_parser("STAGES"),
         "COLUMNS": _show_parser("COLUMNS"),
         "USERS": _show_parser("USERS"),
+        "ROLES": _show_parser("ROLES"),
+        "PARAMETERS": _show_parser("PARAMETERS"),
+        "GRANTS": lambda self: self._parse_show_grants("GRANTS"),
+        "FUTURE GRANTS": lambda self: self._parse_show_grants("FUTURE GRANTS"),
         "FILE FORMATS": _show_parser("FILE FORMATS"),
         "FUNCTIONS": _show_parser("FUNCTIONS"),
+        "USER FUNCTIONS": _show_parser("USER FUNCTIONS"),
+        "MATERIALIZED VIEWS": _show_parser("MATERIALIZED VIEWS"),
         "PROCEDURES": _show_parser("PROCEDURES"),
         "WAREHOUSES": _show_parser("WAREHOUSES"),
         "ICEBERG TABLES": _show_parser("TABLES", iceberg=True),
@@ -900,9 +907,11 @@ class SnowflakeParser(parser.Parser):
         "TERSE INDEXES": _show_parser("INDEXES", terse=True),
         "TERSE SEQUENCES": _show_parser("SEQUENCES", terse=True),
         "TERSE USERS": _show_parser("USERS", terse=True),
+        "TERSE ROLES": _show_parser("ROLES", terse=True),
         # TERSE has no semantic effect for KEYS, so we do not set the terse AST arg
         "TERSE PRIMARY KEYS": _show_parser("PRIMARY KEYS"),
         "TERSE IMPORTED KEYS": _show_parser("IMPORTED KEYS"),
+        "TERSE EXPORTED KEYS": _show_parser("EXPORTED KEYS"),
         "TERSE UNIQUE KEYS": _show_parser("UNIQUE KEYS"),
     }
 
@@ -930,12 +939,17 @@ class SnowflakeParser(parser.Parser):
         "OBJECTS",
         "TABLES",
         "VIEWS",
+        "MATERIALIZED VIEWS",
         "SEMANTIC VIEWS",
+        "USER FUNCTIONS",
         "INDEXES",
         "SEQUENCES",
         "UNIQUE KEYS",
         "IMPORTED KEYS",
     }
+
+    # Keywords that can come right after the name in SHOW GRANTS { ON | TO | OF } <kind> <name>
+    SHOW_GRANTS_NAME_FOLLOWERS: t.ClassVar = {"IN", "INCLUDE", "LIMIT"}
 
     SEMANTIC_KINDS: t.ClassVar = {
         "SEMANTIC VIEWS",
@@ -1314,9 +1328,16 @@ class SnowflakeParser(parser.Parser):
 
         like = self._parse_string() if self._match(TokenType.LIKE) else None
 
-        if self._match(TokenType.IN):
+        is_parameters = this == "PARAMETERS"
+
+        if self._match(TokenType.IN) or (is_parameters and self._match(TokenType.FOR)):
             if self._match_text_seq("ACCOUNT"):
                 scope_kind = "ACCOUNT"
+            elif is_parameters and self._match_text_seq("SESSION"):
+                scope_kind = "SESSION"
+            elif is_parameters and self._match_texts(("USER", "TASK", "PIPE")):
+                scope_kind = self._prev.text.upper()
+                scope = self._parse_table_parts() if self._curr else None
             elif self._match_text_seq("CLASS"):
                 scope_kind = "CLASS"
                 scope = self._parse_table_parts()
@@ -1359,6 +1380,47 @@ class SnowflakeParser(parser.Parser):
                 from_=self._parse_string() if self._match(TokenType.FROM) else None,
                 privileges=self._match_text_seq("WITH", "PRIVILEGES")
                 and self._parse_csv(lambda: self._parse_var(any_token=True, upper=True)),
+            )
+        )
+
+    # https://docs.snowflake.com/en/sql-reference/sql/show-grants
+    def _parse_show_grants(self, this: str) -> exp.Show:
+        relation = None
+        scope = None
+        scope_kind = None
+
+        if self._match_texts(("ON", "TO", "OF", "IN")):
+            relation = self._prev.text.upper()
+
+            if relation == "ON" and self._match_text_seq("ACCOUNT"):
+                scope_kind = "ACCOUNT"
+            else:
+                # The kind can span many words, e.g. DATABASE ROLE, so the name is the last word
+                kind = []
+                while self._next and (
+                    self._next.token_type == TokenType.IDENTIFIER
+                    or (
+                        self._next.text.isidentifier()
+                        and self._next.text.upper() not in self.SHOW_GRANTS_NAME_FOLLOWERS
+                    )
+                ):
+                    kind.append(self._curr.text.upper())
+                    self._advance()
+
+                if not kind:
+                    self.raise_error("Expected an object type and a name")
+
+                scope_kind = " ".join(kind)
+                scope = self._parse_table_parts()
+
+        return self.expression(
+            exp.Show(
+                this=this,
+                relation=relation,
+                scope=scope,
+                scope_kind=scope_kind,
+                include_hierarchy=self._match_text_seq("INCLUDE", "HIERARCHY"),
+                limit=self._parse_limit(),
             )
         )
 

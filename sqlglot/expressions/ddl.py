@@ -229,6 +229,8 @@ class Show(Expression):
         "into_outfile": False,
         "json": False,
         "iceberg": False,
+        "relation": False,
+        "include_hierarchy": False,
     }
 
 

@@ -458,6 +458,10 @@ class Dialect(metaclass=_Dialect):
     """Whether identifiers are only normalized with respect to ASCII characters, e.g. `Ä` and
     `ä` are different identifiers in DuckDB, but the same identifier in Spark."""
 
+    PRESERVES_OUTPUT_ALIAS_CASE = False
+    """Whether a result column is named exactly as its alias is written, e.g. `SELECT 1 AS Foo`
+    returns `Foo` in DuckDB, even though the query can also refer to it as `foo`."""
+
     IDENTIFIERS_CAN_START_WITH_DIGIT = False
     """Whether an unquoted identifier can start with a digit."""
 
@@ -1328,6 +1332,17 @@ class Dialect(metaclass=_Dialect):
         expression.set("this", normalized)
 
         return expression
+
+    def output_name(self, alias: exp.Identifier) -> str:
+        """
+        Returns the name this dialect gives to a result column aliased as `alias`.
+
+        This can differ from the normalized identifier, which is how the query refers to the
+        column. For example, `SELECT 1 AS Foo` returns `Foo` in DuckDB and `FOO` in Snowflake.
+        """
+        if self.PRESERVES_OUTPUT_ALIAS_CASE:
+            return alias.name
+        return self.normalize_identifier(alias.copy()).name
 
     def case_sensitive(self, text: str) -> bool:
         """Checks if text contains any case sensitive characters, based on the dialect's rules."""

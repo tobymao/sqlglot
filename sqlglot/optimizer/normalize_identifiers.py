@@ -44,7 +44,8 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
     Known limitation:
         Engines that preserve case expose it as data, i.e., as output column names, so normalizing
         can change what a statement produces. E.g., `CREATE TABLE t AS SELECT 1 AS Foo` materializes
-        a `foo` column in DuckDB after this transformation, instead of `Foo`.
+        a `foo` column in DuckDB after this transformation, instead of `Foo`. For a query's own
+        aliases, `store_original_column_identifiers` records the name to expect.
 
     Example:
         >>> import sqlglot
@@ -59,6 +60,8 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
         dialect: The dialect to use in order to decide how to normalize identifiers.
         store_original_column_identifiers: Whether to store the original column identifiers in
             the meta data of the expression in case we want to undo the normalization at a later point.
+            If the expression is a query, this also stores the name the dialect gives to each aliased
+            result column, as `output_name` in the alias identifier's meta data.
 
     Returns:
         The transformed expression.
@@ -67,6 +70,13 @@ def normalize_identifiers(expression, dialect=None, store_original_column_identi
 
     if isinstance(expression, str):
         expression = exp.parse_identifier(expression, dialect=dialect)
+
+    if store_original_column_identifiers and isinstance(expression, exp.Query):
+        for selection in expression.selects:
+            alias = selection.args.get("alias")
+            if isinstance(alias, exp.Identifier):
+                # The first name is kept, because later ones may already be normalized
+                alias.meta.setdefault("output_name", dialect.output_name(alias))
 
     for node in expression.walk(prune=lambda n: bool(n.meta_get("case_sensitive"))):
         if node.meta_get("case_sensitive"):

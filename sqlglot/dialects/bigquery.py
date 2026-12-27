@@ -53,6 +53,7 @@ class BigQuery(Dialect):
 
     # https://cloud.google.com/bigquery/docs/reference/standard-sql/lexical#case_sensitivity
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE_EXCEPT_TABLES
+    PRESERVES_OUTPUT_ALIAS_CASE = True
     ASCII_ONLY_NORMALIZATION = True
 
     # bigquery udfs are case sensitive

@@ -81,6 +81,7 @@ class Presto(Dialect):
     # https://github.com/trinodb/trino/issues/12289
     # https://github.com/prestodb/presto/issues/2863
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
+    PRESERVES_OUTPUT_ALIAS_CASE = True
 
     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
 

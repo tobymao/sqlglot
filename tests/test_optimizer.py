@@ -2197,6 +2197,44 @@ class TestOptimizer(unittest.TestCase):
 
         self.assertEqual(optimizer.normalize_identifiers.normalize_identifiers("a%").sql(), '"a%"')
 
+    def test_output_names(self):
+        def output_names(sql, dialect):
+            expression = optimizer.qualify.qualify(parse_one(sql, read=dialect), dialect=dialect)
+            # Qualifying again must not lose the original names
+            expression = optimizer.qualify.qualify(expression, dialect=dialect)
+            return [s.args["alias"].meta_get("output_name") for s in expression.selects]
+
+        sql = exp.select("1 AS Foo", '2 AS "Bar"')
+
+        for dialect, expected in {
+            "bigquery": ["Foo", "Bar"],
+            "duckdb": ["Foo", "Bar"],
+            "postgres": ["foo", "Bar"],
+            "redshift": ["foo", "bar"],
+            "snowflake": ["FOO", "Bar"],
+            "sqlite": ["Foo", "Bar"],
+            "trino": ["Foo", "Bar"],
+        }.items():
+            with self.subTest(dialect):
+                self.assertEqual(output_names(sql.sql(dialect), dialect), expected)
+
+        # References still resolve through the normalized alias
+        expression = optimizer.qualify.qualify(
+            parse_one("SELECT x AS Foo FROM t ORDER BY FOO", read="duckdb"),
+            dialect="duckdb",
+            schema={"t": {"x": "INT"}},
+        )
+        self.assertEqual(
+            expression.sql("duckdb"),
+            'SELECT "t"."x" AS "foo" FROM "t" AS "t" ORDER BY "foo"',
+        )
+        self.assertEqual(expression.selects[0].args["alias"].meta["output_name"], "Foo")
+
+        # A set operation's columns are named by its first query
+        self.assertEqual(
+            output_names("SELECT 1 AS Foo UNION ALL SELECT 2 AS Bar", "duckdb"), ["Foo"]
+        )
+
     def test_quote_identifiers(self):
         self.check_file(
             "quote_identifiers",

@@ -16,6 +16,7 @@ from sqlglot.typing.sqlite import EXPRESSION_METADATA
 class SQLite(Dialect):
     # https://sqlite.org/forum/forumpost/5e575586ac5c711b?raw
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
+    PRESERVES_OUTPUT_ALIAS_CASE = True
     ASCII_ONLY_NORMALIZATION = True
     TYPED_DIVISION = True
     SAFE_DIVISION = True

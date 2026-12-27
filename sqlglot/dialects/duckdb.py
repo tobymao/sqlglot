@@ -68,6 +68,7 @@ class DuckDB(Dialect):
 
     # https://duckdb.org/docs/sql/introduction.html#creating-a-new-table
     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
+    PRESERVES_OUTPUT_ALIAS_CASE = True
     ASCII_ONLY_NORMALIZATION = True
 
     DATE_PART_MAPPING = {

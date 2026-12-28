@@ -6434,6 +6434,12 @@ MATCH_RECOGNIZE (
             "SHOW USER FUNCTIONS IN foo.bar", "SHOW USER FUNCTIONS IN SCHEMA foo.bar"
         )
 
+    def test_show_agents(self):
+        self.validate_identity("SHOW AGENTS")
+        self.validate_identity("SHOW AGENTS LIKE 'foo' IN ACCOUNT")
+        self.validate_identity("SHOW AGENTS IN DATABASE foo STARTS WITH 'bar' LIMIT 10")
+        self.validate_identity("SHOW AGENTS IN foo.bar", "SHOW AGENTS IN SCHEMA foo.bar")
+
     def test_show_materialized_views(self):
         self.validate_identity("SHOW MATERIALIZED VIEWS")
         self.validate_identity("SHOW MATERIALIZED VIEWS LIKE 'foo' IN ACCOUNT")

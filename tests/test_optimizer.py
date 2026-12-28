@@ -3398,6 +3398,118 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
         )
         self.assertIsNone(merged.args.get("with_"))
 
+    def test_merge_repeated_ctes(self):
+        merge = optimizer.merge_subqueries.merge_subqueries
+        with duckdb.connect() as connection:
+            connection.execute(
+                "CREATE TABLE x (a INT, b INT); INSERT INTO x VALUES (1, 1), (2, 1), (3, 2)"
+            )
+            for title, sql, expected in (
+                (
+                    "Set operation",
+                    "WITH q AS (SELECT a, b FROM x WHERE a > 1) "
+                    "SELECT b, SUM(a) AS s FROM q GROUP BY b UNION ALL SELECT NULL, SUM(a) FROM q",
+                    "SELECT x.b AS b, SUM(x.a) AS s FROM x AS x WHERE x.a > 1 GROUP BY x.b "
+                    "UNION ALL SELECT NULL AS _col_0, SUM(x.a) AS _col_1 FROM x AS x WHERE x.a > 1",
+                ),
+                (
+                    "Self join",
+                    "WITH q AS (SELECT a, b FROM x) "
+                    "SELECT l.a, r.a AS c FROM q AS l JOIN q AS r ON l.b = r.b",
+                    "SELECT x.a AS a, x_2.a AS c FROM x AS x JOIN x AS x_2 ON x.b = x_2.b",
+                ),
+                (
+                    "CTE that selects from a repeated CTE",
+                    "WITH q AS (SELECT a, b FROM x), r AS (SELECT a + 1 AS a FROM q WHERE b = 1) "
+                    "SELECT a FROM r UNION ALL SELECT a FROM r UNION ALL SELECT a FROM q",
+                    "SELECT x.a + 1 AS a FROM x AS x WHERE x.b = 1 UNION ALL "
+                    "SELECT x.a + 1 AS a FROM x AS x WHERE x.b = 1 UNION ALL "
+                    "SELECT x.a AS a FROM x AS x",
+                ),
+                (
+                    "Only some of the queries can merge it",
+                    "WITH q AS (SELECT ROW_NUMBER() OVER (ORDER BY a) AS n FROM x) "
+                    "SELECT n FROM q UNION ALL SELECT n FROM q WHERE n > 1",
+                    "WITH q AS (SELECT ROW_NUMBER() OVER (ORDER BY x.a) AS n FROM x AS x) "
+                    "SELECT ROW_NUMBER() OVER (ORDER BY x.a) AS n FROM x AS x "
+                    "UNION ALL SELECT q.n AS n FROM q AS q WHERE q.n > 1",
+                ),
+            ):
+                with self.subTest(title):
+                    expression = qualify(
+                        parse_one(sql),
+                        schema={"x": {"a": "INT", "b": "INT"}},
+                        quote_identifiers=False,
+                    )
+                    merged = merge(expression.copy(), merge_repeated_ctes=True)
+                    self.assertEqual(merged.sql(), expected)
+                    self.assertCountEqual(
+                        connection.execute(sql).fetchall(),
+                        connection.execute(merged.sql("duckdb")).fetchall(),
+                    )
+
+        for title, sql in (
+            (
+                "Each copy would return different values",
+                "WITH q AS (SELECT x.a AS a FROM x AS x WHERE RAND() > 0.5) "
+                "SELECT q.a AS a FROM q AS q UNION ALL SELECT q.a AS a FROM q AS q",
+            ),
+            (
+                "MATERIALIZED",
+                "WITH q AS MATERIALIZED (SELECT x.a AS a FROM x AS x) "
+                "SELECT q.a AS a FROM q AS q UNION ALL SELECT q.a AS a FROM q AS q",
+            ),
+            (
+                "Grouped",
+                "WITH q AS (SELECT x.a AS a FROM x AS x GROUP BY x.a) "
+                "SELECT q.a AS a FROM q AS q UNION ALL SELECT q.a AS a FROM q AS q",
+            ),
+        ):
+            with self.subTest(title):
+                self.assertEqual(merge(parse_one(sql), merge_repeated_ctes=True).sql(), sql)
+
+        with self.subTest("A copy would select from another CTE with the same name"):
+            sql = (
+                "WITH u AS (SELECT 1 AS a UNION ALL SELECT 2 AS a), q AS (SELECT u.a AS a FROM u AS u) "
+                "SELECT s.a AS a FROM (WITH u AS (SELECT 3 AS a UNION ALL SELECT 4 AS a) "
+                "SELECT q.a AS a FROM q AS q, u AS u) AS s UNION ALL SELECT q.a AS a FROM q AS q"
+            )
+            merged = merge(parse_one(sql), merge_repeated_ctes=True).sql()
+            with duckdb.connect() as connection:
+                self.assertCountEqual(
+                    connection.execute(sql).fetchall(), connection.execute(merged).fetchall()
+                )
+            self.assertIn("FROM q AS q, u AS u", merged)
+
+        with self.subTest("The copies fit the budget"):
+            # Each CTE selects from the previous one twice, so the copies would double at every step
+            ctes = ["q0 AS (SELECT x.a AS a FROM x AS x)"] + [
+                f"q{i} AS (SELECT l.a AS a FROM q{i - 1} AS l CROSS JOIN q{i - 1} AS r)"
+                for i in range(1, 25)
+            ]
+            expression = parse_one(f"WITH {', '.join(ctes)} SELECT q24.a AS a FROM q24 AS q24")
+            size = sum(1 for _ in expression.walk())
+            merged = merge(expression, merge_repeated_ctes=True)
+            self.assertLess(sum(1 for _ in merged.walk()), 10 * size)
+
+    def test_merge_subqueries_into(self):
+        def grouped(scope):
+            return "group" in scope.expression.args
+
+        sql = (
+            "WITH q AS (SELECT x.a AS a FROM x AS x), r AS (SELECT q.a AS a FROM q AS q) "
+            "SELECT r.a AS a FROM r AS r GROUP BY r.a UNION ALL SELECT q.a AS a FROM q AS q "
+            "UNION ALL SELECT s.a AS a FROM (SELECT x.a AS a FROM x AS x) AS s"
+        )
+        self.assertEqual(
+            optimizer.merge_subqueries.merge_subqueries(
+                parse_one(sql), merge_repeated_ctes=True, into=grouped
+            ).sql(),
+            "WITH q AS (SELECT x.a AS a FROM x AS x) "
+            "SELECT x.a AS a FROM x AS x GROUP BY x.a UNION ALL SELECT q.a AS a FROM q AS q "
+            "UNION ALL SELECT s.a AS a FROM (SELECT x.a AS a FROM x AS x) AS s",
+        )
+
     def test_eliminate_subqueries(self):
         self.check_file("eliminate_subqueries", optimizer.eliminate_subqueries.eliminate_subqueries)
 

@@ -46,13 +46,9 @@ class CopyBudget:
 
     def consume(self, outer_scope: Scope, inner_scope: Scope, alias: str) -> bool:
         """Charges the copies needed to merge `inner_scope` into `outer_scope`, if they fit."""
-        if self.max_copy_factor is None:
+        remaining = self._remaining()
+        if remaining is None:
             return True
-
-        if self.remaining is None:
-            # Sized on first use, which precedes any merge, so statements with nothing to merge skip it
-            size = sum(1 for _ in self.expression.walk())
-            self.remaining = max(self.max_copy_factor * size, self.min_copy_budget)
 
         references = Counter(c.name for c in outer_scope.columns if c.table == alias)
         copies = 0
@@ -62,11 +58,37 @@ class CopyBudget:
             if count > 0:
                 for _ in projection.unalias().walk():
                     copies += count
-                    if copies > self.remaining:
+                    if copies > remaining:
                         return False
 
-        self.remaining -= copies
+        self.remaining = remaining - copies
         return True
+
+    def consume_copy(self, expression: exp.Expr) -> bool:
+        """Charges a copy of `expression`, if it fits."""
+        remaining = self._remaining()
+        if remaining is None:
+            return True
+
+        copies = 0
+        for _ in expression.walk():
+            copies += 1
+            if copies > remaining:
+                return False
+
+        self.remaining = remaining - copies
+        return True
+
+    def _remaining(self) -> int | None:
+        if self.max_copy_factor is None:
+            return None
+
+        if self.remaining is None:
+            # Sized on first use, which precedes any merge, so statements with nothing to merge skip it
+            size = sum(1 for _ in self.expression.walk())
+            self.remaining = max(self.max_copy_factor * size, self.min_copy_budget)
+
+        return self.remaining
 
 
 def merge_subqueries(
@@ -74,11 +96,14 @@ def merge_subqueries(
     leave_tables_isolated: bool = False,
     max_copy_factor: int | None = CopyBudget.MAX_COPY_FACTOR,
     min_copy_budget: int = CopyBudget.MIN_COPY_BUDGET,
+    merge_repeated_ctes: bool = False,
+    into: t.Callable[[Scope], bool] | None = None,
 ) -> E:
     """
     Rewrite sqlglot AST to merge derived tables into the outer query.
 
-    This also merges CTEs if they are selected from only once.
+    This also merges CTEs if they are selected from only once, or more often if
+    `merge_repeated_ctes` is True.
 
     Example:
         >>> import sqlglot
@@ -92,6 +117,11 @@ def merge_subqueries(
         >>> merge_subqueries(expression, leave_tables_isolated=True).sql()
         'SELECT a FROM (SELECT x.a FROM x) CROSS JOIN y'
 
+    If `merge_repeated_ctes` is True, each query that selects from a CTE gets its own copy:
+        >>> sql = "WITH y AS (SELECT x.a FROM x) SELECT y.a FROM y UNION ALL SELECT y.a FROM y"
+        >>> merge_subqueries(sqlglot.parse_one(sql), merge_repeated_ctes=True).sql()
+        'SELECT x.a FROM x UNION ALL SELECT x.a FROM x'
+
     Inspired by https://dev.mysql.com/doc/refman/8.0/en/derived-table-optimization.html
 
     Args:
@@ -99,6 +129,10 @@ def merge_subqueries(
         leave_tables_isolated (bool):
         max_copy_factor: see `CopyBudget.MAX_COPY_FACTOR`; `None` disables the copy budget.
         min_copy_budget: see `CopyBudget.MIN_COPY_BUDGET`.
+        merge_repeated_ctes: whether to merge CTEs that are selected from more than once. The
+            engine may then compute them more than once.
+        into: if set, only merges into the queries this returns True for, and the ones they
+            select from.
     Returns:
         sqlglot.Expr: optimized expression
     """
@@ -111,14 +145,19 @@ def merge_subqueries(
         expression, max_copy_factor=max_copy_factor, min_copy_budget=min_copy_budget
     )
     expression, merged_ctes = merge_ctes(
-        expression, leave_tables_isolated, scopes=scopes, copy_budget=copy_budget
+        expression,
+        leave_tables_isolated,
+        scopes=scopes,
+        copy_budget=copy_budget,
+        merge_repeated=merge_repeated_ctes,
+        into=into,
     )
 
     if merged_ctes:
         scopes = traverse_scope(expression)
 
     expression = merge_derived_tables(
-        expression, leave_tables_isolated, scopes=scopes, copy_budget=copy_budget
+        expression, leave_tables_isolated, scopes=scopes, copy_budget=copy_budget, into=into
     )
     return expression
 
@@ -164,9 +203,12 @@ def merge_ctes(
     leave_tables_isolated: bool = False,
     scopes: list[Scope] | None = None,
     copy_budget: CopyBudget | None = None,
+    merge_repeated: bool = False,
+    into: t.Callable[[Scope], bool] | None = None,
 ) -> tuple[E, bool]:
     copy_budget = copy_budget or CopyBudget(expression)
     scopes = traverse_scope(expression) if scopes is None else scopes
+    targets = _merge_targets(scopes, into)
     scope_lookup = {id(scope.expression): scope for scope in scopes}
 
     # All places where we select from CTEs.
@@ -186,15 +228,42 @@ def merge_ctes(
                 )
 
     merged = False
-    singular_cte_selections = [v[0] for k, v in cte_selections.items() if len(v) == 1]
-    for outer_scope, inner_scope, table in singular_cte_selections:
-        from_or_join = table.find_ancestor(exp.From, exp.Join, exp.TableArgument)
-        if not isinstance(from_or_join, (exp.From, exp.Join)):
+    # A CTE's own selections come before the selections from it, so it's copied once they're merged.
+    for selections in cte_selections.values():
+        repeated = len(selections) > 1
+        if repeated and not merge_repeated:
             continue
-        alias = table.alias_or_name
-        if _mergeable(
-            outer_scope, inner_scope, leave_tables_isolated, from_or_join, table, scope_lookup
-        ) and copy_budget.consume(outer_scope, inner_scope, alias):
+
+        copied = 0
+        for outer_scope, inner_scope, table in selections:
+            from_or_join = table.find_ancestor(exp.From, exp.Join, exp.TableArgument)
+            if id(outer_scope) not in targets or not isinstance(from_or_join, (exp.From, exp.Join)):
+                continue
+            alias = table.alias_or_name
+            if not _mergeable(
+                outer_scope, inner_scope, leave_tables_isolated, from_or_join, table, scope_lookup
+            ):
+                continue
+
+            if repeated:
+                # merge_derived_tables merges the copy.
+                if _copyable(outer_scope, inner_scope, table) and copy_budget.consume_copy(
+                    inner_scope.expression
+                ):
+                    table.replace(
+                        exp.Subquery(
+                            this=inner_scope.expression.copy(),
+                            alias=table.args.get("alias") or exp.TableAlias(this=table.this),
+                        )
+                    )
+                    outer_scope.clear_cache()
+                    copied += 1
+                    merged = True
+                continue
+
+            if not copy_budget.consume(outer_scope, inner_scope, alias):
+                continue
+
             _rename_inner_sources(outer_scope, inner_scope, alias, scope_lookup)
             _merge_from(outer_scope, inner_scope, table, alias)
             _merge_expressions(outer_scope, inner_scope, alias)
@@ -205,7 +274,44 @@ def merge_ctes(
             _pop_cte(inner_scope)
             outer_scope.clear_cache()
             merged = True
+
+        if repeated and copied == len(selections):
+            _pop_cte(selections[0][1])
     return expression, merged
+
+
+def _merge_targets(scopes: list[Scope], into: t.Callable[[Scope], bool] | None) -> set[int]:
+    """The ids of the scopes to merge into: the ones that `into` accepts and their sources."""
+    targets: set[int] = set()
+    stack = [scope for scope in scopes if into is None or into(scope)]
+    while stack:
+        scope = stack.pop()
+        if id(scope) not in targets:
+            targets.add(id(scope))
+            stack.extend(s for _, s in scope.selected_sources.values() if isinstance(s, Scope))
+    return targets
+
+
+def _copyable(outer_scope: Scope, inner_scope: Scope, table: exp.Selectable) -> bool:
+    """
+    Return True if a copy of the CTE `inner_scope` can replace `table` in the outer query.
+    """
+    inner = inner_scope.expression
+    cte = inner.parent
+    if (
+        any(value for arg, value in table.args.items() if arg not in ("this", "alias"))
+        or (isinstance(cte, exp.CTE) and cte.args.get("materialized"))
+        # Each copy would return different values.
+        or inner.find(*exp.NONDETERMINISTIC_FUNCTIONS)
+    ):
+        return False
+
+    # The names of the CTEs that it selects from can mean other CTEs in the outer query.
+    return all(
+        outer_scope.cte_sources.get(t.name) is inner_scope.cte_sources.get(t.name)
+        for t in inner.find_all(exp.Table)
+        if not t.db
+    )
 
 
 def merge_derived_tables(
@@ -213,12 +319,16 @@ def merge_derived_tables(
     leave_tables_isolated: bool = False,
     scopes: list[Scope] | None = None,
     copy_budget: CopyBudget | None = None,
+    into: t.Callable[[Scope], bool] | None = None,
 ) -> E:
     copy_budget = copy_budget or CopyBudget(expression)
     scopes = traverse_scope(expression) if scopes is None else scopes
+    targets = _merge_targets(scopes, into)
     scope_lookup = {id(scope.expression): scope for scope in scopes}
 
     for outer_scope in scopes:
+        if id(outer_scope) not in targets:
+            continue
         for subquery in outer_scope.derived_tables:
             from_or_join = subquery.find_ancestor(exp.From, exp.Join)
             if not isinstance(from_or_join, (exp.From, exp.Join)):

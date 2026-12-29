@@ -875,7 +875,9 @@ class SnowflakeGenerator(generator.Generator):
         like = f" LIKE {like}" if like else ""
 
         scope = csv(self.sql(expression, "scope_kind"), self.sql(expression, "scope"), sep=" ")
-        scope = f" IN {scope}" if scope else ""
+        relation = expression.args.get("relation") or "IN"
+        scope = f" {relation} {scope}" if scope else ""
+        hierarchy = " INCLUDE HIERARCHY" if expression.args.get("include_hierarchy") else ""
 
         for_metric = self.sql(expression, "for_metric")
         for_metric = f" FOR METRIC {for_metric}" if for_metric else ""
@@ -893,7 +895,7 @@ class SnowflakeGenerator(generator.Generator):
         privileges = self.expressions(expression, key="privileges", flat=True)
         privileges = f" WITH PRIVILEGES {privileges}" if privileges else ""
 
-        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope}{for_metric}{starts_with}{limit}{from_}{privileges}"
+        return f"SHOW {terse}{iceberg}{expression.name}{history}{like}{scope}{hierarchy}{for_metric}{starts_with}{limit}{from_}{privileges}"
 
     def rowaccessproperty_sql(self, expression: exp.RowAccessProperty) -> str:
         if not expression.this:

@@ -20,7 +20,10 @@ class Context:
     """
 
     def __init__(
-        self, tables: dict[str, Table], env: dict | None = None, outer: dict | None = None
+        self,
+        tables: dict[str | None, Table],
+        env: dict | None = None,
+        outer: dict | None = None,
     ) -> None:
         """
         Args

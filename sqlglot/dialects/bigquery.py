@@ -181,6 +181,7 @@ class BigQuery(Dialect):
             "EXPORT": TokenType.EXPORT,
             "FLOAT64": TokenType.DOUBLE,
             "LOOP": TokenType.COMMAND,
+            "MATCH_RECOGNIZE": TokenType.MATCH_RECOGNIZE,
             "MODEL": TokenType.MODEL,
             "RECORD": TokenType.STRUCT,
             "REPEAT": TokenType.COMMAND,

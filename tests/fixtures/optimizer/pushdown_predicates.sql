@@ -230,3 +230,8 @@ WITH s AS (SELECT (SELECT RAND()) AS r FROM x) SELECT s.r FROM s WHERE s.r < 0.5
 -- Only the filter on the unique output can move into the subquery
 SELECT s.a FROM (SELECT x.a, y.a, x.b FROM x CROSS JOIN y) AS s WHERE s.a = 1 AND s.b = 2;
 SELECT s.a FROM (SELECT x.a, y.a, x.b FROM x CROSS JOIN y WHERE x.b = 2) AS s WHERE s.a = 1 AND TRUE;
+
+# title: A retained star cannot substitute the outer filter qualifier
+# dialect: trino
+WITH t(k, v) AS (VALUES (7, 2), (7, 3), (8, 1)) SELECT s.v, s.n FROM (SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) AS m) AS s WHERE s.n > 0;
+WITH t(k, v) AS (SELECT * FROM (VALUES (7, 2), (7, 3), (8, 1)) AS _values) SELECT s.v, s.n FROM (SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY k MEASURES MATCH_NUMBER() AS n ALL ROWS PER MATCH PATTERN (p) DEFINE p AS TRUE) m) AS s WHERE s.n > 0;

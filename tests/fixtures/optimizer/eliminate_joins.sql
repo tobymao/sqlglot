@@ -775,3 +775,11 @@ SELECT
 FROM x
 ORDER BY
   x.a;
+
+# title: Same table name in different databases before qualification
+SELECT * FROM db1.users JOIN db2.users ON db1.users.id = db2.users.id;
+SELECT
+  *
+FROM db1.users
+JOIN db2.users
+  ON db1.users.id = db2.users.id;

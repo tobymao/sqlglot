@@ -924,3 +924,15 @@ SELECT COUNT(DISTINCT t.r) AS draws FROM (SELECT s.r AS r, UNNEST([1, 2]) AS n F
 # title: A correlated subquery reads the value from the outer row
 SELECT (SELECT COUNT(DISTINCT s.r + y.b * 0) FROM y) AS draws FROM (SELECT RAND() AS r FROM x) AS s;
 SELECT (SELECT COUNT(DISTINCT s.r + y.b * 0) AS _col_0 FROM y AS y) AS draws FROM (SELECT RAND() AS r FROM x AS x) AS s;
+
+# title: A merged row pattern stays a single join operand
+# dialect: databricks
+# execute: false
+WITH t(k, v) AS (VALUES (7, 2), (7, 3), (8, 1)), d(a, n) AS (VALUES (7, 1), (9, 2)) SELECT d.a, q.n FROM d JOIN (SELECT m.k, m.n FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n, SUM(v) AS total PATTERN (p+) DEFINE p AS v > 0) AS m) AS q ON d.a = q.k;
+WITH t AS (SELECT _values._col_0 AS k, _values._col_1 AS v FROM VALUES (7, 2), (7, 3), (8, 1) AS _values(_col_0, _col_1)) SELECT _values._col_0 AS a, m.n AS n FROM VALUES (7, 1), (9, 2) AS _values(_col_0, _col_1) JOIN (t MATCH_RECOGNIZE (PARTITION BY k ORDER BY v MEASURES MATCH_NUMBER() AS n, SUM(v) AS total PATTERN (p+) DEFINE p AS v > 0) m) ON _values._col_0 = m.k;
+
+# title: Merging would shadow a qualifier read by the row pattern
+# dialect: bigquery
+# execute: false
+WITH c AS (SELECT 1 AS k, 15 AS v), t AS (SELECT 1 AS ts, 20 AS amt), source_rows AS (SELECT 999 AS v, 42 AS z) SELECT c.k, (SELECT (SELECT SUM(m.n) FROM t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > c.v) AS m) + other.z FROM (SELECT c.z FROM source_rows AS c) AS other) AS x FROM c;
+WITH c AS (SELECT 1 AS k, 15 AS v), t AS (SELECT 1 AS ts, 20 AS amt), source_rows AS (SELECT 999 AS v, 42 AS z) SELECT c.k AS k, (SELECT (SELECT SUM(m.n) AS _col_0 FROM t MATCH_RECOGNIZE (ORDER BY ts MEASURES COUNT(*) AS n PATTERN (a+) DEFINE a AS amt > c.v) m) + other.z AS _col_0 FROM (SELECT c.z AS z FROM source_rows AS c) AS other) AS x FROM c AS c;

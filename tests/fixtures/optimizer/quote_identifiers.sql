@@ -33,3 +33,8 @@ SELECT * FROM "t" AS "dual";
 # dialect: bigquery
 SELECT `p.d.udf`(data).* FROM `p.d.t`;
 SELECT `p.d.udf`(`data`).* FROM `p.d.t`;
+
+# title: MATCH_RECOGNIZE body is not quoted
+# dialect: trino
+SELECT m.total FROM t MATCH_RECOGNIZE (PARTITION BY k ORDER BY ts MEASURES SUM(v) AS total PATTERN (up+) DEFINE up AS v > (SELECT MAX(v) FROM u)) AS m;
+SELECT "m"."total" FROM "t" MATCH_RECOGNIZE (PARTITION BY k ORDER BY ts MEASURES SUM(v) AS total PATTERN (up+) DEFINE up AS v > (SELECT MAX("v") FROM "u")) "m";

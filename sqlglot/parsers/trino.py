@@ -22,6 +22,7 @@ class TrinoParser(PrestoParser):
 
     TYPE_LITERAL_PARSERS: t.ClassVar = {
         **PrestoParser.TYPE_LITERAL_PARSERS,
+        exp.DType.DECIMAL: lambda self, this, to: self._parse_decimal_literal(this, to),
         **dict.fromkeys(
             (
                 exp.DType.TIMESTAMP,
@@ -318,6 +319,24 @@ class TrinoParser(PrestoParser):
 
         self.raise_error("Expected routine statement")
         return None
+
+    def _parse_decimal_literal(self, this: exp.Literal, data_type: exp.DataType) -> exp.Cast:
+        if not data_type.expressions and this.is_string:
+            value = this.name
+            if "_" in value:
+                # Trino accepts digit separators in literals but not in VARCHAR casts.
+                value = re.sub(r"(?<=\d)_(?=\d)", "", value)
+                this.set("this", value)
+
+            integer, _, fraction = value.partition(".")
+            scale = len(fraction)
+            precision = max(1, len(integer.lstrip("+-0")) + scale)
+            data_type.set(
+                "expressions",
+                [exp.DataTypeParam(this=exp.Literal.number(param)) for param in (precision, scale)],
+            )
+
+        return self.expression(exp.Cast(this=this, to=data_type))
 
     def _parse_temporal_literal(self, this: exp.Literal, data_type: exp.DataType) -> exp.Cast:
         if not data_type.expressions:

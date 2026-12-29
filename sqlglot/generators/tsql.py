@@ -173,6 +173,7 @@ class TSQLGenerator(generator.Generator):
     ALTER_SET_WRAPPED = True
     ALTER_SET_TYPE = ""
     SUPPORTS_ALTER_COLUMN_NULLABILITY = True
+    UNSUPPORTED_DROP_SIGNATURES = ("FUNCTION", "PROCEDURE")
 
     EXPRESSIONS_WITHOUT_NESTED_CTES = {
         exp.Create,

@@ -359,6 +359,7 @@ class Drop(Expression):
         "kind": False,
         "tables": False,
         "expressions": False,
+        "wrapped": False,
         "exists": False,
         "temporary": False,
         "materialized": False,

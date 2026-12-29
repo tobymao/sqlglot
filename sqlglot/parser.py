@@ -2756,6 +2756,7 @@ class Parser:
                 exists=if_exists,
                 tables=ensure_list(tables),
                 expressions=expressions,
+                wrapped=expressions is not None,
                 kind=self.dialect.CREATABLE_KIND_MAPPING.get(kind) or kind,
                 temporary=temporary,
                 materialized=materialized,

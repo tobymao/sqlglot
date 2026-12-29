@@ -232,6 +232,7 @@ class HiveGenerator(generator.Generator):
     SUPPORTS_MULTI_ARG_CHR = False
     SUPPORTS_GROUPING_SETS_AS_SUFFIX = True
     SUPPORTS_DECODE_CASE = False
+    UNSUPPORTED_DROP_SIGNATURES: t.ClassVar[tuple[str, ...]] = ("FUNCTION",)
     LIMIT_FETCH = "LIMIT"
     TABLESAMPLE_WITH_METHOD = False
     JOIN_HINTS = False

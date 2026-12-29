@@ -1630,6 +1630,7 @@ class DuckDBGenerator(generator.Generator):
     SELECT_KINDS = ()
     SUPPORTS_DECODE_CASE = False
     SUPPORTS_DROP_ALTER_ICEBERG_PROPERTY = False
+    UNSUPPORTED_DROP_SIGNATURES = ("FUNCTION",)
 
     # USING SAMPLE goes after QUALIFY and before ORDER BY / LIMIT
     # https://duckdb.org/docs/preview/sql/query_syntax/sample

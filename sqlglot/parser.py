@@ -6399,7 +6399,7 @@ class Parser:
 
             return limit_exp
 
-        if self._match(TokenType.FETCH):
+        if not top and self._match(TokenType.FETCH):
             direction = (
                 self._prev.text.upper()
                 if self._match_set((TokenType.FIRST, TokenType.NEXT))

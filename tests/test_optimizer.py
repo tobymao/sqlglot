@@ -424,6 +424,13 @@ class TestOptimizer(unittest.TestCase):
             catalog="c",
         )
 
+    def test_qualify_parameter_like_table_names(self):
+        expression = parse_one('SELECT * FROM "$t" CROSS JOIN ":t"', read="snowflake")
+        self.assertEqual(
+            qualify(expression, dialect="snowflake").sql("snowflake"),
+            'SELECT * FROM "$t" AS "$t" CROSS JOIN ":t" AS ":t"',
+        )
+
     def test_qualify_tables_copies_typed_alias_columns(self):
         expression = parse_one('SELECT * FROM JSON_TO_RECORDSET(z) AS y("rank" INT)')
 

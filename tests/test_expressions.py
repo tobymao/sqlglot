@@ -1585,6 +1585,12 @@ FROM foo""",
     def test_parse_identifier(self):
         self.assertEqual(exp.parse_identifier("a ' b"), exp.to_identifier("a ' b"))
 
+        for name in ("$t", ":t"):
+            self.assertEqual(
+                exp.parse_identifier(name, dialect="snowflake"),
+                exp.to_identifier(name, quoted=True),
+            )
+
     def test_convert_datetime_time(self):
         # Test converting datetime.time objects to TsOrDsToTime expressions
         time_obj = datetime.time(14, 30, 45)

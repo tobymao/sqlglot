@@ -1092,8 +1092,8 @@ def _qualify_positional_column(
     column: exp.Column,
     column_table: str,
     column_source: exp.Expr | Scope,
-    source_columns: t.Sequence[str],
-    pivots: t.Sequence[exp.Pivot],
+    source_columns: t.Collection[str],
+    pivots: t.Sequence[exp.Pivot] | None,
     allow_partial_qualification: bool,
 ) -> bool:
     """Resolve a positional column, returning whether to skip further qualification."""

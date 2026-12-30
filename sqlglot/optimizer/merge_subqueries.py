@@ -853,7 +853,46 @@ def _merge_order(outer_scope: Scope, inner_scope: Scope) -> None:
     ):
         return
 
-    outer_scope.expression.set("order", inner_order)
+    _expand_order_aliases(
+        t.cast(exp.Select, outer_scope.expression),
+        t.cast(exp.Select, inner_scope.expression),
+        inner_order,
+    )
+    if inner_order.expressions:
+        outer_scope.expression.set("order", inner_order)
+
+
+def _expand_order_aliases(outer: exp.Select, inner: exp.Select, order: exp.Order) -> None:
+    """
+    Replace references to the inner query's aliases, because the outer query may not have them.
+    """
+    projections = {s.alias_or_name: s.unalias() for s in inner.selects}
+
+    for ordered in list(order.expressions):
+        if _is_numeric_literal(ordered.this):
+            continue
+
+        for column in list(find_all_in_scope(ordered, exp.Column)):
+            projection = projections.get(column.name)
+            if column.table or projection is None:
+                continue
+
+            # Prefer an alias to repeating the expression, e.g. RANDOM() would return another value.
+            selected = {s.alias_or_name: s for s in outer.selects if s.unalias() == projection}
+            if column.name in selected:
+                continue
+            if selected:
+                select = next(iter(selected.values()))
+                replacement: exp.Expr = exp.column(select.args.get("alias") or select.alias_or_name)
+            else:
+                replacement = projection.copy()
+                if _must_wrap(projection, column):
+                    replacement = exp.paren(replacement, copy=False)
+            column.replace(replacement)
+
+        # A constant doesn't affect the order, and a number would be read as a position.
+        if isinstance(ordered.this, exp.Literal) or _is_numeric_literal(ordered.this):
+            ordered.pop()
 
 
 def _merge_hints(outer_scope: Scope, inner_scope: Scope) -> None:

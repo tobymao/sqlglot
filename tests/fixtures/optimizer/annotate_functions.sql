@@ -3063,7 +3063,7 @@ BOOLEAN;
 
 # dialect: snowflake
 CEIL(3.14);
-DOUBLE;
+DECIMAL(4, 0);
 
 # dialect: snowflake
 CEIL(3.14::FLOAT, 1);
@@ -3071,7 +3071,7 @@ FLOAT;
 
 # dialect: snowflake
 CEIL(3.14, 1);
-DOUBLE;
+DECIMAL(4, 1);
 
 # dialect: snowflake
 CEIL(10::NUMERIC);
@@ -3111,7 +3111,7 @@ INT;
 
 # dialect: snowflake
 COALESCE(1.5, 2.7);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 COALESCE(1::BIGINT, 2::BIGINT);
@@ -3207,7 +3207,7 @@ VARCHAR;
 
 # dialect: snowflake
 DIV0(10, 0);
-DOUBLE;
+DECIMAL(8, 6);
 
 # dialect: snowflake
 DIV0(tbl.double_col, tbl.double_col);
@@ -3215,7 +3215,7 @@ DOUBLE;
 
 # dialect: snowflake
 DIV0NULL(10, 0);
-DOUBLE;
+DECIMAL(38, 6);
 
 # dialect: snowflake
 DIV0NULL(tbl.double_col, tbl.double_col);
@@ -3731,7 +3731,7 @@ INT;
 
 # dialect: snowflake
 FLOOR(135.135, 1);
-DOUBLE;
+DECIMAL(7, 1);
 
 # dialect: snowflake
 FLOOR(tbl.bigint_col, -1);
@@ -3799,7 +3799,7 @@ INT;
 
 # dialect: snowflake
 GREATEST_IGNORE_NULLS(1, 2.5, 3);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 GREATEST_IGNORE_NULLS('a', 'b', 'c');
@@ -3819,7 +3819,7 @@ INT;
 
 # dialect: snowflake
 LEAST_IGNORE_NULLS(1, 2.5, 3);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 LEAST_IGNORE_NULLS('a', 'b', 'c');
@@ -3879,7 +3879,7 @@ VARCHAR;
 
 # dialect: snowflake
 IFF(FALSE, 1.5, 2.7);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 IFF(TRUE, CAST('2024-01-01' AS DATE), CAST('2024-12-31' AS DATE));
@@ -3895,7 +3895,7 @@ INT;
 
 # dialect: snowflake
 IFNULL(1.5, 2.7);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 IFNULL(5::BIGINT, 10::BIGINT);
@@ -4067,7 +4067,7 @@ VARCHAR;
 
 # dialect: snowflake
 DECODE(100, 100, 1, 90, 2, 5.5);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 DECODE(x, 1, 100, NULL);
@@ -4219,7 +4219,7 @@ DATE;
 
 # dialect: snowflake
 NVL(1, 3.14);
-DOUBLE;
+DECIMAL(3, 2);
 
 # dialect: snowflake
 NVL(5::BIGINT, 2.71::FLOAT);
@@ -4231,7 +4231,7 @@ INT;
 
 # dialect: snowflake
 NULLIF(1.5, 2.7);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 NULLIF(5::BIGINT, 10::BIGINT);
@@ -4259,7 +4259,7 @@ BIGINT;
 
 # dialect: snowflake
 NULLIFZERO(5.5);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 NULLIFZERO(5.5::FLOAT);
@@ -5651,7 +5651,7 @@ BIGINT;
 
 # dialect: snowflake
 ZEROIFNULL(5.5);
-DOUBLE;
+DECIMAL(2, 1);
 
 # dialect: snowflake
 ZEROIFNULL(5.5::FLOAT);
@@ -5803,7 +5803,7 @@ DOUBLE;
 
 # dialect: snowflake
 PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY tbl.int_col);
-INT;
+DECIMAL(38, 3);
 
 # dialect: snowflake
 PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY tbl.double_col);
@@ -5811,7 +5811,7 @@ DOUBLE;
 
 # dialect: snowflake
 PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY tbl.bigint_col) OVER (PARTITION BY 1);
-BIGINT;
+DECIMAL(38, 3);
 
 # dialect: snowflake
 ARRAY_AGG(tbl.int_col) WITHIN GROUP (ORDER BY tbl.int_col);

@@ -4318,6 +4318,81 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
             annotator.annotate(query)
             self.assertEqual([select.type.sql() for select in query.selects], expected)
 
+    def test_annotate_snowflake_numbers(self):
+        # Snowflake's SYSTEM$TYPEOF returned these types, where NUMBER(38, 0) is our INT or BIGINT
+        schema = {
+            "t": {
+                "d": "DECIMAL(10, 2)",
+                "e": "DECIMAL(12, 4)",
+                "f": "FLOAT",
+                "i": "INT",
+                "k": "DECIMAL(30, 10)",
+                "n": "DECIMAL(5, 0)",
+            }
+        }
+        for sql, expected in {
+            "t.d*t.d": "DECIMAL(20, 4)",
+            "t.d*t.e": "DECIMAL(22, 6)",
+            "t.k*t.k": "DECIMAL(38, 12)",
+            "t.d*3": "DECIMAL(11, 2)",
+            "t.i*t.i": "INT",
+            "t.i*0.5": "DECIMAL(38, 1)",
+            "t.d*0.123": "DECIMAL(14, 5)",
+            "t.d*t.f": "DOUBLE",
+            "t.d+1": "DECIMAL(11, 2)",
+            "t.d+t.e": "DECIMAL(13, 4)",
+            "t.d-t.d": "DECIMAL(11, 2)",
+            "t.i+t.i": "INT",
+            "t.i+1": "INT",
+            "t.n+1": "DECIMAL(6, 0)",
+            "t.n*t.d": "DECIMAL(15, 2)",
+            "t.d/3": "DECIMAL(16, 8)",
+            "t.d/t.e": "DECIMAL(20, 8)",
+            "t.k/t.d": "DECIMAL(34, 12)",
+            "t.i/3": "DECIMAL(38, 6)",
+            "t.i/t.i": "DECIMAL(38, 6)",
+            "t.d/t.f": "DOUBLE",
+            "t.d%3": "DECIMAL(10, 2)",
+            "MOD(t.d,t.e)": "DECIMAL(12, 4)",
+            "-t.d": "DECIMAL(10, 2)",
+            "ROUND(t.d,1)": "DECIMAL(11, 1)",
+            "ROUND(t.d)": "DECIMAL(11, 0)",
+            "ROUND(t.d,3)": "DECIMAL(10, 2)",
+            "FLOOR(t.d)": "DECIMAL(11, 0)",
+            "ABS(t.d)": "DECIMAL(10, 2)",
+            "COALESCE(t.d,0.123)": "DECIMAL(11, 3)",
+            "COALESCE(t.d,t.e)": "DECIMAL(12, 4)",
+            "COALESCE(t.i,t.d)": "DECIMAL(38, 2)",
+            "COALESCE(t.i,0.5)": "DECIMAL(38, 1)",
+            "COALESCE(t.d,t.f)": "DOUBLE",
+            "IFF(t.i=1,t.d,t.e)": "DECIMAL(12, 4)",
+            "CASE WHEN t.i=1 THEN t.d ELSE 0 END": "DECIMAL(10, 2)",
+            "GREATEST(t.d,t.e)": "DECIMAL(12, 4)",
+            "NULLIF(t.d,0)": "DECIMAL(10, 2)",
+            "ZEROIFNULL(t.d)": "DECIMAL(10, 2)",
+            "DIV0(t.d,t.e)": "DECIMAL(20, 8)",
+            "1.25": "DECIMAL(3, 2)",
+            "0.5": "DECIMAL(2, 1)",
+            "100.0": "DECIMAL(3, 0)",
+            "SUM(t.d)": "DECIMAL(22, 2)",
+            "SUM(t.i)": "BIGINT",
+            "AVG(t.d)": "DECIMAL(28, 8)",
+            "AVG(t.i)": "DECIMAL(38, 6)",
+            "AVG(t.k)": "DECIMAL(38, 12)",
+            "MAX(t.d)": "DECIMAL(10, 2)",
+            "SUM(t.d*t.k)/COUNT(*)": "DECIMAL(38, 12)",
+            "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY t.i)": "DECIMAL(38, 3)",
+            "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY t.d)": "DECIMAL(13, 5)",
+            "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY t.f)": "DOUBLE",
+            "PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY t.d)": "DECIMAL(10, 2)",
+            "MEDIAN(t.d)": "DECIMAL(13, 5)",
+            "MEDIAN(t.i)": "DECIMAL(38, 3)",
+        }.items():
+            with self.subTest(sql):
+                query = parse_one(f"SELECT {sql} AS c FROM t", read="snowflake")
+                annotated = annotate_types(query, schema=schema, dialect="snowflake")
+                self.assertEqual(annotated.selects[0].type.sql(), expected)
+
     def test_annotate_funcs(self):
         test_schema = {
             "tbl": {

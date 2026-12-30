@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.helper import seq_get
+from sqlglot.helper import ensure_list, seq_get
 from sqlglot.typing import EXPRESSION_METADATA, annotate_binary_concat, annotate_by_numeric_arg
 
 if t.TYPE_CHECKING:
@@ -14,6 +14,9 @@ DATE_PARTS = {"DAY", "WEEK", "MONTH", "QUARTER", "YEAR"}
 MAX_PRECISION = 38
 
 MAX_SCALE = 37
+
+# A NUMBER's precision and scale
+NumberSize = tuple[int, int]
 
 
 def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Expr:
@@ -91,7 +94,7 @@ def _annotate_date_or_time_add(self: TypeAnnotator, expression: exp.Expr) -> exp
 
 
 def _annotate_sub(self: TypeAnnotator, expression: exp.Sub) -> exp.Sub:
-    self._annotate_binary(expression)
+    _annotate_arithmetic(self, expression)
     if expression.left.is_type(exp.DType.DATE) and expression.right.is_type(exp.DType.DATE):
         self._set_type(expression, exp.DType.INT)
     return expression
@@ -106,7 +109,7 @@ def _annotate_nvl2(self: TypeAnnotator, expression: exp.Nvl2) -> exp.Expr:
     )
 
 
-def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.DecodeCase:
+def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> exp.Expr:
     """Annotate DecodeCase with the type inferred from return values only.
 
     DECODE uses the format: DECODE(expr, val1, ret1, val2, ret2, ..., default)
@@ -117,22 +120,16 @@ def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> ex
 
     # Return values are at indices 2, 4, 6, ... and the last element (if even length)
     # DECODE(expr, val1, ret1, val2, ret2, ..., default)
-    return_types = [expressions[i].type for i in range(2, len(expressions), 2)]
+    return_values = [expressions[i] for i in range(2, len(expressions), 2)]
 
     # If the total number of expressions is even, the last one is the default
     # Example:
     #   DECODE(x, 1, 'a', 2, 'b')             -> len=5 (odd), no default
     #   DECODE(x, 1, 'a', 2, 'b', 'default')  -> len=6 (even), has default
     if len(expressions) % 2 == 0:
-        return_types.append(expressions[-1].type)
+        return_values.append(expressions[-1])
 
-    # Determine the common type from all return values
-    last_type = None
-    for ret_type in return_types:
-        last_type = self._maybe_coerce(last_type or ret_type, ret_type)
-
-    self._set_type(expression, last_type)
-    return expression
+    return _annotate_common(self, expression, *return_values)
 
 
 def _annotate_arg_max_min(self, expression):
@@ -143,11 +140,136 @@ def _annotate_arg_max_min(self, expression):
     return expression
 
 
+def _number_size(expression: exp.Expr) -> NumberSize | None:
+    """The precision and scale of a fixed-point number, or None for other types."""
+    if isinstance(expression, exp.Literal) and expression.is_int:
+        return len(expression.name), 0
+    if expression.is_type(*exp.DataType.INTEGER_TYPES):
+        return MAX_PRECISION, 0
+    if not expression.is_type(exp.DType.DECIMAL):
+        return None
+
+    sizes = [int(size.name) for size in t.cast(exp.DataType, expression.type).expressions]
+    return seq_get(sizes, 0) or MAX_PRECISION, seq_get(sizes, 1) or 0
+
+
+def _common_size(*sizes: NumberSize) -> NumberSize:
+    scale = max(scale for _, scale in sizes)
+    return max(precision - scale for precision, scale in sizes) + scale, scale
+
+
+def _add_size(left: NumberSize, right: NumberSize) -> NumberSize:
+    precision, scale = _common_size(left, right)
+    return precision + 1, scale
+
+
+def _sum_size(size: NumberSize) -> NumberSize:
+    return size[0] + 12, size[1]
+
+
+def _median_size(size: NumberSize) -> NumberSize:
+    return size[0] + 3, size[1] + 3
+
+
+def _mul_size(left: NumberSize, right: NumberSize) -> NumberSize:
+    scale = min(left[1] + right[1], max(left[1], right[1], 12))
+    return left[0] - left[1] + right[0] - right[1] + scale, scale
+
+
+def _div_size(left: NumberSize, right: NumberSize) -> NumberSize:
+    scale = max(left[1], min(left[1] + 6, 12))
+    return left[0] - left[1] + right[1] + scale, scale
+
+
+ARITHMETIC_SIZES: dict[type[exp.Binary], t.Callable[..., NumberSize]] = {
+    exp.Add: _add_size,
+    exp.Div: _div_size,
+    exp.Mod: _common_size,
+    exp.Mul: _mul_size,
+    exp.Sub: _add_size,
+}
+
+
+def _set_number_type(self: TypeAnnotator, expression: exp.Expr, size: NumberSize) -> exp.Expr:
+    precision, scale = size
+    number = f"NUMBER({min(precision, MAX_PRECISION)}, {min(scale, MAX_SCALE)})"
+    return self._set_type(expression, exp.DataType.from_str(number, dialect="snowflake"))
+
+
+def _annotate_numbers(
+    self: TypeAnnotator,
+    expression: exp.Expr,
+    operands: list[exp.Expr],
+    result_size: t.Callable[..., NumberSize],
+) -> exp.Expr:
+    """
+    Corrects the type of `expression` if all of its operands are numbers.
+
+    See: https://docs.snowflake.com/en/sql-reference/operators-arithmetic
+    """
+    sizes = [size for size in map(_number_size, operands) if size]
+    floats = [e for e in operands if e.is_type(exp.DType.FLOAT, exp.DType.DOUBLE)]
+
+    if len(sizes) + len(floats) == len(operands):
+        if floats:
+            self._set_type(expression, exp.DType.DOUBLE)
+        elif isinstance(expression, exp.Div) or any(e.is_type(exp.DType.DECIMAL) for e in operands):
+            _set_number_type(self, expression, result_size(*sizes))
+    return expression
+
+
+def _annotate_arithmetic(self: TypeAnnotator, expression: exp.Binary) -> exp.Expr:
+    if isinstance(expression, exp.Div):
+        self._annotate_div(expression)
+    else:
+        self._annotate_binary(expression)
+    return _annotate_numbers(
+        self,
+        expression,
+        [expression.left, expression.right],
+        ARITHMETIC_SIZES[type(expression)],
+    )
+
+
+def _annotate_common(self: TypeAnnotator, expression: exp.Expr, *args: str | exp.Expr) -> exp.Expr:
+    self._annotate_by_args(expression, *args)
+    operands = [
+        operand
+        for arg in args
+        for operand in ensure_list(expression.args.get(arg) if isinstance(arg, str) else arg)
+        if not operand.is_type(exp.DType.NULL)
+    ]
+    return _annotate_numbers(self, expression, operands, _common_size) if operands else expression
+
+
+def _annotate_sum(self: TypeAnnotator, expression: exp.Sum) -> exp.Expr:
+    self._annotate_by_args(expression, "this", promote=True)
+    return _annotate_numbers(self, expression, [expression.this], _sum_size)
+
+
+def _annotate_avg(self: TypeAnnotator, expression: exp.Avg) -> exp.Expr:
+    size = _number_size(expression.this)
+    if size:
+        return _set_number_type(self, expression, _div_size(_sum_size(size), (MAX_PRECISION, 0)))
+    return self._set_type(expression, exp.DType.DOUBLE)
+
+
+def _annotate_rounded(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+    """Corrects the type of a NUMBER rounded to a constant number of decimals."""
+    decimals = expression.args.get("decimals")
+    size = _number_size(expression.this)
+    if size and (not decimals or decimals.is_int):
+        scale = max(int(decimals.to_py()), 0) if decimals else 0
+        if scale < size[1]:
+            _set_number_type(self, expression, (size[0] + 1, scale))
+    return expression
+
+
 def _annotate_within_group(self: TypeAnnotator, expression: exp.WithinGroup) -> exp.WithinGroup:
     """Annotate WithinGroup with correct type based on the inner function.
 
     1) Annotate args first
-    2) Check if this is PercentileDisc/PercentileCont and if so, re-annotate its type to match the ordered expression's type
+    2) Check if this is PercentileDisc/PercentileCont and if so, base its type on the ordered expression's
     """
 
     if (
@@ -157,6 +279,9 @@ def _annotate_within_group(self: TypeAnnotator, expression: exp.WithinGroup) -> 
         and isinstance(ordered_expr := order_expr.expressions[0], exp.Ordered)
     ):
         self._set_type(expression, ordered_expr.this.type)
+        size = _number_size(ordered_expr.this)
+        if size and isinstance(expression.this, exp.PercentileCont):
+            _set_number_type(self, expression, _median_size(size))
     else:
         self._set_type(expression, expression.this.type)
 
@@ -181,22 +306,8 @@ def _annotate_median(self: TypeAnnotator, expression: exp.Median) -> exp.Median:
         self._set_type(expression, exp.DType.DOUBLE)
     else:
         # If input is NUMBER(p, s), return NUMBER(min(p+3, 38), min(s+3, 37))
-        exprs = input_type.expressions
-
-        precision_expr = seq_get(exprs, 0)
-        precision = precision_expr.this.to_py() if precision_expr else MAX_PRECISION
-
-        scale_expr = seq_get(exprs, 1)
-        scale = scale_expr.this.to_py() if scale_expr else 0
-
-        new_precision = min(precision + 3, MAX_PRECISION)
-        new_scale = min(scale + 3, MAX_SCALE)
-
-        # Build the new NUMBER type
-        new_type = exp.DataType.from_str(
-            f"NUMBER({new_precision}, {new_scale})", dialect="snowflake"
-        )
-        self._set_type(expression, new_type)
+        size = _number_size(expression.this) or (MAX_PRECISION, 0)
+        _set_number_type(self, expression, _median_size(size))
 
     return expression
 
@@ -303,7 +414,7 @@ def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
         )
     if expression.this.is_type(exp.DType.VARIANT):
         return self._set_type(expression, exp.DType.DOUBLE)
-    return annotate_by_numeric_arg(self, expression)
+    return _annotate_rounded(self, annotate_by_numeric_arg(self, expression))
 
 
 EXPRESSION_METADATA = {
@@ -327,7 +438,6 @@ EXPRESSION_METADATA = {
             exp.ArrayExcept,
             exp.DateTrunc,
             exp.Mode,
-            exp.Round,
             exp.Stuff,
             exp.TimeSlice,
             exp.TimestampTrunc,
@@ -618,7 +728,26 @@ EXPRESSION_METADATA = {
             exp.VariancePop,
         )
     },
+    **{
+        expr_type: {"annotator": _annotate_arithmetic}
+        for expr_type in (exp.Add, exp.Div, exp.Mod, exp.Mul)
+    },
+    **{
+        expr_type: {"annotator": lambda self, e: _annotate_common(self, e, "this", "expressions")}
+        for expr_type in (exp.Coalesce, exp.Greatest, exp.Least)
+    },
     exp.Array: {"annotator": _annotate_array},
+    exp.Avg: {"annotator": _annotate_avg},
+    exp.Case: {
+        "annotator": lambda self, e: _annotate_common(
+            self, e, *[if_expr.args["true"] for if_expr in e.args["ifs"]], "default"
+        )
+    },
+    exp.If: {"annotator": lambda self, e: _annotate_common(self, e, "true", "false")},
+    exp.Round: {
+        "annotator": lambda self, e: _annotate_rounded(self, self._annotate_by_args(e, "this"))
+    },
+    exp.Sum: {"annotator": _annotate_sum},
     exp.Bracket: {
         "annotator": lambda self, e: (
             self._set_type(e, exp.DType.VARIANT)

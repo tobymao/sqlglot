@@ -121,6 +121,14 @@ class Snowflake(Dialect):
     def pseudocolumn_in_scope(self, name: str, column: exp.Column, query: exp.Expr) -> bool:
         return name != "LEVEL" or bool(query.args.get("connect"))
 
+    def decimal_literal_type(self, text: str) -> exp.DataType | exp.DType:
+        whole, _, fraction = text.partition(".")
+        fraction = fraction.rstrip("0")
+        digits = f"{whole or '0'}{fraction}"
+        if not digits.isdecimal() or len(digits) > 38:
+            return exp.DType.DOUBLE
+        return exp.DataType.from_str(f"NUMBER({len(digits)}, {len(fraction)})", dialect="snowflake")
+
     def can_quote(self, identifier: exp.Identifier, identify: str | bool = "safe") -> bool:
         # This disables quoting DUAL in SELECT ... FROM DUAL, because Snowflake treats an
         # unquoted DUAL keyword in a special way and does not map it to a user-defined table

@@ -924,3 +924,45 @@ SELECT COUNT(DISTINCT t.r) AS draws FROM (SELECT s.r AS r, UNNEST([1, 2]) AS n F
 # title: A correlated subquery reads the value from the outer row
 SELECT (SELECT COUNT(DISTINCT s.r + y.b * 0) FROM y) AS draws FROM (SELECT RAND() AS r FROM x) AS s;
 SELECT (SELECT COUNT(DISTINCT s.r + y.b * 0) AS _col_0 FROM y AS y) AS draws FROM (SELECT RAND() AS r FROM x AS x) AS s;
+
+# title: ORDER BY an alias that the outer query doesn't select
+SELECT s.a FROM (SELECT a, a + b AS k FROM x ORDER BY k DESC, b) AS s;
+SELECT x.a AS a FROM x AS x ORDER BY x.a + x.b DESC, x.b;
+
+# title: ORDER BY a position that the outer query doesn't select
+SELECT s.a FROM (SELECT a, -b AS k FROM x ORDER BY 2, a) AS s;
+SELECT x.a AS a FROM x AS x ORDER BY -x.b, a;
+
+# title: ORDER BY an alias that the outer query renames
+SELECT s.a, s.k AS r FROM (SELECT a, a + b AS k FROM x ORDER BY k DESC, b) AS s;
+SELECT x.a AS a, x.a + x.b AS r FROM x AS x ORDER BY r DESC, x.b;
+
+# title: ORDER BY an alias that the outer query uses for another value
+SELECT s.a AS k FROM (SELECT a, -b AS k FROM x ORDER BY k, a) AS s;
+SELECT x.a AS k FROM x AS x ORDER BY -x.b, k;
+
+# title: ORDER BY an alias through two subqueries
+SELECT t.a FROM (SELECT s.a, s.k FROM (SELECT a, -b AS k FROM x ORDER BY k, a) AS s) AS t;
+SELECT x.a AS a FROM x AS x ORDER BY -x.b, a;
+
+# title: ORDER BY a constant that the outer query doesn't select
+SELECT s.a FROM (SELECT a, b, 2 AS k FROM x ORDER BY k, b, a) AS s;
+SELECT x.a AS a FROM x AS x ORDER BY x.b, a;
+
+# title: ORDER BY only a constant
+SELECT s.a FROM (SELECT a, 2 AS k FROM x ORDER BY k) AS s;
+SELECT x.a AS a FROM x AS x;
+
+# title: ORDER BY an alias of a CTE
+WITH s AS (SELECT a, -b AS k FROM x ORDER BY k, a) SELECT s.a FROM s;
+SELECT x.a AS a FROM x AS x ORDER BY -x.b, a;
+
+# title: ORDER BY an expression of an alias
+# dialect: duckdb
+SELECT s.a FROM (SELECT a, a - b AS k FROM x ORDER BY k * -1, a) AS s;
+SELECT x.a AS a FROM x AS x ORDER BY (x.a - x.b) * -1, a;
+
+# title: ORDER BY a random value under another name
+# execute: false
+SELECT s.k AS r FROM (SELECT RAND() AS k FROM x ORDER BY k) AS s;
+SELECT RAND() AS r FROM x AS x ORDER BY r;

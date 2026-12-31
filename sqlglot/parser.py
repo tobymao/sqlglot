@@ -7563,7 +7563,7 @@ class Parser:
             return this
         at_time_zone = self.expression(exp.AtTimeZone(this=this, zone=self._parse_unary()))
         if self.AT_TIME_ZONE_READS_SESSION_ZONE:
-            at_time_zone.set("session_zone", True)
+            at_time_zone.set("session_zone", self.dialect.settings.get("session_time_zone") or True)
         return self._parse_at_time_zone(at_time_zone)
 
     def _parse_atom(self) -> exp.Expr | None:

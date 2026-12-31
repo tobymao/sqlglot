@@ -2116,19 +2116,26 @@ def is_wall_clock_at_time_zone(expression: exp.AtTimeZone) -> bool:
     Presto's AT TIME ZONE keeps the instant and only changes the zone, while other engines return
     the zone's wall clock. The two agree when the result is used as a wall clock (truncated,
     formatted or cast), but not when it is compared, and Presto reads a zoneless operand in the
-    session time zone, which is unknown here.
+    session time zone. If that time zone is given, the operand must be known to have a zone.
     """
-    if not expression.args.get("session_zone"):
+    session_zone = expression.args.get("session_zone")
+    if not session_zone:
         return True
 
     parent = expression.parent
     while isinstance(parent, exp.Paren):
         parent = parent.parent
 
-    return not (
-        isinstance(parent, exp.Predicate)
-        or expression.this.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME, exp.DType.TIMESTAMPNTZ)
-    )
+    if isinstance(parent, exp.Predicate):
+        return False
+
+    this = expression.this
+    if isinstance(session_zone, str):
+        return isinstance(this, exp.Timestamp) or this.is_type(
+            exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ
+        )
+
+    return not this.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME, exp.DType.TIMESTAMPNTZ)
 
 
 def session_at_time_zone_sql(self: Generator, expression: exp.AtTimeZone) -> str | None:

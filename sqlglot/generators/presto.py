@@ -324,7 +324,7 @@ class PrestoGenerator(generator.Generator):
         exp.ArrayToString: rename_func("ARRAY_JOIN"),
         exp.ArrayUniqueAgg: rename_func("SET_AGG"),
         exp.ArraySlice: array_slice_to_slice_sql,
-        exp.AtTimeZone: rename_func("AT_TIMEZONE"),
+        exp.AtTimeZone: lambda self, e: self.func("AT_TIMEZONE", e.this, e.args.get("zone")),
         exp.BitwiseAnd: lambda self, e: self.func("BITWISE_AND", e.this, e.expression),
         exp.BitwiseLeftShift: rename_func("BITWISE_LEFT_SHIFT"),
         exp.BitwiseNot: lambda self, e: self.func("BITWISE_NOT", e.this),

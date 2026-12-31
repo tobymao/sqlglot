@@ -62,6 +62,12 @@ TIMESTAMP_TYPED = (exp.AtTimeZone, *TIMESTAMP_EXPRESSIONS)
 ZONELESS_TYPES = {exp.DType.DATETIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ}
 ZONED_TYPES = {exp.DType.TIMESTAMPTZ, exp.DType.TIMESTAMPLTZ}
 
+# Types whose values have no instant
+WALL_CLOCK_TYPES = {exp.DType.DATE, exp.DType.TIME, *ZONELESS_TYPES}
+
+# Zones without daylight saving, whose hours never repeat or get skipped
+FIXED_ZONE_RE = re.compile(r"(Etc/)?(UTC|GMT)|[+-]\d{2}:\d{2}")
+
 
 def _cast_zoneless_operand(expression: exp.Binary) -> None:
     # BigQuery can't compare a DATETIME with a TIMESTAMP, while engines like Trino read the
@@ -1077,10 +1083,40 @@ class BigQueryGenerator(generator.Generator):
     def _native_dayofweek_sql(self, expression: exp.DayOfWeek) -> str:
         return self.sql(exp.Extract(this=exp.var("DAYOFWEEK"), expression=expression.this))
 
+    def _session_wall_clock_sql(self, expression: exp.AtTimeZone) -> str | None:
+        """Returns the wall clock of a zoneless operand where it's sure to match Presto's."""
+        session_zone = expression.args.get("session_zone")
+        this = expression.this
+
+        if (
+            not isinstance(session_zone, str)
+            or not FIXED_ZONE_RE.fullmatch(session_zone)
+            or not this.is_type(*ZONELESS_TYPES)
+        ):
+            return None
+
+        # A wall clock repeats when clocks go back, so only allow parents that drop the instant
+        parent = expression.parent
+        while isinstance(parent, exp.Paren):
+            parent = parent.parent
+
+        if isinstance(parent, exp.TimeToStr):
+            fmt = parent.args["format"]
+            if not fmt.is_string or "%z" in fmt.name.lower():
+                return None
+        elif isinstance(parent, exp.Cast):
+            if parent.to.this not in WALL_CLOCK_TYPES:
+                return None
+        elif not isinstance(parent, exp.Date):
+            return None
+
+        timestamp = self.func("TIMESTAMP", this, exp.Literal.string(session_zone))
+        return self.func("DATETIME", timestamp, expression.args.get("zone"))
+
     def attimezone_sql(self, expression: exp.AtTimeZone) -> str:
-        unsupported = session_at_time_zone_sql(self, expression)
-        if unsupported is not None:
-            return unsupported
+        sql = self._session_wall_clock_sql(expression) or session_at_time_zone_sql(self, expression)
+        if sql:
+            return sql
 
         parent = expression.parent
 

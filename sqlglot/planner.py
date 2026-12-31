@@ -293,7 +293,7 @@ class Step:
         self.dependencies: set[Step] = set()
         self.dependents: set[Step] = set()
         self.projections: Sequence[exp.Expr] = []
-        self.limit: float = math.inf
+        self.limit: int | float = math.inf
         self.offset: int = 0
         self.condition: exp.Expr | None = None
 
